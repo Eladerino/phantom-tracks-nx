@@ -10,8 +10,7 @@ Addresses addresses_for(const std::string& game_code, int revision) {
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
     // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
     // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
-    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE" ? 0x021F56E0u : 0u,
-                game_code == "AZEE" ? 0x02060D78u : 0x02063100u};  // (Europe: 7 states, deck / chart / slate)
+    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE" ? 0x021F56E0u : 0u};
     return {};
 }
 
@@ -40,9 +39,15 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
     return r;
 }
 
-int read_deck(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
-    if (!a.chart || !peek) return -1;
-    return (peek(a.chart & ~3u) >> (8 * (a.chart & 3u)) & 0xFF) != 0 ? 1 : 0;
+int deck_from_screen(const std::vector<ntr::ObjRect>& objs) {
+    for (const ntr::ObjRect& o : objs) {
+        if (o.affine) continue;
+        const int x = int(std::lround(o.x0)), y = int(std::lround(o.y0)), w = int(std::lround(o.w())),
+                  h = int(std::lround(o.h()));
+        if (y == 168 && w == 32 && h == 16 && (o.a2 & 0x3FF) == 0x013 && x >= -24 && x <= 8) return 1;  // (Menu)
+        if (x == 222 && y >= 80 && y <= 135 && (o.palette == 8 || o.palette == 9)) return 1;            // (the lever)
+    }
+    return 0;
 }
 
 SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {

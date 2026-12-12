@@ -821,8 +821,21 @@ public:
         // (dev_tools()->frame below reads the course; last frame's is used here)
         const ph::boat::Readback boat_rb =
             ph::boat::read(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
-        ntr::VehicleMode boat_mode = (s_.boat.load() & 1) ? ph::boat::mode(ph::warp::current_course(), boat_rb,
-                                rt_->screen_swap() ? 0 : ph::boat::read_deck(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); }))
+        // (the deck: the touch screen's own sprites, read at sea - ph_boat.hpp deck_from_screen - and kept while the
+        // ship's own touches are down and a moment after, as the game slides the Menu button away meanwhile; never with
+        // the 3D up top - the chart from Route - nor with a message box open, Linebeck talking)
+        const bool at_sea = (s_.boat.load() & 1) && ph::warp::current_course() == 0;
+        int deck = -1;
+        if (rt_->screen_swap() || (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0) {
+            deck = 0;
+        } else if (sea_objs_) {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t objs_seq = 0;
+            ph::touch_objs(1, objs, objs_seq);
+            deck = ph::boat::deck_from_screen(objs);
+            if (deck == 0 && last_boat_mode_ == int(ntr::VehicleMode::Boat) && deck_hold_ > 0) deck = 1;
+        }
+        ntr::VehicleMode boat_mode = (s_.boat.load() & 1) ? ph::boat::mode(ph::warp::current_course(), boat_rb, deck)
                                                           : ntr::VehicleMode::None;
         // (a conversation's answers up: the buttons are the choice selector's, the game's)
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
@@ -834,8 +847,8 @@ public:
                 ? ph::boat::read_salvage(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); })
                 : ph::boat::SalvageRead{};
         if (int(boat_mode) != last_boat_mode_ && ph::padhooks::debug())
-            std::fprintf(stderr, "pad: ship mode %d -> %d (answers %d, frame %llu)\n", last_boat_mode_, int(boat_mode),
-                         int(boat_answers_), (unsigned long long)f);
+            std::fprintf(stderr, "pad: ship mode %d -> %d (answers %d, deck %d, hold %d, frame %llu)\n", last_boat_mode_,
+                         int(boat_mode), int(boat_answers_), deck, deck_hold_, (unsigned long long)f);
         last_boat_mode_ = int(boat_mode);
         if (salvage_rd.on != salvage_on_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: salvage slider %s (frame %llu)\n", salvage_rd.on ? "on" : "off", (unsigned long long)f);
@@ -964,7 +977,8 @@ public:
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
         {
             const bool look = pointer_on && s_.choice_select.load();
-            ph::set_touch_objs(look);
+            ph::set_touch_objs(look || at_sea);  // (at sea: the deck is told by its sprites, above)
+            sea_objs_ = at_sea;
             // (a shop's wares are the shop selector's; a block held: the D-pad pushes and pulls it. L or R held is
             // an item held ready with Button actions off too - the selector's own gate, not `item`: that one also
             // brings the pointer and the aiming. Never at sea, where they are not an item; in the temple's hall
@@ -1130,6 +1144,7 @@ public:
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
             ntr::TouchPoint look;
             boat_.step(in, boat_rb, seq_, look);
+            deck_hold_ = (look.on || seq_.busy()) ? kDeckHold : std::max(deck_hold_ - 1, 0);
             // (debug: the right stick pushed at sea and the view not turning - why, once a second while it lasts)
             if (ph::padhooks::debug() && std::hypot(vraw_.rx, vraw_.ry) > 0.5f && !(look.on && !touching)) {
                 if (look_miss_++ % 60 == 0)
@@ -1152,6 +1167,7 @@ public:
             boat_.reset();
             vehicle_.reset();
             seq_.cancel();
+            deck_hold_ = 0;
             on_boat_ = boat_going_ = false;
         }
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
@@ -1874,6 +1890,9 @@ private:
     ph::boat::Salvage salvage_;     // the salvage arm's slider, on the stick
     bool salvage_on_ = false;
     int look_miss_ = 0;
+    bool sea_objs_ = false;         // (the touch screen's sprites read at sea last frame: the deck told by them)
+    static constexpr int kDeckHold = 45;  // (frames the deck is kept after the ship's own touches: its buttons slide back)
+    int deck_hold_ = 0;
     int last_boat_mode_ = 0;        // (debug: the ship's mode changes logged)             // frames the right stick asked for the view in vain (debug)
     bool boat_answers_ = false;     // a conversation's answers were up last frame (the ship's buttons give way)
     ph::actions::Pointer pointer_;  // ... and its pointer on the game's screens

@@ -239,6 +239,23 @@ static void test_read() {
     CHECK(!read({}, peek).valid);
 }
 
+static ntr::ObjRect obj(float x, float y, float w, float h, int pal, uint16_t a2) {
+    ntr::ObjRect o;
+    o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = pal, o.a2 = a2;
+    return o;
+}
+
+static void test_deck_from_screen() {
+    // (the deck, no route: Menu bottom left and its edge)
+    CHECK(deck_from_screen({obj(0, 168, 32, 16, 3, 0x3013), obj(32, 168, 8, 16, 3, 0x301B)}) == 1);
+    CHECK(deck_from_screen({obj(-3, 168, 32, 16, 5, 0x5013)}) == 1);  // (the Menu bar sliding open over it)
+    CHECK(deck_from_screen({obj(222, 87, 16, 16, 8, 0x810C)}) == 1);  // (the lever, Go)
+    // (the slate: the Sea Chart button bottom right, nothing at the left)
+    CHECK(deck_from_screen({obj(245, 175, 8, 16, 8, 0x810C), obj(213, 159, 32, 32, 8, 0x810E)}) == 0);
+    CHECK(deck_from_screen({obj(0, 168, 32, 16, 3, 0x3014)}) == 0);  // (another picture there)
+    CHECK(deck_from_screen({}) == 0);  // (a fade: nothing shown)
+}
+
 static void test_mode() {
     Readback r = lever(true);
     CHECK(mode(0, r) == ntr::VehicleMode::Boat);
@@ -310,6 +327,7 @@ int main() {
     test_read();
     test_salvage();
     test_mode();
+    test_deck_from_screen();
     test_sight_tap();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
