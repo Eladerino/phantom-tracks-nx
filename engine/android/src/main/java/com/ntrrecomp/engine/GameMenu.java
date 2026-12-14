@@ -1311,8 +1311,8 @@ final class GameMenu {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
         });
-        if (ph) {
-            // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+        {
+            // (the free camera: the USA release's addresses only, ph_freecam.hpp and st_freecam.hpp)
             final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
             final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
                     on -> {
@@ -1320,6 +1320,8 @@ final class GameMenu {
                         NativeInput.nativeSetFreeCam(on);
                     });
             if (eur) cam.disable("USA release only: off on this Europe ROM.");
+        }
+        if (ph) {
             // (the adventure menu: the USA release's Select check and Menu bar, games/ph/frontend/src/ph_adventure.hpp)
             final Item adv = toggleRow(list, "controls.adventure_menu", null,
                     !eur && prefs.getBoolean("adventure_menu", false), on -> {

@@ -409,12 +409,12 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         out.push_back(std::move(m));
     }
 #endif
+    // (the USA release's addresses only, ph_freecam.hpp and st_freecam.hpp)
+    r = toggle(kRowFreeCam, "controls.free_camera", "Free camera", s.free_cam && !s.europe,
+               "On foot, the right stick turns the camera around Link.");
+    if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
+    out.push_back(std::move(r));
     if (ph) {
-        // (the USA release's addresses only, ph_freecam.hpp)
-        r = toggle(kRowFreeCam, "controls.free_camera", "Free camera", s.free_cam && !s.europe,
-                   "On land, the right stick turns the camera around Link.");
-        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
-        out.push_back(std::move(r));
         // (the USA release's addresses: the Select check and the Menu bar's buttons, ph_adventure.hpp)
         r = toggle(kRowAdventureMenu, "controls.adventure_menu", "Adventure menu", s.adventure_menu && !s.europe,
                    "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "

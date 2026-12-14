@@ -1050,10 +1050,6 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
-                    host.onRefresh();
-                });
                 toggleRow(rows, "Adventure menu (PH)", sp.getBoolean("adventure_menu", false), accent, v -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "adventure_menu", v);
                     host.onRefresh();
@@ -1063,7 +1059,11 @@ final class LauncherLook {
                     host.onRefresh();
                 });
             }
-            // (both games: the same row, as on the PC's launcher)
+            // (both games: the same rows, as on the PC's launcher)
+            toggleRow(rows, "Free camera", sp.getBoolean("free_cam", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
+                host.onRefresh();
+            });
             toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
                 host.onRefresh();
