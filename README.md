@@ -79,7 +79,7 @@ case, not a promise for the whole game.
 
 You need a modded Switch running Atmosphère, and your own clean USA
 dump of Phantom Hourglass. Supported dumps are listed by SHA-1 in
-the upstream documentation this README links below.
+the [upstream README](https://github.com/dguillot-gh/phantom-tracks).
 
 1. Copy the build into `sdmc:/switch/ph-recomp/` (layout below).
 2. Put your dump at `sdmc:/switch/ph-recomp/rom/azee.nds`, that
@@ -116,10 +116,39 @@ delete settings.ini.
 
 The v0.2.0 release provides the Switch build as a downloadable
 NRO. The NRO contains no game data: it still needs your own dump
-at `rom/azee.nds`, as laid out above. Building it yourself from
-your own dump is also supported (see Building in the current
-README's Switch section, carried over unchanged when this draft
-is applied).
+at `rom/azee.nds`, as laid out above. You can also build it
+yourself from your own dump (see Building on Switch below).
+
+## Building on Switch
+
+There is no one-click Switch builder yet. The build is two stages:
+the PC side recompiles your dump to C, then devkitPro compiles that C
+for the Switch.
+
+1. **Generate the C** (PC, from `games/ph`):
+   ```sh
+   python3 scripts/build.py build --rom "/path/to/your dump.nds" --generate-only
+   ```
+   This leaves `func_table.c` and the `funcs_*.c` shards in the host
+   build's `recomp_generated/` folder (`build/release/recomp_generated/`
+   with the default preset; unverified since the build CLI moved).
+2. **Build for Switch** (devkitA64 with `switch-dev`, `switch-cmake`,
+   `switch-mesa` and `switch-libdrm_nouveau`, and `DEVKITPRO` set,
+   which the `switch` preset requires):
+   ```sh
+   cmake --preset switch -DPH_ROM="/path/to/your dump.nds" -DPH_GENERATED_DIR=<path to recomp_generated>
+   cmake --build --preset switch
+   ```
+   SDL3 comes from devkitPro's `switch-sdl-3.4` branch, fetched at
+   configure time.
+3. **Output:** `ph-recomp.nro` and `ph-recomp.nacp` in the Switch
+   build's `frontend/` folder. Copy both to `sdmc:/switch/ph-recomp/`.
+
+Run step 1 again after any change to the hook sites
+(`frontend/config/azee/hooks.txt`, `functions.txt`, `regions.txt`).
+The Switch build links the generated C as it is and never runs the
+recompiler, so a stale `recomp_generated/` ships the old hooks
+without any error.
 
 ## Playing on Switch
 
@@ -142,13 +171,56 @@ Blowing into the microphone is synthetic on Switch: hold R3 for
 generated noise, or push the right stick right for the bundled blow
 sample.
 
-The overlay menu opens with Select+Start together. Its **Buttons**
-page holds the controls rows: Button actions (Off / On), Controls
-(Auto / Controller / Touch), a Nintendo or Xbox layout preset,
-per-button remapping, and a reset. The full input tables (touch
-cursor, right stick and triggers, menu navigation, save states,
-Trophies) are in the current README's Playing on Switch section and
-carry over unchanged when this draft is applied.
+ZL swaps the shown screen (Touch and Top) and ZR toggles both
+screens stacked. Both fire when pressed past halfway.
+
+### The touch cursor
+
+| Input | Does |
+|---|---|
+| Finger on the touchscreen (handheld) | The stylus at that spot, bottom screen only |
+| L3 (menu closed) | Turns the touch cursor on or off |
+| Left stick, cursor on | Moves the cursor (about half a second across the screen at full tilt) |
+| A, cursor on | Taps at the cursor |
+| R3, cursor on | Recentres the cursor |
+
+While the cursor is on, the pad acts as a mouse: the DS buttons,
+the right stick functions and R3 blow are off, and ZL and ZR still
+work. The gyro also aims the cursor (`gyro` in settings.ini).
+
+### Right stick (menu closed, cursor off)
+
+| Input | Does |
+|---|---|
+| Up, held | Fast-forward (unpaced, no sound) |
+| Down | Screenshot, to `data/screenshots/` |
+| Left, held | Closes the DS lid until you let go |
+| Right, held | Blows the bundled microphone sample |
+
+The stick reads its strongest direction only, past 0.6, so a
+diagonal picks one and a light bump picks none.
+
+### The overlay menu
+
+Press Select and Start (- and +) together, in either order. A lone
+press waits 150 ms for the other half before it reaches the game,
+so opening the menu never pauses the game or opens the Collection.
+
+| Input | Menu |
+|---|---|
+| D-pad up / down | Rows, slots (States) or trophies (Trophies) |
+| D-pad left / right | Changes the row; moves the slot; changes the Trophies filter |
+| A | Steps the row's choice; loads the chosen slot (States) |
+| B | Closes the menu |
+| L3 | Next page: Settings, States, Trophies |
+| R3 | Saves a state to the chosen slot (States only) |
+| Finger tap | Taps whatever is under it. The Trophies Reset and Prev / Next buttons and the States Save / Load buttons are touch only |
+
+The **Buttons** category holds the controls rows: Button actions,
+Controls (Auto / Controller / Touch), a Nintendo or Xbox layout
+preset, per-button remapping, and a reset. The Dev category shows
+only with `dev=1` in settings.ini. Save states have no pad shortcut
+outside the menu.
 
 ## Settings and defaults
 
@@ -163,14 +235,13 @@ A fresh install (no settings.ini) starts with:
 
 Settings are written to settings.ini at the moment a change is
 applied, from every place a setting can change (the menu, the pad
-choices, the stick mode, the ZL/ZR screen toggles, the keyboard
-hotkeys), and again when the game exits through its Quit option.
+choices, the stick mode, the ZL/ZR screen toggles), and again when
+the game exits through its Quit option.
 Closing the game from the HOME menu loses nothing: a HOME close
 runs no shutdown code, so the game does not rely on an exit-time
 save.
 
-Key settings (the full table is in the current README's Settings and
-logs section):
+Settings live in `data/settings.ini`, a few `key=value` lines:
 
 | Key | Default on Switch | What it does |
 |---|---|---|
@@ -183,6 +254,8 @@ logs section):
 | `textures` | `1` | 3D texture filtering: 0 the DS's pixels, 1 smooth, 2 sharp, 3 xBR. |
 | `fixes` | `3` | 3D fixes bitmask: 1 fewer seams, 2 stable textures. 3 is both. |
 | `gyro` | `1` | Aim the touch cursor with the controller's gyro while the cursor is on. No menu row; settings.ini only. |
+| `stick` | `1` | The left stick moves Link (Analog); `0` makes it the D-pad. |
+| `interpolate` | `0` | Blends the game's 30 fps 3D to 60 fps, one frame of latency. No menu row. |
 
 The diagnostic keys (`frame_time`, `gx_probe` and friends) are off
 by default and stay off; they are measurement toggles for
@@ -239,10 +312,9 @@ docs/          the plan that brought the two projects together (ENGINE-PLAN.md)
 This tree is at the fork's last upstream sync (before the suite
 restructure), so there is no `suite/` folder here yet; upstream's
 universal launcher lives in the upstream repository. The upstream
-PC/Android documentation (features, download and play, the
-launcher, building, controls, testing) is kept in this README below
-this point when this draft is applied, unchanged except for the
-combined-project framing.
+PC and Android documentation (features, the launcher, building,
+controls, testing) is in the
+[upstream README](https://github.com/dguillot-gh/phantom-tracks).
 
 ## License
 
