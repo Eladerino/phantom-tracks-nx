@@ -79,6 +79,17 @@ inline bool draw_message_box(GlPresenter& gl, const Frame& frame, const LayerJob
     return true;
 }
 
+// The Single layout's minimap: the top screen's map (without its parchment margin), framed, at `r`, with that
+// screen's HD text placed on the whole screen and kept to the part shown (single_map_screen_rect). `hd_text`:
+// false when the top screen's words are already shown as subtitles, as the other layouts' minimap has it.
+inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool hd_text) {
+    const float b = std::max(2.0f, r.h * 0.025f);
+    gl.fill({r.x - b - 1, r.y - b - 1, r.w + 2 * b + 2, r.h + 2 * b + 2}, 0xC0000000);
+    gl.fill({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, 0xFFD8C8A0);
+    gl.screen(frame, 0, r, true, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1);
+    if (hd_text) gl.draw_hd_text(0, single_map_screen_rect(r), 0, nullptr, 0, &r);
+}
+
 // A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)
 // and what it does; a button's icon (button_icons.hpp) is drawn as it is, without the keycap. Returns the width (with
 // `draw` false, only that).

@@ -559,7 +559,10 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     // Calibrate capital height to 9.2 DS pixels (for a 16-DS-px cell).
     constexpr float kCapDsPx = 9.2f;
     const float target_cap_px = std::clamp(std::round(kCapDsPx * sy), 16.0f, 96.0f);
-    if (!hd_font_tex_ || std::fabs(target_cap_px - hd_atlas_px_) > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
+    // The atlas only grows: its glyphs are scaled to the place drawn, so a bigger atlas draws a small place
+    // (the Single minimap) well, where shrinking it there and growing it back for the main screen would
+    // rebuild it twice a frame.
+    if (!hd_font_tex_ || target_cap_px - hd_atlas_px_ > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
         reset_hd_atlas(target_cap_px);
     }
 
@@ -644,7 +647,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
 
     // Ensure the HD font atlas is sized for the current window scale before measuring glyphs
     const float target_cap_px = std::clamp(std::round(kCapDsPx * sy), 14.0f, 76.0f);
-    if (!hd_font_tex_ || std::fabs(target_cap_px - hd_atlas_px_) > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
+    if (!hd_font_tex_ || target_cap_px - hd_atlas_px_ > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
         reset_hd_atlas(target_cap_px);
     }
 

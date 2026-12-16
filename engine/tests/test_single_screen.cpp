@@ -74,6 +74,17 @@ static void test_field() {
     // At sea it goes up to the top.
     const SingleViews sea = compute_single_views(W, H, SingleScene::Field, k169, 1, true, true);
     CHECK(sea.mini.y < s.mini.y && close_to(sea.mini.y, p.y + p.h * 0.035f));
+    // The minimap's HD text: placed on the whole top screen, of which the minimap is the 6, 6, 244 x 170 part,
+    // so a letter at a DS point lands where that point's pixels are (and one in the margin is clipped away).
+    {
+        const Rect whole = single_map_screen_rect(s.mini);
+        const float sx = s.mini.w / 244.0f, sy = s.mini.h / 170.0f;
+        CHECK(close_to(whole.w, 256 * sx) && close_to(whole.h, 192 * sy));
+        CHECK(close_to(whole.x + 6 * sx, s.mini.x) && close_to(whole.y + 6 * sy, s.mini.y));
+        CHECK(close_to(whole.x + 250 * sx, s.mini.x + s.mini.w));
+        CHECK(close_to(whole.y + 176 * sy, s.mini.y + s.mini.h));
+        CHECK(close_to(whole.x + 128 * sx, s.mini.x + 122 * sx) && close_to(whole.y + 96 * sy, s.mini.y + 90 * sy));
+    }
     // Not allowed (dialogue, a cutscene): not shown.
     CHECK(!compute_single_views(W, H, SingleScene::Field, k169, 1, false).mini_shown);
     // The train: the minimap on the left, under the hearts.
@@ -182,11 +193,12 @@ static void test_title() {
     // A 4:3 picture in a wide window is fitted to the height (the logo kept whole), not cropped.
     s = compute_single_views(W, H, SingleScene::Title, 0, 2);
     CHECK(close_to(s.views.top.h, H) && close_to(s.views.top.w, H * 256 / 192) && inside(s.views.top, W, H));
-    // Joined: as stitched, the words over the lower screen.
+    // Joined: as stitched, and no words of ours: both screens are whole, so the game's own banner ("Touch the
+    // screen!" and the copyright) is in the picture, in DS pixels or as HD text; ours over it doubled both.
     s = compute_single_views(W, H, SingleScene::TitleJoined, k169, 2);
     const SingleViews st = compute_single_views(W, H, SingleScene::Stitched, k169, 2);
     CHECK(s.views.top.y == st.views.top.y && s.views.bottom.h == st.views.bottom.h && !s.touch_unseen);
-    CHECK(s.title_words && s.words_y > s.views.bottom.y && s.copyright_y < s.views.bottom.y + s.views.bottom.h);
+    CHECK(s.views.top_shown && s.views.bottom_shown && !s.title_words);
     CHECK(std::string_view(single_scene_name(SingleScene::Title)) == "title");
 }
 

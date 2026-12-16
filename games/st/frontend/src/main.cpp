@@ -2093,14 +2093,9 @@ private:
         const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing && !a_on_map;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (single && single_.mini_shown) {
-            // The Single layout's minimap: the top screen's map (without its margin), framed, at the picture's top
+            // The Single layout's minimap (single_draw.hpp, its HD text with it), at the picture's top
             // right, under the item icon.
-            const ntr::Rect& r = single_.mini;
-            const float b = std::max(2.0f, r.h * 0.025f);
-            gl_->fill({r.x - b - 1, r.y - b - 1, r.w + 2 * b + 2, r.h + 2 * b + 2}, 0xC0000000);
-            gl_->fill({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, 0xFFD8C8A0);
-            gl_->screen(frame, 0, r, true, false, false, ntr::kSingleMapV0, ntr::kSingleMapV1, ntr::kSingleMapU0,
-                        ntr::kSingleMapU1);
+            ntr::draw_single_minimap(*gl_, frame, single_.mini, !view.subtitles);
         }
         if (!single && !flute_single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !map_off) {
             const int layer = v.top_shown ? 1 : 0;
