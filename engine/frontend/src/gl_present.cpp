@@ -582,6 +582,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     glActiveTexture(GL_TEXTURE0);
 
     for (const HdGlyph& g : hd_scratch_) {
+        if (g.ds_drawn) continue;  // (its DS pixels are in the picture; recorded for the subtitles alone)
         const HdAtlasGlyph* ag = get_hd_glyph(g.codepoint);
         if (!ag || ag->empty) continue;
 

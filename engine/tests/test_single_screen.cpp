@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "hd_text.hpp"
 #include "single_screen.hpp"
 
 static int failures = 0;
@@ -299,7 +300,26 @@ static void test_shop() {
     CHECK(std::string_view(single_scene_name(SingleScene::Shop)) == "shop");
 }
 
+
+static void test_dialogue_boxes() {
+    // Top text on touch: a message canvas, its letters many, is one box grown to the bubble round it; a map
+    // label and a choice are not messages and are left alone.
+    std::vector<HdGlyph> g(3);
+    for (auto& x : g) x.box_x0 = 48, x.box_y0 = 120, x.box_x1 = 208, x.box_y1 = 168;
+    HdGlyph label; label.box_x0 = 100, label.box_y0 = 10, label.box_x1 = 164, label.box_y1 = 26; g.push_back(label);
+    HdGlyph choice; choice.box_x0 = 160, choice.box_y0 = 60, choice.box_x1 = 240, choice.box_y1 = 92; g.push_back(choice);
+    const auto boxes = dialogue_boxes(g);
+    CHECK(boxes.size() == 1);
+    CHECK(boxes[0].x0 == 24 && boxes[0].y0 == 100 && boxes[0].x1 == 232 && boxes[0].y1 == 188);
+    // Kept to the screen, and none with no message.
+    g.clear(); HdGlyph edge; edge.box_x0 = 8, edge.box_y0 = 4, edge.box_x1 = 248, edge.box_y1 = 60; g.push_back(edge);
+    const auto e = dialogue_boxes(g);
+    CHECK(e.size() == 1 && e[0].x0 == 0 && e[0].y0 == 0 && e[0].x1 == 256);
+    CHECK(dialogue_boxes({}).empty());
+}
+
 int main() {
+    test_dialogue_boxes();
     test_title();
     test_shop();
     test_boards();

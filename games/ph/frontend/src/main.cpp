@@ -2058,7 +2058,8 @@ private:
             const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
             // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the minimap away.
             message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
-            const bool hud_ok = !(single_message_ && ph::hd_text_enabled()) && !hud_missing(frame) && field_ui &&
+            const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) &&
+                                !hud_missing(frame) && field_ui &&
                                 !message_.shown;
             const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
@@ -2086,9 +2087,12 @@ private:
         ffcc_union_probe =
             !ffcc_seam_union && union_off_ && want_boss_cam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
-        // outside Single or with the software renderer.
+        // with the software renderer. Outside Single only Top text on touch's, the top screen without its sprites,
+        // so a minimap there can leave out a dialogue box whose words are the subtitles.
+        if (!single) layer_want_.clear();
+        if (view.subtitles && view.layout != Layout::Both && frame.gl_texture && !two_displays) layer_want_.add(ntr::top_without_sprites(frame));
         if (count_game_frame) {
-            if (single && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
+            if ((single || layer_want_.count() > 0) && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
             else layer_req_.stop(*rt_);
         }
         gl_->begin(w, h);
@@ -2241,7 +2245,7 @@ private:
         if (single && single_.mini_shown) {
             // The Single layout's minimap (single_draw.hpp, its HD text with it), at the top
             // right of the picture, under the item icon.
-            ntr::draw_single_minimap(*gl_, frame, single_.mini, !view.subtitles);
+            ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles);
         }
         if (!single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !hud_gone && !dual_3d_) {
             const int layer = v.top_shown ? 1 : 0;
@@ -2274,9 +2278,12 @@ private:
             }
             gl_->screen(frame, layer, r, view.smooth, extra > 0, layer_held(layer));
             const bool hud = layer_extra && layer == frame.wide_layer;
-            // (Not the top screen's text when it is already shown as subtitles: drawn twice, at two sizes, the HD
-            // font's atlas would be rebuilt every frame.)
-            if (!(view.subtitles && !in_shop && layer == 0))
+            // (Top text on touch, the top screen here: its dialogue box taken out, its words being the subtitles;
+            // else its text, so no speech bubble is left empty. The atlas only grows, so two sizes cost no rebuild.
+            // The box's place is in the screen's DS 256 pixels, the middle of a wide picture.)
+            const float ds_w = r.w * 256.0f / (256.0f + 2.0f * float(layer_extra));
+            const ntr::Rect ds{r.x + (r.w - ds_w) / 2, r.y, ds_w, r.h};
+            if (!(layer == 0 && view.subtitles && ntr::hide_relocated_boxes(*gl_, frame, ds, view.smooth, &r)))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
 #ifndef __ANDROID__
             ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui,
@@ -3849,7 +3856,7 @@ int main(int argc, char** argv) {
 #endif
     ntr::pad::fps = settings.fps;
     ntr::pad::fps_corner = settings.fps_corner;
-    ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
+    ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);
 
     // ---- window: the largest whole multiple of the DS screen that fits the desktop with room to spare ----
     SDL_Rect usable{0, 0, 1280, 720};
@@ -4228,7 +4235,7 @@ int main(int argc, char** argv) {
         if (ms.hd_text != settings.hd_text || ms.subtitles != settings.subtitles) {
             settings.hd_text = ms.hd_text;
             settings.subtitles = ms.subtitles;
-            ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
+            ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);
         }
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
@@ -4983,13 +4990,13 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::smooth.exchange(-1); want >= 0) settings.smooth = want != 0, changed = true;
         if (const int want = ntr::pad::hd_text.exchange(-1); want >= 0) {
             settings.hd_text = want != 0;
-            ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
+            ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);
             changed = true;
         }
         if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {
             settings.subtitles = want != 0;
-            ph::set_hd_text_enabled(settings.hd_text || settings.subtitles);
+            ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);
             changed = true;
         }
         if (const int want = ntr::pad::pad_play.exchange(-1); want >= 0) settings.pad_play = want != 0, changed = true;
