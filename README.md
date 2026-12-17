@@ -11,6 +11,12 @@ Phantom Tracks - Discord - https://discord.gg/DAjg98HDd
 > only the program. If you build a game yourself, please don't share what you make: that game folder and APK contain
 > the game.
 
+## Nintendo Switch fork
+
+This fork adds the Nintendo Switch port: a deko3d renderer, Switch input and presentation, and a gateway that picks
+between the two games. `main` is development source, not a release. Building from a fresh clone, the card layout, and
+what must stay private are in [docs/SWITCH.md](docs/SWITCH.md). The rest of this README is the upstream project.
+
 ## The games
 
 | Game / App | Folder | Program | Android app |
