@@ -214,3 +214,8 @@ add_test(NAME gx_worker COMMAND test_gx_worker)
 add_executable(test_seam_lines ${NTR_ENGINE_DIR}/tests/test_seam_lines.cpp)
 target_include_directories(test_seam_lines PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME seam_lines COMMAND test_seam_lines)
+
+# The Switch display guards (effective widescreen, layout and one camera), both platforms' tables on the host.
+add_executable(test_display_guards ${NTR_ENGINE_DIR}/tests/test_display_guards.cpp)
+target_include_directories(test_display_guards PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME display_guards COMMAND test_display_guards)

@@ -690,6 +690,10 @@ ntr::VideoSettings video_for(const Settings& s) {
                        ? 0
                        : dual ? (s.wide_mode == 2 ? kBothUltraWideExtra : s.wide_mode == 3 ? kBothWide1610Extra : kBothWideExtra)
                               : (s.wide_mode == 2 ? kUltraWideExtra : s.wide_mode == 3 ? kWide1610Extra : kWideExtra);
+    // (What may run, not what was asked for: on Switch no renderer makes the wide picture, a --renderer compute
+    // run included, so the game's wide hook and the HUD edges below never see a copied or command-line wide. The
+    // setting itself is kept.)
+    v.wide_extra = ntr::effective_wide_extra(v.renderer, v.wide_extra);
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (as Phantom Hourglass: a HUD piece moved out keeps its place under a dialogue box,
                                      // the bands' clusters go to their side, a bar sliding out stays with the Menu button)
@@ -2150,7 +2154,8 @@ private:
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
                                                view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
-            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            // (On Switch the one camera never runs, so its extra can never latch nonzero here either.)
+            const int want_cam_extra = ntr::kSwitchBuild ? 0 : boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
             if (want_cam_extra != boss_cam_extra_) {
                 boss_cam_extra_ = want_cam_extra;
                 auto vs = video_for(view);
