@@ -415,11 +415,19 @@ constexpr const char* kSpriteFsSrc =
     "layout(location = 0) out uvec4 oColor;\n"
     "layout(location = 1) out uvec4 oFlags;\n"
     "PLACEHOLDER_UBO_SPRITE\n"
+    // Static component select: the uam compiler miscompiles a dynamic ivec4
+    // component index (uMosaicLine[line>>2][line&3] read .x for every line,
+    // so mosaic-bit sprites smeared in exact 4-scanline bands -- ST HUD).
+    "int MosaicLineAt(int line) {\n"
+    "    ivec4 v = uMosaicLine[line >> 2];\n"
+    "    int c = line & 3;\n"
+    "    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;\n"
+    "}\n"
     "void main() {\n"
     "    ivec2 coord = ivec2(fTexcoord);\n"
     "    if (uOAM[fSpriteIndex].Mosaic != 0) {\n"
     "        int line = int(fPosition.y);\n"
-    "        int mosline = uMosaicLine[line >> 2][line & 0x3];\n"
+    "        int mosline = MosaicLineAt(line);\n"
     "        int ymin = 0;\n"
     "        if (uOAM[fSpriteIndex].Rotscale != -1)\n"
     "            ymin = -uOAM[fSpriteIndex].Size.y / 2;\n"
@@ -642,10 +650,10 @@ constexpr const char* kCompositorFsSrc =
     "    int mask2 = 0;\n"
     "    bool specialcase = false;\n"
     "    ivec4 layercol[4];\n"
-    "    layercol[0] = BG0CalcAndFetch(xpos, line);\n"
-    "    layercol[1] = BG1CalcAndFetch(xpos, line);\n"
-    "    layercol[2] = BG2CalcAndFetch(xpos, line);\n"
-    "    layercol[3] = BG3CalcAndFetch(xpos, line);\n"
+    "    layercol[0] = uBGPrio[0] >= 0 ? BG0CalcAndFetch(xpos, line) : ivec4(0);\n"
+    "    layercol[1] = uBGPrio[1] >= 0 ? BG1CalcAndFetch(xpos, line) : ivec4(0);\n"
+    "    layercol[2] = uBGPrio[2] >= 0 ? BG2CalcAndFetch(xpos, line) : ivec4(0);\n"
+    "    layercol[3] = uBGPrio[3] >= 0 ? BG3CalcAndFetch(xpos, line) : ivec4(0);\n"
     "    ivec4 objflags;\n"
     "    ivec4 objcolor;\n"
     "    if (uScanline[line].MosaicSize.z > 0) {\n"
@@ -782,6 +790,11 @@ constexpr const char* kFinalFsSrc =
     "    }\n"
     "    return color;\n"
     "}\n"
+    "uint ScreenSwapAt(int line) {\n"  // static components: see MosaicLineAt
+    "    uvec4 v = uScreenSwap[line >> 2];\n"
+    "    int c = line & 3;\n"
+    "    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;\n"
+    "}\n"
     "void main() {\n"
     "    ivec2 coord = ivec2(v_uv * vec2(256, 192));\n"
     "    ivec2 hires = ivec2(v_uv * vec2(256 * uScaleFactor, 192 * uScaleFactor));\n"
@@ -814,7 +827,7 @@ constexpr const char* kFinalFsSrc =
     "        output_sub = MasterBrightness(output_sub, uBrightModeB, uBrightFactorB);\n"
     "    ivec3 exp_main = (output_main << 2) | (output_main >> 4);\n"
     "    ivec3 exp_sub = (output_sub << 2) | (output_sub >> 4);\n"
-    "    bool swapbit = uScreenSwap[line >> 2][line & 0x3] != 0u;\n"
+    "    bool swapbit = ScreenSwapAt(line) != 0u;\n"
     "    ivec3 top, bottom;\n"
     "    if (!swapbit) { top = exp_sub; bottom = exp_main; }\n"
     "    else { top = exp_main; bottom = exp_sub; }\n"
@@ -846,6 +859,11 @@ layout(std140, binding = 0) uniform ubCaptureConfig {
 };
 layout(location = 0) in vec2 v_uv;
 layout(location = 0) out uvec4 oColor;
+int SrcAOffsetAt(int line) {  // static components: see MosaicLineAt in the sprite shader
+    ivec4 v = uSrcAOffset[line >> 2];
+    int c = line & 3;
+    return c == 0 ? v.x : c == 1 ? v.y : c == 2 ? v.z : v.w;
+}
 void main() {
     ivec2 p = ivec2(v_uv * vec2(uDst.xy));
     int line = (p.y - uDst.z) & (uDst.w - 1);
@@ -854,7 +872,7 @@ void main() {
     ivec4 a = ivec4(0);
     if (mode != 1) {
         int ax = p.x;
-        if (uLines.z != 0) ax += uSrcAOffset[line >> 2][line & 3];
+        if (uLines.z != 0) ax += SrcAOffsetAt(line);
         if (ax >= 0 && ax < 256) a = ivec4(texelFetch(u_srcA, ivec2(ax, line) * uMisc.y, 0));
     }
     ivec4 b = ivec4(0);

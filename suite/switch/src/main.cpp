@@ -7,16 +7,21 @@
 // hold two copies of everything and would have to reset the first game fully before the second could start.
 #include <switch.h>
 
+#include <algorithm>
 #include <atomic>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "canvas.hpp"
 #include "gateway.hpp"
 #include "jukebox.hpp"
+#include "launcher_ux.hpp"
+#include "title_music.hpp"
 #include "options.hpp"
 #include "screens.hpp"
 
@@ -28,13 +33,16 @@ Canvas canvas;
 Art art;
 Framebuffer screen;
 
-void show(const View& v, std::vector<HitBox>& hits) {
-    draw(canvas, art, v, hits);
+void present() {
     u32 stride = 0;
     u8* out = static_cast<u8*>(framebufferBegin(&screen, &stride));
     for (int y = 0; y < Canvas::H; y++)
         std::memcpy(out + size_t(y) * stride, canvas.pixels() + size_t(y) * Canvas::W, size_t(Canvas::W) * 4);
     framebufferEnd(&screen);
+}
+void show(const View& v, std::vector<HitBox>& hits) {
+    draw(canvas, art, v, hits);
+    present();
 }
 
 // Where this NRO is, for the games' way back: argv[0], when the loader gave a path on the card.
@@ -78,6 +86,7 @@ public:
         for (int i = 0; i < 2; i++) rom_[i] = status[i].rom;
         follow(game);
         maker_ = std::thread([this] { make(); });
+        sounds_ = std::thread([this] { load_sounds(); });
         output_ = std::thread([this] { feed(); });
     }
     // Each frame: the chosen game's music, once it is there.
@@ -95,17 +104,51 @@ public:
         if (options_.playing && own) file = m.file;
         else if (track >= 0 && made_[game] == track) file = music_file(at_, kGames[game]);
         if (file != chosen_) box_.choose(chosen_ = file);
+        if (!options_.sounds) box_.shots().mute();  // off cuts a playing tail
         if (own ? false : m.track < 0 || rom_[game].empty() || (track >= 0 && failed_[game] == track)) return View::Music::None;
         return !options_.playing ? View::Music::Off : file.empty() ? View::Music::Making : View::Music::On;
+    }
+    // Short sounds, in memory only, from the player's own ROM. No ROM or a
+    // sound that cannot be made is silence. Fixed gains well under the music;
+    // the volume row and the console's own volume stay in charge.
+    void puzzle(int game) {
+        if (options_.sounds) box_.shots().trigger(game * 2, 0.55f, now_ms());
+    }
+    void navigation() {
+        if (options_.sounds == 2) box_.shots().trigger(1, 0.30f, now_ms());  // the PH candidate, to try only
     }
     void stop() {
         quit_ = true;
         if (maker_.joinable()) maker_.join();
+        if (sounds_.joinable()) sounds_.join();
         box_.choose({});
         if (output_.joinable()) output_.join();
     }
 
 private:
+    static uint64_t now_ms() { return armTicksToNs(armGetSystemTick()) / 1000000; }
+    void load_sounds() {
+        svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2D);
+        // Effects render far quieter than the normalised music. A bounded
+        // peak gain, not the music normalisation: a chime stays a chime.
+        const auto level = [](Song& song) {
+            int peak = 1;
+            for (const int16_t s : song.samples) peak = std::max(peak, std::abs(int(s)));
+            const double gain = std::min(8.0, 14000.0 / peak);
+            for (int16_t& s : song.samples) s = int16_t(s * gain);
+        };
+        for (int g = 0; g < 2 && !quit_; g++) {
+            if (rom_[g].empty()) continue;
+            Song song;
+            std::string error;
+            if (render_archive_sequence(rom_[g], kPuzzleSound.archive, kPuzzleSound.entry, song, error))
+                level(song), box_.shots().set(g * 2, std::move(song.samples));
+            else
+                std::fprintf(stderr, "[sounds] %s puzzle: %s\n", kGames[g].id, error.c_str());
+            if (g == 0 && !quit_ && render_archive_sequence(rom_[g], kNavCandidate.archive, kNavCandidate.entry, song, error))
+                level(song), box_.shots().set(1, std::move(song.samples));
+        }
+    }
     // The wanted tracks, the chosen game's first. Going through a list of them leaves the ones passed by unfinished.
     void make() {
         svcSetThreadPriority(CUR_THREAD_HANDLE, 0x2D);  // (behind the picture)
@@ -169,7 +212,7 @@ private:
     std::filesystem::path rom_[2], chosen_;
     std::atomic<int> focus_{0}, want_[2] = {-1, -1}, made_[2] = {-1, -1}, failed_[2] = {-1, -1};  // (track numbers)
     std::atomic<bool> quit_{false};
-    std::thread maker_, output_;
+    std::thread maker_, sounds_, output_;
 };
 
 }  // namespace
@@ -202,7 +245,32 @@ int main(int argc, char** argv) {
     else if (!whole_memory) say("Opened from the Album: the games need a game's memory (hold R on a game, or a forwarder)", true);
 
     Music music(at, options);
-    music.start(v.status, v.game);
+    music.start(v.status, v.game);  // at t=0: the intro never delays or restarts it
+    Picture pictures[2];
+    bool have_picture[2] = {};
+    for (int i = 0; i < 2; i++)
+        have_picture[i] = continue_picture(at.game_dir(kGames[i]) / "data" / "states", pictures[i]);
+    const auto run_splash = [&] {
+        SplashClock clock;
+        clock.fade_only = options.splash_fade;
+        u64 before = armGetSystemTick();
+        for (bool done = false; !done && appletMainLoop();) {
+            padUpdate(&pad);
+            HidTouchScreenState ts{};
+            const bool held = padGetButtons(&pad) != 0 || (hidGetTouchScreenStates(&ts, 1) && ts.count > 0);
+            const u64 now = armGetSystemTick();
+            done = clock.step(double(armTicksToNs(now - before)) / 1e9, held);
+            before = now;
+            if (clock.fade_out() > 0) draw(canvas, art, v, hits);  // the picker underneath: no black frame
+            draw_splash(canvas, art, clock);
+            present();
+        }
+    };
+    if (!options.splash_seen) {
+        run_splash();
+        options.splash_seen = true;  // shown or skipped, shown is shown
+        options.save();
+    }
 
     const auto unpack = [&]() -> bool {
         const Game& g = kGames[v.game];
@@ -223,7 +291,7 @@ int main(int argc, char** argv) {
         else say(std::string(g.title) + " is installed", false);
         return ok;
     };
-    const auto play = [&]() -> bool {  // true: the game is set to start when this program ends
+    const auto play = [&](bool continue_game = false) -> bool {  // true: the game is set to start when this program ends
         const Game& g = kGames[v.game];
         look_again();
         if (v.status[v.game].rom.empty()) {
@@ -231,9 +299,11 @@ int main(int argc, char** argv) {
             return say("No ROM: put your own dump on the card first", true), false;
         }
         if (!envHasNextLoad()) return say("This launcher cannot start another program: open the NRO from hbmenu", true), false;
+        if (continue_game && !v.status[v.game].resume) return say("Nothing to continue from", true), false;
+        music.puzzle(v.game);  // accepted, once, as the transition begins; it never delays the load
         if (v.status[v.game].program != Program::Ready && !unpack()) return false;
         remember_game(at, v.game);
-        const std::string args = arguments(at, g, v.status[v.game].rom, self);
+        const std::string args = arguments(at, g, v.status[v.game].rom, self, continue_game);
         const Result rc = envSetNextLoad(at.program(g).c_str(), args.c_str());
         if (R_FAILED(rc)) return say("The loader refused the game", true), false;
         say("Starting " + std::string(g.title), false);
@@ -250,6 +320,7 @@ int main(int argc, char** argv) {
         if (!options.change(v.game, v.option, by)) say("Not saved: the card cannot be written", true);
     };
     for (bool done = false; !done && appletMainLoop();) {
+        const auto focus_before = std::tuple(v.game, v.page, v.row, v.options, v.option);
         padUpdate(&pad);
         const u64 down = padGetButtonsDown(&pad);
         padRepeaterUpdate(&repeat, padGetButtons(&pad) & (HidNpadButton_AnyLeft | HidNpadButton_AnyRight | HidNpadButton_AnyUp | HidNpadButton_AnyDown));
@@ -273,9 +344,10 @@ int main(int argc, char** argv) {
             if (down & HidNpadButton_A) act = Hit::Play;
             if (down & HidNpadButton_X) v.page = true, v.row = 0;
         } else {
-            if (down & HidNpadButton_AnyUp) v.row = (v.row + 2) % 3;
-            if (down & HidNpadButton_AnyDown) v.row = (v.row + 1) % 3;
-            if (down & HidNpadButton_A) act = v.row == 0 ? Hit::Play : v.row == 1 ? Hit::Install : Hit::Back;
+            if (down & HidNpadButton_AnyUp) v.row = (v.row + 3) % 4;
+            if (down & HidNpadButton_AnyDown) v.row = (v.row + 1) % 4;
+            if (down & HidNpadButton_A)
+                act = v.row == 0 ? Hit::Play : v.row == 1 ? Hit::Continue : v.row == 2 ? Hit::Install : Hit::Back;
             if (down & HidNpadButton_B) act = Hit::Back;
         }
         // A tap: the finger goes down and up on the same thing. On a game it chooses it, on the chosen one it plays.
@@ -296,11 +368,19 @@ int main(int argc, char** argv) {
         touching = finger;
 
         if (act == Hit::Play) done = play();
+        else if (act == Hit::Continue) done = play(true);
         else if (act == Hit::Install) unpack();
         else if (act == Hit::Options) options.look_for_music(), v.options = true, v.option = 0;
         else if (act == Hit::Other) v.game = 1 - v.game;
         else if (act == Hit::Less || act == Hit::More) set_option(act == Hit::More ? 1 : -1);
         else if (act == Hit::Back) (v.options ? v.options : v.page) = false;
+        // A sound only when focus actually changed: never a blocked edge,
+        // the same row again, a drag, or a value changing under the focus.
+        if (!done && act != Hit::Play && act != Hit::Continue &&
+            focus_before != std::tuple(v.game, v.page, v.row, v.options, v.option))
+            music.navigation();
+        if (options.replay_requested) options.replay_requested = false, run_splash(), dirty = true;
+        for (int i = 0; i < 2; i++) v.picture[i] = options.continue_picture[i] && have_picture[i] ? &pictures[i] : nullptr;
         if (const View::Music now = music.follow(v.game); now != v.music) v.music = now, dirty = true;
         if (v.options && dirty) {
             v.rows = options.rows(v.game);

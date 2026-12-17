@@ -146,6 +146,38 @@ void Canvas::scene(const Picture& p, float centre, float at, float x0, float x1,
     }
 }
 
+void Canvas::cover(const Picture& p, float x0, float x1, float light) {
+    if (p.w <= 0 || p.h <= 0 || int(p.px.size()) < p.w * p.h) return;
+    const float scale = std::max((x1 - x0) / float(p.w), float(H) / float(p.h));
+    const float ox = (x0 + x1) / 2 - float(p.w) * scale / 2, oy = float(H) / 2 - float(p.h) * scale / 2;
+    // Bilinear, on pixel centres: today's Switch resume picture is only
+    // 256x192, so nearest-neighbour showed every block. This cannot invent
+    // detail the capture never had, but it stops throwing away the edges.
+    for (int y = 0; y < H; y++) {
+        const float lean = (float(H) / 2 - float(y)) * kSlant;
+        const int a = std::clamp(int(std::lround(x0 + lean)), 0, W), b = std::clamp(int(std::lround(x1 + lean)), a, W);
+        const float fv = std::clamp((float(y) + 0.5f - oy) / scale - 0.5f, 0.0f, float(p.h - 1));
+        const int v0 = int(fv), v1 = std::min(v0 + 1, p.h - 1);
+        const float ty = fv - float(v0);
+        for (int x = a; x < b; x++) {
+            const float fu = std::clamp((float(x) + 0.5f - ox) / scale - 0.5f, 0.0f, float(p.w - 1));
+            const int u0 = int(fu), u1 = std::min(u0 + 1, p.w - 1);
+            const float tx = fu - float(u0);
+            float sum[3] = {};
+            const int us[2] = {u0, u1}, vs[2] = {v0, v1};
+            const float wx[2] = {1 - tx, tx}, wy[2] = {1 - ty, ty};
+            for (int j = 0; j < 2; j++)
+                for (int i = 0; i < 2; i++) {
+                    const uint32_t c = p.px[size_t(vs[j]) * size_t(p.w) + size_t(us[i])];
+                    const float w = wx[i] * wy[j];
+                    sum[0] += float(c & 255) * w, sum[1] += float(c >> 8 & 255) * w, sum[2] += float(c >> 16 & 255) * w;
+                }
+            blend(x, y, {uint8_t(std::lround(sum[0] * light)), uint8_t(std::lround(sum[1] * light)),
+                         uint8_t(std::lround(sum[2] * light))}, 1.0f);
+        }
+    }
+}
+
 void Canvas::sprite(const Picture& p, float x, float y, float scale, float light, int align) {
     if (p.w < 2 || p.h < 2) return;
     x -= align ? float(p.w) * scale / 2 : 0;

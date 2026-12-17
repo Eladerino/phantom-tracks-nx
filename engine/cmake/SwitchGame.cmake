@@ -37,7 +37,7 @@ function(ntr_switch_program target lib title icon)
   endif()
   set(out ${CMAKE_CURRENT_BINARY_DIR}/${target})
   add_custom_command(OUTPUT ${out}.nacp
-    COMMAND ${NTR_NACPTOOL} --create "${title}" "Eladerino" "${PROJECT_VERSION}" ${out}.nacp
+    COMMAND ${NTR_NACPTOOL} --create "${title}" "Phantom Tracks" "${PROJECT_VERSION}" ${out}.nacp
     COMMENT "Creating ${target}.nacp" VERBATIM)
   add_custom_command(OUTPUT ${out}.nro
     COMMAND ${NTR_ELF2NRO} $<TARGET_FILE:${target}> ${out}.nro --icon=${icon} --nacp=${out}.nacp

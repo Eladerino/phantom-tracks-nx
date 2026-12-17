@@ -50,6 +50,11 @@ struct State {
     Cand cands[kMaxCands];
     uint32_t slice = 0;  // bumped before every ARM7 Execute
     uint64_t skips = 0, skipped_cycles = 0, run_cycles = 0;  // since the last log
+    // Why a candidate did not skip (since the last log): arrivals at a
+    // candidate, repeats in the same slice whose touch counter moved (a
+    // store or a moving read), and repeats whose registers/CPSR moved.
+    // Arrivals with no repeats mean the loop is longer than a slice.
+    uint64_t arrivals = 0, repeat_touch = 0, repeat_regs = 0;
     // The sampler: R[15] at the end of each running slice.
     struct Slot { uint32_t key = 0, count = 0; };
     Slot table[1024];

@@ -61,6 +61,10 @@ bool FfccArm7IdleCheck(ARMv4* a) {
     for (int i = 0; i < FfccArm7IdleN; i++) {
         ntr::arm7idle::Cand& c = st.cands[i];
         if (c.r15 != pc) continue;
+        st.arrivals++;
+        if (c.armed && c.slice == st.slice && c.touch != FfccArm7Touch) st.repeat_touch++;
+        else if (c.armed && c.slice == st.slice && (c.cpsr != a->CPSR || std::memcmp(c.regs, a->R, sizeof c.regs) != 0))
+            st.repeat_regs++;
         if (c.armed && c.slice == st.slice && c.touch == FfccArm7Touch && c.cpsr == a->CPSR &&
             std::memcmp(c.regs, a->R, sizeof c.regs) == 0) {
             c.skips++;
@@ -591,11 +595,13 @@ void RuntimeImpl::report_arm7_idle() {
         for (int i = 0; i < melonDS::FfccArm7IdleN && len < int(sizeof buf) - 32; i++)
             len += std::snprintf(buf + len, sizeof buf - len, " %08x:%.1f", st.cands[i].r15, double(st.cands[i].skips) * k);
         log("arm7-idle: frames %llu-%llu: skips %.1f/f, skipped %.0f cycles/f (%.1f%% of the ARM7's running time) | "
-            "candidates (R[15]:skips/f):%s\n",
+            "candidates (R[15]:skips/f):%s | arrivals %.1f/f repeat-touch %.1f/f repeat-regs %.1f/f\n",
             (unsigned long long)(frames_ - arm7idle::kLogFrames + 1), (unsigned long long)frames_, double(st.skips) * k,
             double(st.skipped_cycles) * k,
-            st.run_cycles ? 100.0 * double(st.skipped_cycles) / double(st.run_cycles) : 0.0, len ? buf : " none");
+            st.run_cycles ? 100.0 * double(st.skipped_cycles) / double(st.run_cycles) : 0.0, len ? buf : " none",
+            double(st.arrivals) * k, double(st.repeat_touch) * k, double(st.repeat_regs) * k);
         st.skips = st.skipped_cycles = st.run_cycles = 0;
+        st.arrivals = st.repeat_touch = st.repeat_regs = 0;
         for (auto& c : st.cands) c.skips = 0;
     }
     if (frames_ % arm7idle::kPickFrames == 0) st.pick();

@@ -219,22 +219,35 @@ public:
         const Bytes& info = archive.info();
         seq_ = archive.file(u16(info, at));
         volume_ = int(u8(info, at + 6));
-        const size_t bank = archive.record(2, u16(info, at + 4));
-        bank_ = archive.file(u16(info, bank));
-        for (size_t i = 0; i < 4; i++)
-            if (const uint32_t a = u16(info, bank + 4 + i * 2); a != 0xFFFF)
-                waves_[i] = archive.file(u16(info, archive.record(3, a)));
-        if (seq_.size() < 0x1C || std::memcmp(seq_.data(), "SSEQ", 4) || bank_.size() < 0x3C ||
-            std::memcmp(bank_.data(), "SBNK", 4))
-            throw Bad("the sequence cannot be read");
+        load_bank(archive, u16(info, at + 4));
+        if (seq_.size() < 0x1C || std::memcmp(seq_.data(), "SSEQ", 4)) throw Bad("the sequence cannot be read");
         base_ = u32(seq_, 0x18);
         variables_.fill(-1);
         tracks_[0].on = true, tracks_[0].at = base_;
     }
+    // A sequence archive entry: every effect shares one pool of events, and
+    // its record says where it starts, its bank and its volume. Calls and
+    // jumps are from the pool's start, exactly as a sequence's are.
+    Player(const Archive& archive, int number, int entry, std::vector<NoteEvent>* notes) : notes_(notes) {
+        const Bytes& info = archive.info();
+        seq_ = archive.file(u16(info, archive.record(1, uint32_t(number))));
+        if (seq_.size() < 32 || std::memcmp(seq_.data(), "SSAR", 4)) throw Bad("the sound archive cannot be read");
+        base_ = u32(seq_, 24);
+        const uint32_t count = u32(seq_, 28);
+        if (entry < 0 || uint32_t(entry) >= count || base_ != 32 + size_t(count) * 12 || base_ > seq_.size())
+            throw Bad("the sound archive has no such entry");
+        const size_t at = 32 + size_t(entry) * 12;
+        const int32_t from = int32_t(u32(seq_, at));
+        if (from < 0 || base_ + size_t(from) >= seq_.size()) throw Bad("the sound archive has no such entry");
+        volume_ = int(u8(seq_, at + 6));
+        load_bank(archive, u16(seq_, at + 4));
+        variables_.fill(-1);
+        tracks_[0].on = true, tracks_[0].at = base_ + size_t(from);
+    }
 
-    Song play(const Progress& progress) {
+    Song play(const Progress& progress, size_t longest = size_t(kMusicRate) * 60 * 6) {
         Song song;
-        constexpr size_t kLongest = size_t(kMusicRate) * 60 * 6;
+        const size_t kLongest = longest;
         double next = 0;
         size_t quiet = 0, report = 0;
         while (song.frames() < kLongest) {
@@ -256,7 +269,7 @@ public:
             if (double(quiet) > kDriverRate) return song;  // it ended, and has rung out: from the start again
         }
         // No loop found: fades out over the last four seconds, and from the start again.
-        const size_t n = song.frames(), fade = size_t(kMusicRate) * 4;
+        const size_t n = song.frames(), fade = std::min(n, size_t(kMusicRate) * 4);
         for (size_t i = n - fade; i < n; i++)
             for (size_t c = 0; c < 2; c++)
                 song.samples[i * 2 + c] = int16_t(song.samples[i * 2 + c] * double(n - i) / double(fade));
@@ -264,6 +277,15 @@ public:
     }
 
 private:
+    void load_bank(const Archive& archive, uint32_t number) {
+        const Bytes& info = archive.info();
+        const size_t bank = archive.record(2, number);
+        bank_ = archive.file(u16(info, bank));
+        for (size_t i = 0; i < 4; i++)
+            if (const uint32_t a = u16(info, bank + 4 + i * 2); a != 0xFFFF)
+                waves_[i] = archive.file(u16(info, archive.record(3, a)));
+        if (bank_.size() < 0x3C || std::memcmp(bank_.data(), "SBNK", 4)) throw Bad("the sequence cannot be read");
+    }
     uint32_t variable_length(Track& t) {
         uint32_t v = 0;
         for (int i = 0; i < 4; i++) {
@@ -649,6 +671,25 @@ bool render_sequence(const fs::path& rom, int number, Song& out, std::string& er
         const Archive archive(file);
         out = Player(archive, number, notes).play(progress);
         if (out.frames() < size_t(kMusicRate)) throw Bad("the sequence is empty");
+        return true;
+    } catch (const std::exception& e) {
+        error = e.what();
+        return false;
+    }
+}
+
+bool render_archive_sequence(const fs::path& rom, int archive, int entry, Song& out, std::string& error,
+                             std::vector<NoteEvent>* notes) {
+    try {
+        const Rom file(rom);
+        const Archive sounds(file);
+        // Four seconds at most: an effect that loops for ever is not a launcher sound.
+        out = Player(sounds, archive, entry, notes).play({}, size_t(kMusicRate) * 4);
+        while (out.frames() && std::abs(int(out.samples[out.samples.size() - 2])) <= 64 &&
+               std::abs(int(out.samples.back())) <= 64)
+            out.samples.resize(out.samples.size() - 2);
+        if (!out.frames()) throw Bad("the sound is empty");
+        out.loop_start = 0;
         return true;
     } catch (const std::exception& e) {
         error = e.what();

@@ -99,7 +99,10 @@ void home(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits) {
     const float seam = 770 - 260 * side;
     const float mid[2] = {seam / 2, (seam + Canvas::W) / 2}, on[2] = {1 - side, side};
     for (int i = 0; i < 2; i++) {
-        c.scene(art.scene[i], 500, mid[i], i ? seam : -200, i ? Canvas::W + 200 : seam, 0.42f + 0.58f * on[i]);
+        if (v.picture[i])  // faded well down; the buttons keep their own plates below
+            c.cover(*v.picture[i], i ? seam : -200, i ? Canvas::W + 200 : seam, 0.30f + 0.22f * on[i]);
+        else
+            c.scene(art.scene[i], 500, mid[i], i ? seam : -200, i ? Canvas::W + 200 : seam, 0.42f + 0.58f * on[i]);
         // (the name in the middle of its side, at its own height: the split leans)
         const float scale = 0.72f + 0.28f * on[i];
         c.sprite(art.title[i], mid[i] - 12 * (1 - on[i]), 530 - 60 * scale, scale, 0.6f + 0.4f * on[i], 1);
@@ -119,6 +122,9 @@ void home(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits) {
         key(c, x + 38, 589, ready ? "A" : "X", faded(kInk), faded(kLight[g]));
         c.text(x + 64 + (w - 84) / 2, 600, 32, verb, faded(kInk), 1);
         const auto [text, colour] = home_line(s);
+        if (v.picture[g])  // no text on the game: its own opaque plate
+            c.box(mid[g] - c.width(24, text) / 2 - 18, 622, c.width(24, text) + 36, 40, 20,
+                  {kInk.r, kInk.g, kInk.b, uint8_t(235 * shown)});
         c.text(mid[g], 651, 24, text, faded(colour), 1);
     }
     hits.push_back({0, 0, seam, 660, Hit::Game0});
@@ -138,14 +144,16 @@ void page(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits) {
     c.gradient(panel, kGround[v.game]);
     c.scene(art.scene[v.game], 500, kMid, -200, kSeamAt, 0.8f);
     c.slash(kSeamAt, 5, kSeam);
-    const char* const rows[3] = {"Play", s.program == Program::Missing ? "Install" : s.program == Program::Old ? "Update" : "Install again",
+    const std::string cont = s.resume ? (s.resume_time.empty() ? "Continue" : "Continue  " + s.resume_time) : "Continue";
+    const std::string rows[4] = {"Play", cont,
+                                 s.program == Program::Missing ? "Install" : s.program == Program::Old ? "Update" : "Install again",
                                  "Back"};
-    const Hit row_hits[3] = {Hit::Play, Hit::Install, Hit::Back};
-    for (int i = 0; i < 3; i++) {
-        const float x = 52, y = 452 + 66 * float(i), w = 290;
-        const bool on = v.row == i;
-        c.box(x, y, w, 56, 28, on ? light : Colour{kInk.r, kInk.g, kInk.b, 205});
-        c.text(x + w / 2, y + 39, 30, rows[i], on ? kInk : kWhite, 1);
+    const Hit row_hits[4] = {Hit::Play, Hit::Continue, Hit::Install, Hit::Back};
+    for (int i = 0; i < 4; i++) {
+        const float x = 52, y = 408 + 66 * float(i), w = 290;
+        const bool on = v.row == i, dead = i == 1 && !s.resume;
+        c.box(x, y, w, 56, 28, on ? light : Colour{kInk.r, kInk.g, kInk.b, 235});
+        c.text(x + w / 2, y + 39, 27, rows[i], dead && !on ? kSoft : on ? kInk : kWhite, 1);
         hits.push_back({x, y, w, 56, row_hits[i]});
     }
     // (the column at the right of the split: it starts past the split's lean at the top)
@@ -190,28 +198,28 @@ void options(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits
         c.text(x + w / 2, y + 37, 25, sides[i].first, kWhite, 1);
         hits.push_back({x, y, w, 56, sides[i].second});
     }
-    constexpr float kLeft = 470, kRight = 1232, kValue = 880, kRow = 46;
-    float y = 34;
+    constexpr float kLeft = 470, kRight = 1232, kValue = 880, kRow = 36;
+    float y = 16;
     for (size_t i = 0; i < v.rows.size(); i++) {
         const OptionRow& r = v.rows[i];
         if (r.section) {
-            if (i) y += 14;
-            c.text(kLeft + 20, y + 32, 30, r.section, light);
-            y += 46;
+            if (i) y += 8;
+            c.text(kLeft + 20, y + 26, 26, r.section, light);
+            y += 34;
         }
         const bool on = int(i) == v.option;
         const Colour ink = on ? kInk : kWhite;
         if (on) c.box(kLeft, y, kRight - kLeft, kRow, kRow / 2, light);
-        c.text(kLeft + 20, y + 32, 25, r.name, on ? kInk : kSoft);
-        c.text((kValue + kRight) / 2, y + 32, 25, fitted(c, 25, r.value, kRight - kValue - 90), ink, 1);
-        if (r.less) c.text(kValue + 22, y + 33, 30, "\u2039", ink, 1);
-        if (r.more) c.text(kRight - 22, y + 33, 30, "\u203A", ink, 1);
+        c.text(kLeft + 20, y + 26, 23, r.name, on ? kInk : kSoft);
+        c.text((kValue + kRight) / 2, y + 26, 23, fitted(c, 23, r.value, kRight - kValue - 90), ink, 1);
+        if (r.less) c.text(kValue + 22, y + 27, 27, "\u2039", ink, 1);
+        if (r.more) c.text(kRight - 22, y + 27, 27, "\u203A", ink, 1);
         hits.push_back({kLeft, y, kValue - kLeft, kRow, Hit::Row, int(i)});
         hits.push_back({kValue, y, (kRight - kValue) / 2, kRow, Hit::Less, int(i)});
         hits.push_back({(kValue + kRight) / 2, y, (kRight - kValue) / 2, kRow, Hit::More, int(i)});
         y += kRow;
     }
-    if (size_t(v.option) < v.rows.size()) c.text(kLeft + 20, y + 40, 22, v.rows[size_t(v.option)].help, kSoft);
+    if (size_t(v.option) < v.rows.size()) c.text(kLeft + 20, y + 32, 20, fitted(c, 20, v.rows[size_t(v.option)].help, kRight - kLeft - 40), kSoft);
     footer(c, v, kLeft);
     if (v.note.empty()) hints(c, {{v.game ? "L" : "R", kGames[1 - v.game].title}, {"B", "Back"}, {"+", "Exit"}});
 }
@@ -238,6 +246,31 @@ void draw(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits) {
     if (v.options) options(c, art, v, hits);
     else if (v.page) page(c, art, v, hits);
     else home(c, art, v, hits);
+}
+
+void draw_splash(Canvas& c, const Art& art, const SplashClock& clock) {
+    const double t = clock.shown_t();
+    const auto ease = [](double a, double b, double x) {
+        const double u = std::clamp((x - a) / (b - a), 0.0, 1.0);
+        return float(u * u * (3 - 2 * u));
+    };
+    const float gone = clock.fade_out();
+    const float ph = ease(0, 0.95, t), st = ease(0.12, 0.95, t);
+    if (gone <= 0) c.gradient(kGround[0], kInk);  // on the fade the picker is already underneath
+    // The scenes slide in from their own sides and settle where the picker keeps them.
+    // (scene() is opaque, so on the last fade only the card is left over the picker)
+    if (gone <= 0) c.scene(art.scene[0], 500, 320 - 260 * (1 - ph), -200, 640, (0.25f + 0.75f * ph) * (1 - gone));
+    if (gone <= 0) c.scene(art.scene[1], 500, 960 + 260 * (1 - st), 640, Canvas::W + 200, (0.25f + 0.75f * st) * (1 - gone));
+    if (const float seam = ease(0.72, 1.18, t); seam > 0)
+        c.slash(640, 5 * seam, {kSeam.r, kSeam.g, kSeam.b, uint8_t(255 * seam * (1 - gone))});
+    if (const float card = ease(1.15, 1.55, t); card > 0) {
+        const float y = 292 + 36 * (1 - card);
+        const auto a = [&](int v) { return uint8_t(float(v) * card * (1 - gone)); };
+        c.box(390, y, 500, 136, 22, {10, 16, 34, a(242)});
+        c.frame(390, y, 500, 136, 22, 2, {kSeam.r, kSeam.g, kSeam.b, a(255)});
+        c.text(640, y + 68, 44, "Phantom Tracks", {kWhite.r, kWhite.g, kWhite.b, a(255)}, 1);
+        c.text(640, y + 104, 21, "Phantom Hourglass  \u00B7  Spirit Tracks", {kSoft.r, kSoft.g, kSoft.b, a(255)}, 1);
+    }
 }
 
 Under hit_at(const std::vector<HitBox>& hits, float x, float y) {

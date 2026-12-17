@@ -8,11 +8,12 @@
 
 #include "canvas.hpp"
 #include "gateway.hpp"
+#include "launcher_ux.hpp"
 #include "options.hpp"
 
 namespace gateway {
 
-enum class Hit { None, Game0, Game1, Play, Install, Back, Options, Other, Row, Less, More };
+enum class Hit { None, Game0, Game1, Play, Continue, Install, Back, Options, Other, Row, Less, More };
 
 // The games' scenes (tools/gen_scenes.py), 1000x720, what each shows around column 500; their titles.
 struct Art {
@@ -31,6 +32,7 @@ struct View {
     enum class Music { None, Making, On, Off } music = Music::None;  // the chosen game's (None: nothing to play)
     int row = 0;             // on the page: 0 Play, 1 Install, 2 Back
     Status status[2];
+    const Picture* picture[2] = {};  // continue pictures, only when the player asked for them
     std::string note;        // one line at the bottom, over the hints
     bool note_bad = false;
     float progress = -1;     // 0..1 while a game is unpacked
@@ -45,6 +47,9 @@ struct HitBox {
 // Moves the split and the clock on by `seconds`.
 void step(View& v, float seconds);
 void draw(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits);
+// The intro, provisional Two Moons: the two drawn scenes, a gold seam, a title card. No game artwork, and it
+// reads in silence. `under` is drawn first by the caller on the last fade, so there is no black frame.
+void draw_splash(Canvas& c, const Art& art, const SplashClock& clock);
 struct Under {
     Hit hit = Hit::None;
     int row = 0;

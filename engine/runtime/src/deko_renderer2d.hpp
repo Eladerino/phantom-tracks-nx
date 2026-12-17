@@ -422,6 +422,7 @@ private:
     void update_scanline_config(int line);
     void update_oam(int ystart, int yend);
     void update_compositor_config();
+    void ensure_zeroed();  // the two one-time clears, before first 2D work at any line
     void zero_layer_pool();  // one-time clear of the pool textures (Slice 1 instrument)
     void zero_vram_textures();  // one-time clear of vram_tex_bg_/vram_tex_obj_ (Slice 1 discriminator)
     void prerender_layer(int layer);

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "gateway.hpp"
+#include "launcher_ux.hpp"
 #include "title_music.hpp"
 
 namespace gateway {
@@ -38,6 +39,7 @@ public:
     bool silent() const { return silent_; }          // nothing playing, and nothing to play
     void volume(float v) { volume_ = v; }            // 0..1
     bool uses(const std::filesystem::path& file);    // it is open, or about to be: not to be written
+    OneShots& shots() { return shots_; }             // short sounds over the music (launcher_ux.hpp)
 
 private:
     struct Close {
@@ -46,6 +48,7 @@ private:
     bool open(const std::filesystem::path& file);
     bool next(int16_t (&frame)[2]);  // the file's next frame, round its loop; false when it cannot be read
 
+    OneShots shots_;
     std::mutex lock_;
     std::filesystem::path wanted_, opening_, open_;
     std::atomic<float> volume_{1};

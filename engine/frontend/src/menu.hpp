@@ -92,6 +92,10 @@ public:
     bool on_tab(MenuTab t) const { return tab == int(t); }
     // Opened (or closed): back to the first level, nothing waiting (the tab stays).
     void reset();
+    // The startup Continue offer: show the Game tab with Continue chosen, if there is a resume state.
+    // False, changing nothing, when there is none. The chord that opens the menu stays the menu's bind;
+    // this only decides where that first opening lands.
+    bool focus_continue(const MenuState& s);
 
     MenuResult key(SDL_Scancode key, MenuState& s);
     // While `capture` waits: the gamepad button (or -1) or key (or 0) pressed. Esc cancels; a reserved pad button

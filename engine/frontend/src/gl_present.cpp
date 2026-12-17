@@ -265,6 +265,7 @@ void GlPresenter::shutdown() {
     kept_tex_ = 0, kept_w_ = kept_h_ = 0;
     held_w_ = held_h_ = 0;
     glDeleteTextures(1, &soft_tex_);
+    soft_last_[0].clear(), soft_last_[1].clear();
     glDeleteTextures(1, &thumb_tex_);
     glDeleteTextures(1, &font_tex_);
     if (hd_font_tex_) glDeleteTextures(1, &hd_font_tex_);
@@ -446,14 +447,28 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
         const int k = std::clamp(frame.scale, 1, 4);
         if (k != soft_scale_) {
             soft_scale_ = k;
+            soft_last_[0].clear(), soft_last_[1].clear();
             glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256 * k, 192 * k, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         }
 #else
         constexpr int k = 1;
 #endif
         const uint64_t t0 = SDL_GetTicksNS();
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
-                        layer == 0 ? frame.top : frame.bottom);
+        const uint32_t* pixels = layer == 0 ? frame.top : frame.bottom;
+        bool upload = true;
+#ifdef __SWITCH__
+        // Unchanged screen: skip the Mesa upload. Exact memcmp, no hash; a changed screen pays the
+        // compare plus one copy (copy tax in active scenes unmeasured, audit Dec 17).
+        if (layer >= 0 && layer <= 1) {
+            const size_t words = size_t(256 * k) * size_t(192 * k);
+            std::vector<uint32_t>& last = soft_last_[layer];
+            if (last.size() == words && std::memcmp(last.data(), pixels, words * 4) == 0) upload = false;
+            else last.assign(pixels, pixels + words);
+        }
+#endif
+        if (upload)
+            glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, kEs ? GL_RGBA : GL_BGRA,
+                            GL_UNSIGNED_BYTE, pixels);
         upload_ns_ += SDL_GetTicksNS() - t0;
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
@@ -1270,6 +1285,9 @@ bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::
                                        int& height) {
     if (!program_ || layer < 0 || layer > 1 || !(frame.gl_texture || (frame.top && frame.bottom))) return false;
     int source = 1;  // the software renderer pointers are DS size
+#ifdef __SWITCH__
+    if (frame.top && frame.bottom) source = std::clamp(frame.scale, 1, 4);  // deko pointers are scaled; scaled screen() upload kept
+#endif
     if (frame.gl_texture) {
         int w = 0, h = 0;
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);

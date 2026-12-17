@@ -740,18 +740,28 @@ void DekoRenderer2D::upload_static_textures() {
     }
 }
 
+void DekoRenderer2D::ensure_zeroed() {
+    // Once per renderer, before its first 2D work at ANY scanline — not at
+    // the first line 0. A save state can be taken mid-frame, and loading it
+    // makes a new renderer (savestate.cpp apply_video) whose first
+    // DrawScanline is that same mid-frame line: the load's full VRAM /
+    // palette / OAM dirty state is consumed and the layers pre-rendered
+    // there, so clearing at the next line 0 wiped the pool and the VRAM
+    // textures with nothing dirty left to rebuild them, so a static
+    // screen stayed broken until something rewrote VRAM. DrawSprites counts too, and it is the
+    // case that bit: states are usually taken at VBlank, so at VCount 262
+    // DrawSprites(0) runs before any DrawScanline, consumes the OBJ dirty
+    // state and uploads the sprite VRAM — then line 0 zeroed that texture,
+    // and ST resumed into its open save menu kept its missing sprite
+    // panels until the menu was closed and reopened.
+    if (!pool_zeroed_) zero_layer_pool();
+    if (!vram_zeroed_) zero_vram_textures();
+}
+
 void DekoRenderer2D::update_and_render(int line) {
-    // Slice 1 crash instrument: count frames (line 0 = frame start) and
-    // zero the layer pool once per boot (see zero_layer_pool()).
-    if (line == 0) {
-        diag_frame_++;
-        if (!pool_zeroed_) zero_layer_pool();
-        // Slice 1 discriminator: zero the VRAM textures once per boot
-        // (see zero_vram_textures()). A distinct change from the pool
-        // zeroing, separately revertible — a crash result must not be
-        // confounded by it.
-        if (!vram_zeroed_) zero_vram_textures();
-    }
+    // Slice 1 crash instrument: count frames (line 0 = frame start).
+    if (line == 0) diag_frame_++;
+    ensure_zeroed();
     ensure_frame_ubos();
     const uint32_t palmask = 1 << (GPU2D.Num * 2);
 
@@ -1007,6 +1017,7 @@ void DekoRenderer2D::VBlank() {
         deko2d_diag(GPU2D.Num, "frame %llu VBlank entry",
                     (unsigned long long)diag_frame_);
     }
+    ensure_zeroed();  // a resume just before VBlank: clear, never composite heap garbage
     do_render_sprites(192);
     render_screen(last_line_, 192);
 
@@ -2121,6 +2132,7 @@ void DekoRenderer2D::render_screen(int ystart, int yend) {
 }
 
 void DekoRenderer2D::DrawSprites(uint32_t line) {
+    ensure_zeroed();  // before the OBJ dirty state is consumed (see above)
     ensure_frame_ubos();
     uint32_t oammask = 1 << GPU2D.Num;
     bool dirty = false;

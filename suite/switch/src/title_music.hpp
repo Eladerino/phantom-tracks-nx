@@ -32,6 +32,11 @@ using Progress = std::function<bool(float)>;  // 0..1; false stops it
 bool render_sequence(const std::filesystem::path& rom, int number, Song& out, std::string& error,
                      const Progress& progress = {}, std::vector<NoteEvent>* notes = nullptr);
 
+// One short sound from a sequence archive (where the games keep their effects), in memory only: sounds under a
+// second are kept, the quiet tail is cut, and nothing is normalised or written down. false with `error` when it cannot.
+bool render_archive_sequence(const std::filesystem::path& rom, int archive, int entry, Song& out, std::string& error,
+                             std::vector<NoteEvent>* notes = nullptr);
+
 // A 16 bit WAV with its loop in a "smpl" chunk, written to a .part file and then put in place. `tag` (which ROM, which
 // version of this code) is kept in the file: read_wav gives it back.
 bool write_wav(const std::filesystem::path& path, const Song& song, const std::string& tag, std::string& error);

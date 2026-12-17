@@ -51,5 +51,15 @@ int main(int argc, char** argv) {
     v.game = 1, v.option = 4, v.rows = options.rows(1);
     step(v, 1);
     save(v, "options-st");
+    for (const auto& [t, name] : {std::pair{0.7, "splash-mid"}, {1.8, "splash-end"}}) {
+        SplashClock clock;
+        clock.t = t;
+        draw_splash(c, art, clock);
+        std::FILE* f = std::fopen((std::string(argv[3]) + "/" + name + ".ppm").c_str(), "wb");
+        if (!f) continue;
+        std::fprintf(f, "P6 %d %d 255\n", Canvas::W, Canvas::H);
+        for (int i = 0; i < Canvas::W * Canvas::H; i++) std::fwrite(&c.pixels()[i], 1, 3, f);
+        std::fclose(f);
+    }
     return 0;
 }

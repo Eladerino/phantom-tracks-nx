@@ -4358,6 +4358,7 @@ int main(int argc, char** argv) {
         quit_deadline = SDL_GetTicks() + 7000;  // (the runtime gives up after about five seconds)
         shared.state_save = kResumeSlot;
     };
+    [[maybe_unused]] uint64_t continue_offer_until = 0;  // Switch: the startup hint chord lands on Continue
 #ifndef __ANDROID__
     // (On the phone the start screen has a Continue button.)
     if (migration.slot)
@@ -4366,11 +4367,12 @@ int main(int argc, char** argv) {
     else if (!testing && !continue_arg && !resume_time(shared.state_dir).empty())
         {
 #ifdef __SWITCH__  // (no keyboard: the menu has it)
+        continue_offer_until = SDL_GetTicks() + 10000;
         const auto of = [&](ntr::icons::PadIcon i, const char* name) {
             return settings.button_icons ? ntr::icons::pad_icon(ntr::icons::Family::Nintendo, i) : std::string(name);
         };
         shared.say(of(ntr::icons::kSelect, "Minus") + " + " + of(ntr::icons::kStart, "Plus") +
-                       ", Continue: back to where you quit", 8000);
+                       " opens the menu on Continue: back to where you quit", 8000);
 #else
         const std::string icon = settings.button_icons ? ntr::icons::key_icon(SDL_SCANCODE_F9) : "";
         shared.say((icon.empty() ? "F9" : icon) + ": continue from where you quit", 8000);
@@ -4731,7 +4733,7 @@ int main(int argc, char** argv) {
     ntr::TouchZones zones;
     bool zones_on = false;
     int zones_mode = 0;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__SWITCH__)  // (a touch screen always: train assists need no first touch)
     bool touch_seen = true;
 #else
     bool touch_seen = false;
@@ -4960,6 +4962,11 @@ int main(int argc, char** argv) {
                         if (SDL_GetTicks() - menu_toggled_at < 400) break;
                         menu.open = !menu.open;
                         menu.reset();
+                        if (menu.open && continue_offer_until) {
+                            const bool fresh = SDL_GetTicks() <= continue_offer_until;
+                            continue_offer_until = 0;
+                            if (fresh) menu.focus_continue(menu_state());
+                        }
                         menu.pad_hints = true;
                         menu_toggled_at = SDL_GetTicks();
                         std::fprintf(stderr, "menu: %s (Select + Start)\n", menu.open ? "opened" : "closed");

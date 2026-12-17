@@ -134,6 +134,14 @@ Options::Options(const Places& at) : at_(at) {
     playing = number("playing", 1, 1) != 0;
     volume = number("volume", volume, 10);
     start = number("start", 0, 2);
+    sounds = number("launcher_sounds", 0, 2);
+    {  // per game; the one shared key from the first test build is each game's starting point
+        const int shared = number("continue_picture", 0, 1);
+        for (int g = 0; g < 2; g++)
+            continue_picture[g] = number((std::string("continue_picture_") + kGames[g].id).c_str(), shared, 1) != 0;
+    }
+    splash_seen = number("splash_seen", 0, 1) != 0;
+    splash_fade = number("splash_fade", 0, 1) != 0;
     for (int g = 0; g < 2; g++) {
         const std::string v = read_setting(file, std::string("music_") + kGames[g].id);
         if (v == "off") music[g].track = -1;
@@ -150,7 +158,12 @@ Options::Options(const Places& at) : at_(at) {
 }
 
 bool Options::save() const {
-    Values v = {{"playing", playing ? "1" : "0"}, {"volume", std::to_string(volume)}, {"start", std::to_string(start)}};
+    Values v = {{"playing", playing ? "1" : "0"}, {"volume", std::to_string(volume)}, {"start", std::to_string(start)},
+                {"launcher_sounds", std::to_string(sounds)},
+                {"splash_seen", splash_seen ? "1" : "0"},
+                {"splash_fade", splash_fade ? "1" : "0"}};
+    for (int g = 0; g < 2; g++)
+        v.emplace_back(std::string("continue_picture_") + kGames[g].id, continue_picture[g] ? "1" : "0");
     for (int g = 0; g < 2; g++) {
         const MusicChoice& m = music[g];
         // (the track by its number in the ROM, so a longer list later keeps the choice)
@@ -175,6 +188,13 @@ std::vector<OptionRow> Options::rows(int game) const {
     for (const Setting& s : settings_list())
         out.push_back({s.name, s.choices[size_t(chosen(settings(game), s))].first, s.help});
     out[kOwnRows].section = kGames[game].title;
+    out.push_back({"Launcher sounds", sounds == 0 ? "Off" : sounds == 1 ? "On" : "On, try the fairy",
+                   "From your own ROM, in memory only. Silence before a ROM. The fairy is a candidate to hear."});
+    out.back().section = "Launcher";
+    out.push_back({"Continue picture", continue_picture[game] ? "Picture" : "Logo",
+                   "For this game: where you left off, faded behind the buttons, or its logo. Anyone who opens this can see it."});
+    out.push_back({"Intro motion", splash_fade ? "Fade only" : "Full", "The intro on every open. Any button skips it."});
+    out.push_back({"Replay intro", "Play it", "The intro again. The music does not restart."});
     return out;
 }
 
@@ -195,6 +215,10 @@ bool Options::change(int game, int row, int by) {
     }
     if (row == 1) return volume = std::clamp(volume + by, 0, 10), save();
     if (row == 2) return start = round(start, 3), save();
+    if (row == 9) return sounds = round(sounds, 3), save();
+    if (row == 10) return continue_picture[game] = !continue_picture[game], save();
+    if (row == 11) return splash_fade = !splash_fade, save();
+    if (row == 12) return replay_requested = true, true;
     const Setting& s = settings_list()[size_t(row - kOwnRows)];
     const std::string value = s.choices[size_t(round(chosen(settings(game), s), int(s.choices.size())))].second;
     if (std::string(s.key) != "fps") return write_settings(settings(game), {{s.key, value}});

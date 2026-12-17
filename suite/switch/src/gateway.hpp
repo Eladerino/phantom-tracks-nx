@@ -36,6 +36,8 @@ struct Status {
     Program program = Program::Missing;
     std::filesystem::path rom;       // "" when there is none
     bool save = false;
+    bool resume = false;            // a resume state Continue can load
+    std::string resume_time;
 };
 Status look(const Places& at, const Game& g);
 
@@ -47,6 +49,7 @@ std::filesystem::path find_rom(const Places& at, const Game& g);
 bool install(const Places& at, const Game& g, const std::function<bool(float)>& progress, std::string& error);
 
 // The command line hbloader gives the game: its own path, the way back here, the ROM. Each argument quoted.
-std::string arguments(const Places& at, const Game& g, const std::filesystem::path& rom, const std::string& gateway_path);
+std::string arguments(const Places& at, const Game& g, const std::filesystem::path& rom, const std::string& gateway_path,
+                      bool continue_game = false);
 
 }  // namespace gateway

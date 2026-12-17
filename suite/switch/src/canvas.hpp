@@ -34,6 +34,8 @@ public:
     void scene(const Picture& p, float centre, float at, float x0, float x1, float light);
     // A picture with see-through parts, scaled, its left edge (align 1: its centre) at x and its top at y.
     void sprite(const Picture& p, float x, float y, float scale, float light, int align = 0);
+    // A picture of any size covering between two slanted edges, cropped in the middle. light: 0 black, 1 as it is.
+    void cover(const Picture& p, float x0, float x1, float light);
     void slash(float x, float thick, Colour c);                            // such an edge, as a line
     void glow(float x, float y, float radius, Colour c);                   // a soft round light, brightest in the middle
     void shade(float y0, float y1, Colour c, float from, float to);        // full-width, its strength from y0 to y1

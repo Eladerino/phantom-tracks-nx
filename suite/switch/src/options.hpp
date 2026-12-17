@@ -41,8 +41,12 @@ public:
     bool playing = true;  // Y turns all of it off and on
     int volume = 8;       // 0..10
     int start = 0;        // the game chosen when the picker opens: 0 the last one played, 1 and 2 that one
+    int sounds = 0;       // launcher sounds: 0 off, 1 the puzzle sound on Play, 2 and the fairy candidate to try
+    bool continue_picture[2] = {};  // per game: the resume picture behind the buttons; the drawn scene is the default
+    bool splash_seen = false, splash_fade = false;  // the intro once; reduced motion is a fade
+    bool replay_requested = false;  // not saved: the Replay intro row, taken by main
 
-    static constexpr int kRows = 9, kMusicRow = 0;
+    static constexpr int kRows = 13, kMusicRow = 0;
     std::vector<OptionRow> rows(int game) const;
     // The next (by = 1) or the one before (-1) in a row, saved at once. false when it could not be saved.
     bool change(int game, int row, int by);

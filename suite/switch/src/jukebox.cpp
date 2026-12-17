@@ -133,9 +133,10 @@ void Jukebox::fill(int16_t* out, size_t frames) {
             }
         }
     }
+    shots_.mix(out, frames, kOutputRate, loud_);
     const std::lock_guard hold(lock_);
     open_ = file_ ? playing_ : fs::path();
-    silent_ = wanted_.empty() && !file_;
+    silent_ = wanted_.empty() && !file_ && !shots_.active();
 }
 
 }  // namespace gateway

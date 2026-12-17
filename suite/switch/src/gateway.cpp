@@ -81,6 +81,8 @@ Status look(const Places& at, const Game& g) {
         std::transform(name.begin(), name.end(), name.begin(), [](char c) { return char(c - 'A' + 'a'); });
         s.save |= is_file(at.game_dir(g) / "data" / "saves" / (name + ".sav"));
     }
+    s.resume = is_file(at.game_dir(g) / "data" / "states" / "resume.state");
+    if (s.resume) s.resume_time = read_text(at.game_dir(g) / "data" / "states" / "resume.txt");
     return s;
 }
 
@@ -123,10 +125,11 @@ bool install(const Places& at, const Game& g, const std::function<bool(float)>& 
     return true;
 }
 
-std::string arguments(const Places& at, const Game& g, const fs::path& rom, const std::string& gateway_path) {
+std::string arguments(const Places& at, const Game& g, const fs::path& rom, const std::string& gateway_path, bool continue_game) {
     const auto quoted = [](const std::string& s) { return "\"" + s + "\""; };
     std::string a = quoted(at.program(g).string());
     if (!gateway_path.empty()) a += " --gateway " + quoted(gateway_path);
+    if (continue_game) a += " --continue";
     if (!rom.empty()) a += " " + quoted(rom.string());
     return a;
 }
