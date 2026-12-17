@@ -2,6 +2,22 @@
 # and the program packed as an NRO. Used by each game's frontend/CMakeLists.txt. (PH_SWITCH turns the Switch build on
 # for every game: the name is from when Phantom Hourglass was the only one.)
 
+# ROM-free CI: compile the Switch program's own sources as an OBJECT library, with no recompiled game, no link and
+# no NRO (the game's C comes from a player's ROM and is never in CI). Default OFF: a real build is unchanged.
+option(NTR_SWITCH_COMPILE_ONLY "Switch: compile the program sources only, no recompiled game, link or NRO (ROM-free CI)" OFF)
+
+# ntr_switch_compile_only(<target>): what ntr_switch_program applies to a program, minus the game, the link and the
+# packaging. The linked libraries are usage requirements only on an OBJECT library (includes and definitions).
+function(ntr_switch_compile_only target)
+  find_path(NTR_GLES3_INCLUDE GLES3/gl3.h)
+  if(NOT NTR_GLES3_INCLUDE)
+    message(FATAL_ERROR "GLES3/gl3.h not found (switch-mesa is required for the Switch presenter)")
+  endif()
+  target_include_directories(${target} PRIVATE src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/third_party/stb ${NTR_GLES3_INCLUDE})
+  target_compile_options(${target} PRIVATE -O2)
+  target_link_libraries(${target} PRIVATE ntr_runtime ntr_common SDL3::SDL3-static nx)
+endfunction()
+
 # ntr_switch_game(<lib> <generated dir>): the recompiled C, linked into the NRO.
 function(ntr_switch_game lib dir)
   if(NOT EXISTS "${dir}/func_table.c")
