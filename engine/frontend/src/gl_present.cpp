@@ -122,7 +122,8 @@ unsigned compile(unsigned type, const char* body, std::string& error) {
 // The size of a GPU renderer's picture. (ES 3.0 cannot be asked; on the Switch there is no such picture.)
 void texture_size([[maybe_unused]] int& w, [[maybe_unused]] int& h) {
 #ifndef __SWITCH__
-    texture_size(w, h);  // (GLES has no glGetTexLevelParameteriv)
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
 #endif
 }
 
