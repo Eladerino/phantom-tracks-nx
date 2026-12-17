@@ -1,0 +1,343 @@
+{
+  "schema": 1,
+  "game": "phantom-hourglass",
+  "raGameId": 14323,
+  "provenance": "Numbers and titles transcribed mechanically from public dguillot-gh/phantom-tracks games/ph/frontend/src/achievements.cpp build_catalog() at 26ab623c8358ff1b9587e0cb0b49b92f8d7c643d (GPL-3.0 repo). Titles follow the RetroAchievements set; no badge art, descriptions, keys, or game data.",
+  "trophies": [
+    {
+      "number": 1,
+      "title": "Permission Shmermission",
+      "titleKey": "permissionshmermission"
+    },
+    {
+      "number": 2,
+      "title": "Treasure Hunter",
+      "titleKey": "treasurehunter"
+    },
+    {
+      "number": 3,
+      "title": "Seeker of Power",
+      "titleKey": "seekerofpower"
+    },
+    {
+      "number": 4,
+      "title": "Omnipotence",
+      "titleKey": "omnipotence"
+    },
+    {
+      "number": 5,
+      "title": "Seeker of Wisdom",
+      "titleKey": "seekerofwisdom"
+    },
+    {
+      "number": 6,
+      "title": "Omniscience",
+      "titleKey": "omniscience"
+    },
+    {
+      "number": 7,
+      "title": "Seeker of Courage",
+      "titleKey": "seekerofcourage"
+    },
+    {
+      "number": 8,
+      "title": "Omnivalor",
+      "titleKey": "omnivalor"
+    },
+    {
+      "number": 9,
+      "title": "Africus",
+      "titleKey": "africus"
+    },
+    {
+      "number": 10,
+      "title": "Corus",
+      "titleKey": "corus"
+    },
+    {
+      "number": 11,
+      "title": "Vulturnus",
+      "titleKey": "vulturnus"
+    },
+    {
+      "number": 12,
+      "title": "Caecias",
+      "titleKey": "caecias"
+    },
+    {
+      "number": 13,
+      "title": "Scorching Earth",
+      "titleKey": "scorchingearth"
+    },
+    {
+      "number": 14,
+      "title": "Hidden in Flame",
+      "titleKey": "hiddeninflame"
+    },
+    {
+      "number": 15,
+      "title": "A Vision of Darkness",
+      "titleKey": "avisionofdarkness"
+    },
+    {
+      "number": 16,
+      "title": "Back at Ya!",
+      "titleKey": "backatya"
+    },
+    {
+      "number": 17,
+      "title": "Tempus Fugit",
+      "titleKey": "tempusfugit"
+    },
+    {
+      "number": 18,
+      "title": "Open Fire!",
+      "titleKey": "openfire"
+    },
+    {
+      "number": 19,
+      "title": "Dig to the Center of the Earth!",
+      "titleKey": "digtothecenteroftheearth"
+    },
+    {
+      "number": 20,
+      "title": "Where the Wind Blows",
+      "titleKey": "wherethewindblows"
+    },
+    {
+      "number": 21,
+      "title": "And Kablooey!",
+      "titleKey": "andkablooey"
+    },
+    {
+      "number": 22,
+      "title": "A Short Fuse",
+      "titleKey": "ashortfuse"
+    },
+    {
+      "number": 23,
+      "title": "Hidden in Wind",
+      "titleKey": "hiddeninwind"
+    },
+    {
+      "number": 24,
+      "title": "The Sands of Time",
+      "titleKey": "thesandsoftime"
+    },
+    {
+      "number": 25,
+      "title": "Mental Reflection",
+      "titleKey": "mentalreflection"
+    },
+    {
+      "number": 26,
+      "title": "An Arm and a Leg",
+      "titleKey": "anarmandaleg"
+    },
+    {
+      "number": 27,
+      "title": "A Bowyer's Pride",
+      "titleKey": "abowyerspride"
+    },
+    {
+      "number": 28,
+      "title": "Minimalist",
+      "titleKey": "minimalist"
+    },
+    {
+      "number": 29,
+      "title": "Hidden in Oblivion",
+      "titleKey": "hiddeninoblivion"
+    },
+    {
+      "number": 30,
+      "title": "Quadruple Break Up",
+      "titleKey": "quadruplebreakup"
+    },
+    {
+      "number": 31,
+      "title": "Petraphobia",
+      "titleKey": "petraphobia"
+    },
+    {
+      "number": 32,
+      "title": "Two in a Row",
+      "titleKey": "twoinarow"
+    },
+    {
+      "number": 33,
+      "title": "Precision Demolition",
+      "titleKey": "precisiondemolition"
+    },
+    {
+      "number": 34,
+      "title": "Seamless Relay",
+      "titleKey": "seamlessrelay"
+    },
+    {
+      "number": 35,
+      "title": "Why Don't Ya Just Shoot Him?",
+      "titleKey": "whydontyajustshoothim"
+    },
+    {
+      "number": 36,
+      "title": "Sanguine Ore",
+      "titleKey": "sanguineore"
+    },
+    {
+      "number": 37,
+      "title": "The Hooks!",
+      "titleKey": "thehooks"
+    },
+    {
+      "number": 38,
+      "title": "One Head Is Better than Two",
+      "titleKey": "oneheadisbetterthantwo"
+    },
+    {
+      "number": 39,
+      "title": "Lacrimal Ore",
+      "titleKey": "lacrimalore"
+    },
+    {
+      "number": 40,
+      "title": "Rookie Cartographer",
+      "titleKey": "rookiecartographer"
+    },
+    {
+      "number": 41,
+      "title": "Regular Cartographer",
+      "titleKey": "regularcartographer"
+    },
+    {
+      "number": 42,
+      "title": "Veteran Cartographer",
+      "titleKey": "veterancartographer"
+    },
+    {
+      "number": 43,
+      "title": "Legendary Cartographer",
+      "titleKey": "legendarycartographer"
+    },
+    {
+      "number": 44,
+      "title": "Stop!",
+      "titleKey": "stop"
+    },
+    {
+      "number": 45,
+      "title": "Hammer Time!",
+      "titleKey": "hammertime"
+    },
+    {
+      "number": 46,
+      "title": "Sudorific Ore",
+      "titleKey": "sudorificore"
+    },
+    {
+      "number": 47,
+      "title": "Be the Crane",
+      "titleKey": "bethecrane"
+    },
+    {
+      "number": 48,
+      "title": "World Explorer",
+      "titleKey": "worldexplorer"
+    },
+    {
+      "number": 49,
+      "title": "Rollin', Rollin', Rollin'",
+      "titleKey": "rollinrollinrollin"
+    },
+    {
+      "number": 50,
+      "title": "Armed to the Teeth",
+      "titleKey": "armedtotheteeth"
+    },
+    {
+      "number": 51,
+      "title": "Heartthrob",
+      "titleKey": "heartthrob"
+    },
+    {
+      "number": 52,
+      "title": "Second Intention",
+      "titleKey": "secondintention"
+    },
+    {
+      "number": 53,
+      "title": "Action Port",
+      "titleKey": "actionport"
+    },
+    {
+      "number": 54,
+      "title": "Renowned Angler",
+      "titleKey": "renownedangler"
+    },
+    {
+      "number": 55,
+      "title": "Gale Treader",
+      "titleKey": "galetreader"
+    },
+    {
+      "number": 56,
+      "title": "Double Hero",
+      "titleKey": "doublehero"
+    },
+    {
+      "number": 57,
+      "title": "Sharpshooter",
+      "titleKey": "sharpshooter"
+    },
+    {
+      "number": 58,
+      "title": "Thorough Exorcism",
+      "titleKey": "thoroughexorcism"
+    },
+    {
+      "number": 59,
+      "title": "Ars Bellica",
+      "titleKey": "arsbellica"
+    },
+    {
+      "number": 60,
+      "title": "The Phantombuster",
+      "titleKey": "thephantombuster"
+    },
+    {
+      "number": 61,
+      "title": "The Virtue of Balance",
+      "titleKey": "thevirtueofbalance"
+    },
+    {
+      "number": 62,
+      "title": "Pristine Path",
+      "titleKey": "pristinepath"
+    },
+    {
+      "number": 63,
+      "title": "Eroding Will",
+      "titleKey": "erodingwill"
+    },
+    {
+      "number": 64,
+      "title": "Leech Killer",
+      "titleKey": "leechkiller"
+    },
+    {
+      "number": 65,
+      "title": "The Green Baron",
+      "titleKey": "thegreenbaron"
+    },
+    {
+      "number": 66,
+      "title": "Defender of the Seas",
+      "titleKey": "defenderoftheseas"
+    },
+    {
+      "number": 67,
+      "title": "A Wish for Freedom",
+      "titleKey": "awishforfreedom"
+    }
+  ]
+}

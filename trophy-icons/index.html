@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src 'self' https://retroachievements.org https://media.retroachievements.org; img-src 'self' data: blob:; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="color-scheme" content="dark">
+<meta name="theme-color" content="#071724">
+<title>Phantom Hourglass trophy icons</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip" href="#tool">Skip to the trophy icon tool</a>
+
+<header class="masthead">
+  <p class="site">Phantom Tracks</p>
+  <h1>Phantom Hourglass trophy icons</h1>
+  <p class="lede">Fetch the badge art with your own RetroAchievements key, and get a zip laid out exactly the way the game reads it.</p>
+</header>
+
+<main id="tool">
+  <ol class="route">
+    <li class="leg" id="leg-platform" data-state="done">
+      <section aria-labelledby="pick">
+        <h2 id="pick"><span class="num" aria-hidden="true">1</span>Pick your system</h2>
+        <div class="platforms" role="radiogroup" aria-labelledby="pick">
+          <label><input type="radio" name="platform" value="switch" checked><span>Switch</span></label>
+          <label><input type="radio" name="platform" value="android"><span>Android</span></label>
+          <label><input type="radio" name="platform" value="linux"><span>Linux</span></label>
+          <label><input type="radio" name="platform" value="windows"><span>Windows</span></label>
+        </div>
+        <p id="platform-note" class="note"></p>
+        <p class="note">This covers Phantom Hourglass only. There is no Spirit Tracks set here. Icons appear in the Trophies list; the unlock banner keeps its own gold mark.</p>
+      </section>
+    </li>
+
+    <li class="leg" id="leg-key" data-state="current">
+      <section aria-labelledby="key-h">
+        <h2 id="key-h"><span class="num" aria-hidden="true">2</span>Check the set with your key</h2>
+        <label class="field-label" for="key">RetroAchievements Web API key</label>
+        <div class="key-row">
+          <input id="key" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="key-help">
+          <button id="check" type="button">Check the set</button>
+        </div>
+        <p id="key-help" class="note">Find it in your <a href="https://retroachievements.org/settings?tab=applications" target="_blank" rel="noopener noreferrer">RetroAchievements settings<span class="sr"> (opens in a new tab)</span></a>. Treat it like a password. It is sent only to RetroAchievements, cleared from the box as soon as you press the button, and never stored, logged or put in the zip. <a href="app.js">Read the source</a> to check.</p>
+      </section>
+    </li>
+
+    <li class="leg" id="leg-zip" data-state="todo">
+      <section aria-labelledby="get-h">
+        <h2 id="get-h"><span class="num" aria-hidden="true">3</span>Get your zip</h2>
+        <p id="status" role="status" aria-live="polite">Nothing fetched yet.</p>
+        <progress id="progress" max="100" value="0" hidden></progress>
+        <div class="actions">
+          <button id="download" type="button" disabled>Download icons and make zip</button>
+          <button id="cancel" class="secondary" type="button" hidden>Cancel</button>
+          <a id="zip-link" class="button" hidden>Save the zip</a>
+        </div>
+
+        <figure class="shelf">
+          <figcaption id="shelf-cap">All 67 trophies. Each one fills in with its icon when the download finishes.</figcaption>
+          <ol id="shelf" class="shelf-grid" aria-hidden="true"></ol>
+        </figure>
+        <div id="missing"></div>
+
+        <h3>Install</h3>
+        <div id="steps" class="steps"></div>
+      </section>
+    </li>
+  </ol>
+
+  <section class="credit" aria-labelledby="credit-h">
+    <h2 id="credit-h">Credit and fair use</h2>
+    <p>Badge art belongs to the RetroAchievements community members who made it. This page hosts no badges: your browser fetches them straight from RetroAchievements, for your own use. Please do not re-upload or share the zip.</p>
+    <p>The page makes one API call with your key, then fetches the small badge files four at a time. <a href="https://retroachievements.org/terms" rel="noopener noreferrer">RetroAchievements terms</a>, <a href="https://api-docs.retroachievements.org/" rel="noopener noreferrer">API guidelines</a>.</p>
+  </section>
+</main>
+
+<footer>
+  <p>Phantom Tracks is Dan's project: <a href="https://github.com/dguillot-gh/phantom-tracks" rel="noopener noreferrer">dguillot-gh/phantom-tracks</a>. This page belongs to the unofficial Switch port and is not an official Phantom Tracks page.</p>
+  <p>Bring your own ROM. No game data is hosted here.</p>
+</footer>
+<script src="app.js"></script>
+</body>
+</html>

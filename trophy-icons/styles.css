@@ -1,0 +1,156 @@
+/* Phantom Hourglass trophy icons: a night sea chart with the three steps drawn as a route. */
+:root{
+  --abyss:#071724;      /* page */
+  --deep:#0c2a3a;       /* panels */
+  --tide:#245e70;       /* rules, borders */
+  --foam:#b4d3d2;       /* secondary text */
+  --parchment:#f2e9d3;  /* body text */
+  --gold:#e3bb5f;       /* route, actions, focus */
+  --gold-ink:#3a2a05;
+  --serif:"Palatino Linotype","Book Antiqua",Palatino,"URW Palladio L",P052,Georgia,serif;
+  --sans:"Segoe UI",system-ui,-apple-system,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --gutter:3.4rem;
+}
+*{box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{
+  margin:0;color:var(--parchment);font:1rem/1.6 var(--sans);
+  background:
+    radial-gradient(60rem 40rem at 85% -10%,rgba(36,120,140,.45),transparent 70%),
+    repeating-linear-gradient(0deg,transparent 0 63px,rgba(227,187,95,.07) 63px 64px),
+    repeating-linear-gradient(90deg,transparent 0 63px,rgba(227,187,95,.07) 63px 64px),
+    var(--abyss);
+  background-attachment:fixed;
+}
+.masthead,main,footer{width:min(46rem,100% - 2.5rem);margin-inline:auto}
+
+/* ---- masthead ---- */
+.masthead{padding:clamp(2.5rem,8vw,5rem) 0 1.5rem}
+.site{margin:0 0 .6rem;font:600 .95rem/1 var(--sans);color:var(--gold);letter-spacing:.02em}
+h1,h2,h3{font-family:var(--serif);font-weight:600;line-height:1.12;margin:0}
+h1{font-size:clamp(2.3rem,7vw,3.9rem);letter-spacing:-.01em;max-width:18ch;text-wrap:balance}
+.lede{font-size:clamp(1.05rem,2.4vw,1.22rem);color:var(--foam);max-width:36rem;margin:1rem 0 0}
+
+/* ---- the route: three legs joined by a drawn line ---- */
+.route{list-style:none;margin:1.5rem 0 0;padding:0}
+.leg{position:relative;padding:0 0 1.6rem var(--gutter)}
+.leg::before{ /* the line to the next waypoint */
+  content:"";position:absolute;left:calc(1.15rem - 1px);top:2.5rem;bottom:.1rem;
+  border-left:2px dashed rgba(180,211,210,.45);
+}
+.leg:last-child::before{display:none}
+.leg[data-state=done]::before{border-left-style:solid;border-color:var(--gold)}
+.leg>section{
+  background:linear-gradient(180deg,rgba(12,42,58,.94),rgba(9,33,46,.94));
+  border:1px solid var(--tide);border-radius:12px;padding:1.25rem 1.4rem 1.4rem;
+}
+.leg[data-state=current]>section{border-color:rgba(227,187,95,.7)}
+.leg h2{font-size:1.5rem;display:flex;align-items:center;min-height:2.3rem}
+.num{ /* the waypoint, pinned into the gutter */
+  position:absolute;left:0;top:.1rem;width:2.3rem;height:2.3rem;border-radius:50%;
+  display:grid;place-items:center;font:700 1rem/1 var(--sans);font-variant-numeric:tabular-nums;
+  color:var(--foam);background:var(--abyss);border:2px solid rgba(180,211,210,.55);
+}
+.leg[data-state=current] .num{color:var(--gold);border-color:var(--gold);box-shadow:0 0 0 5px rgba(227,187,95,.16)}
+.leg[data-state=done] .num{color:var(--gold-ink);background:var(--gold);border-color:var(--gold)}
+
+/* ---- step 1 ---- */
+.platforms{display:flex;flex-wrap:wrap;gap:.5rem;margin:1rem 0 .25rem}
+.platforms label{position:relative;cursor:pointer}
+.platforms input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.platforms span{
+  display:inline-flex;align-items:center;gap:.5rem;min-height:2.75rem;padding:.5rem 1.05rem;
+  border:1px solid var(--tide);border-radius:999px;font-weight:600;color:var(--parchment);
+}
+.platforms span::before{content:"";width:.6rem;height:.6rem;border-radius:50%;border:2px solid var(--foam)}
+.platforms label:hover span{border-color:var(--foam)}
+.platforms input:checked+span{border-color:var(--gold);background:rgba(227,187,95,.12)}
+.platforms input:checked+span::before{background:var(--gold);border-color:var(--gold)}
+.platforms input:focus-visible+span{outline:3px solid var(--gold);outline-offset:3px}
+
+/* ---- step 2 ---- */
+.field-label{display:block;font-weight:600;margin:1rem 0 .4rem}
+.key-row{display:flex;flex-wrap:wrap;gap:.6rem}
+.key-row input{flex:1 1 16rem;min-width:0}
+input[type=password]{
+  min-height:2.9rem;padding:.6rem .8rem;border-radius:8px;border:1px solid var(--foam);
+  background:var(--abyss);color:var(--parchment);font:1rem var(--sans);letter-spacing:.08em;
+}
+
+/* ---- actions ---- */
+button,.button{
+  display:inline-flex;align-items:center;justify-content:center;min-height:2.9rem;padding:.6rem 1.25rem;
+  border:2px solid var(--gold);border-radius:8px;background:var(--gold);color:var(--gold-ink);
+  font:700 1rem/1.2 var(--sans);cursor:pointer;text-decoration:none;
+}
+button:hover:not(:disabled),.button:hover{background:#f0cd78;border-color:#f0cd78}
+button.secondary{background:transparent;color:var(--parchment);border-color:var(--foam)}
+button.secondary:hover:not(:disabled){background:rgba(180,211,210,.12);border-color:var(--parchment)}
+button:disabled{background:transparent;color:#8fa9ab;border-color:#3d6470;cursor:not-allowed}
+.actions{display:flex;flex-wrap:wrap;gap:.6rem;margin:1rem 0 0}
+[hidden]{display:none!important}
+
+/* ---- step 3 ---- */
+#status{margin:.9rem 0 0;font-weight:600}
+progress{display:block;width:100%;height:.55rem;margin:.75rem 0 0;border:0;border-radius:99px;background:rgba(180,211,210,.18);accent-color:var(--gold);overflow:hidden}
+progress::-webkit-progress-bar{background:rgba(180,211,210,.18);border-radius:99px}
+progress::-webkit-progress-value{background:var(--gold);border-radius:99px}
+progress::-moz-progress-bar{background:var(--gold);border-radius:99px}
+
+.shelf{margin:1.4rem 0 0;padding:1rem;border-radius:10px;background:rgba(7,23,36,.75);border:1px solid rgba(36,94,112,.7)}
+.shelf figcaption{color:var(--foam);font-size:.92rem;margin:0 0 .8rem}
+.shelf-grid{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(2.6rem,1fr));gap:.35rem}
+.slot{
+  position:relative;aspect-ratio:1;border-radius:6px;border:1px dashed rgba(180,211,210,.3);
+  display:grid;place-items:center;font:600 .72rem/1 var(--sans);color:rgba(180,211,210,.75);font-variant-numeric:tabular-nums;
+}
+.slot[data-state=matched]{border-style:solid;border-color:rgba(227,187,95,.55);color:var(--gold)}
+.slot[data-state=missing]{color:rgba(180,211,210,.4);border-color:rgba(180,211,210,.15)}
+.slot img{position:absolute;inset:0;width:100%;height:100%;border-radius:5px;object-fit:cover;image-rendering:auto}
+.slot[data-state=filled]{border:1px solid var(--gold)}
+@media (prefers-reduced-motion:no-preference){
+  .slot img{animation:surface .45s ease-out both}
+  @keyframes surface{from{opacity:0;transform:scale(.8)}to{opacity:1;transform:none}}
+}
+
+#missing:not(:empty){margin:1rem 0 0;padding:.8rem 1rem;border-left:3px solid var(--gold);background:rgba(227,187,95,.07);border-radius:0 8px 8px 0}
+#missing p{margin:0 0 .3rem;font-weight:600}
+#missing ul{margin:0;padding-left:1.2rem;columns:2 14rem;color:var(--foam)}
+
+h3{font-size:1.2rem;margin:1.6rem 0 .5rem}
+.steps ol{margin:0;padding-left:1.3rem}
+.steps li{margin:.35rem 0;padding-left:.2rem}
+.steps li::marker{color:var(--gold);font-weight:700}
+.steps p{margin:.5rem 0}
+
+/* ---- text ---- */
+p{margin:.75rem 0 0}
+.note{color:var(--foam);max-width:40rem}
+a{color:var(--gold);text-underline-offset:.18em}
+a:hover{color:#f6d68a}
+code{font:.92em ui-monospace,Consolas,monospace;color:#ffe2a0;background:rgba(7,23,36,.8);padding:.08em .35em;border-radius:4px;overflow-wrap:anywhere}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* ---- credit and footer ---- */
+.credit{margin:1rem 0 0 var(--gutter);padding:1.25rem 0 0;border-top:1px solid var(--tide);color:var(--foam);font-size:.95rem}
+.credit h2{font-size:1.15rem;color:var(--parchment)}
+footer{padding:2rem 0 3rem;margin-top:2rem;color:var(--foam);font-size:.9rem;border-top:1px solid rgba(36,94,112,.6)}
+footer p{margin:.4rem 0 0;max-width:40rem}
+
+:focus-visible{outline:3px solid var(--gold);outline-offset:3px}
+.skip{position:absolute;left:-9999px}
+.skip:focus{left:1rem;top:1rem;background:var(--parchment);color:var(--abyss);padding:.6rem .9rem;border-radius:6px;z-index:2}
+
+@media (max-width:34rem){
+  :root{--gutter:2.7rem}
+  .masthead,main,footer{width:min(46rem,100% - 1.75rem)}
+  .leg>section{padding:1rem 1rem 1.2rem}
+  .leg h2{font-size:1.3rem}
+  .num{width:2rem;height:2rem;top:.15rem}
+  .leg::before{left:calc(1rem - 1px);top:2.3rem}
+  .key-row button{flex:1 1 100%}
+  .shelf{padding:.75rem}
+  .shelf-grid{grid-template-columns:repeat(auto-fill,minmax(2.15rem,1fr));gap:.3rem}
+}
+@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}*{transition:none!important;animation:none!important}}
+@media (forced-colors:active){.num,.slot,.platforms span{border:1px solid CanvasText}.leg::before{border-color:CanvasText}}
