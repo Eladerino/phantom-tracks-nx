@@ -1,0 +1,8 @@
+# The Switch CI container, pinned by digest. No package installs or updates
+# run inside it: ci/checks/probe_toolchain.py logs what it holds and fails
+# if a tool is missing or too old, and that failure is a toolchain decision.
+image: devkitpro/devkita64
+digest: sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+digest_seen: 2026-12-17 (image last pushed 2026-02-19)
+versions: UNVERIFIED until the first probe run; record cmake, ninja, gcc and
+  the dkp-pacman -Q output here from that run, do not guess them

@@ -1,0 +1,91 @@
+# Switch CI, ROM-free: compiles and packages, not hardware evidence.
+#
+# What green means: the Switch code compiles for both games, the gateway
+# packages with zero games, and a few cheap gates hold. It says nothing about
+# booting, correctness, clocks or speed; only a console can say that. No ROM,
+# no recompiled game C, no secrets, no uploaded programs, no game run, no
+# self-hosted runner. Fresh build folders cannot catch a stale cached version
+# label, so ci/checks/version_check.py also runs locally against a real
+# build's NACPs before a release. Timings: fill in after five runs.
+name: Switch CI (compiles and packages)
+on:
+  push:
+    paths: ['suite/switch/**', 'engine/**', 'games/*/frontend/**', 'games/*/CMakeLists.txt',
+            'games/*/CMakePresets.json', 'games/*/tests/**', 'games/*/scripts/game.json',
+            '.gitmodules', 'ci/**', '.github/workflows/switch-ci.yml']
+  pull_request:
+    paths: ['suite/switch/**', 'engine/**', 'games/*/frontend/**', 'games/*/CMakeLists.txt',
+            'games/*/CMakePresets.json', 'games/*/tests/**', 'games/*/scripts/game.json',
+            '.gitmodules', 'ci/**', '.github/workflows/switch-ci.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+env:
+  # ci/switch-toolchain.lock. Pinned by digest, no installs inside it.
+  SWITCH_IMAGE: devkitpro/devkita64@sha256:1fc388c3a0d34bd2045a6dadcb1020e069d5f876a187fd705de14b4440c00282
+jobs:
+  gateway-host:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Gateway tests (host)
+        run: |
+          cmake -S suite/switch -B build-ci/gateway-host -G Ninja -DCMAKE_BUILD_TYPE=Release
+          cmake --build build-ci/gateway-host --parallel 4
+          ctest --test-dir build-ci/gateway-host --output-on-failure
+      - name: Stamp path and versions
+        run: |
+          python3 ci/checks/pack_stamp_check.py
+          python3 ci/checks/version_check.py
+          python3 ci/checks/sdl_pin_check.py
+  runtime-host:
+    # The two synthetic runtime tests tools-check cannot build (made-up
+    # cartridge and scenes, no files). PH only: the same engine tests in the
+    # ST list would be a duplicate. No retries: a flaky threaded test is a
+    # finding, not a rerun.
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Tools and libraries (as the Linux build)
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build gcc-12 g++-12 \
+            libx11-dev libxext-dev libxrandr-dev libxcursor-dev libxi-dev libxss-dev libxfixes-dev libxtst-dev \
+            libxkbcommon-dev libwayland-dev wayland-protocols libdecor-0-dev libegl1-mesa-dev libgl1-mesa-dev \
+            libgles2-mesa-dev libasound2-dev libpulse-dev libdbus-1-dev libudev-dev
+          pip install -q cmake==3.31.6
+      - name: Configure, build only the two tests, run them
+        env:
+          CC: gcc-12
+          CXX: g++-12
+        working-directory: games/ph
+        run: |
+          cmake --preset linux-release-tests -DPH_ROM=
+          cmake --build build/linux-release-tests --target test_cart_batch test_gx_worker --parallel 4
+          ctest --test-dir build/linux-release-tests -R 'cart_batch|gx_worker' --output-on-failure
+  switch-compile:
+    strategy:
+      fail-fast: false
+      matrix:
+        game: [ph, st]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          submodules: recursive
+      - name: Probe the pinned toolchain, then compile
+        run: |
+          docker pull "$SWITCH_IMAGE"
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work "$SWITCH_IMAGE" \
+            bash -c 'python3 ci/checks/probe_toolchain.py && python3 ci/checks/switch_compile.py ${{ matrix.game }}'
+  gateway-switch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Probe the pinned toolchain, then package zero games
+        run: |
+          docker pull "$SWITCH_IMAGE"
+          docker run --rm -v "$GITHUB_WORKSPACE:/work" -w /work "$SWITCH_IMAGE" \
+            bash -c 'python3 ci/checks/probe_toolchain.py && python3 ci/checks/gateway_switch.py'
