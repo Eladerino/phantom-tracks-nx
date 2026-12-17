@@ -351,20 +351,18 @@ static void test_shop() {
 
 
 static void test_dialogue_boxes() {
-    // Top text on touch: a message canvas, its letters many, is one box grown to the bubble round it; a map
-    // label and a choice are not messages and are left alone.
-    std::vector<HdGlyph> g(3);
-    for (auto& x : g) x.box_x0 = 48, x.box_y0 = 120, x.box_x1 = 208, x.box_y1 = 168;
-    HdGlyph label; label.box_x0 = 100, label.box_y0 = 10, label.box_x1 = 164, label.box_y1 = 26; g.push_back(label);
-    HdGlyph choice; choice.box_x0 = 160, choice.box_y0 = 60, choice.box_x1 = 240, choice.box_y1 = 92; g.push_back(choice);
+    // Top text on touch: a message canvas is one box grown to the bubble round it, known before any letters
+    // are in it (the canvases are the input, not the glyphs: a bubble drawn empty, or standing empty between
+    // pages, is still taken out); a map label and a choice are not messages and are left alone.
+    std::vector<TextBox> g{{48, 120, 208, 168}, {48, 120, 208, 168}, {100, 10, 164, 26}, {160, 60, 240, 92}};
     const auto boxes = dialogue_boxes(g);
     CHECK(boxes.size() == 1);
     CHECK(boxes[0].x0 == 24 && boxes[0].y0 == 100 && boxes[0].x1 == 232 && boxes[0].y1 == 188);
     // Kept to the screen, and none with no message.
-    g.clear(); HdGlyph edge; edge.box_x0 = 8, edge.box_y0 = 4, edge.box_x1 = 248, edge.box_y1 = 60; g.push_back(edge);
-    const auto e = dialogue_boxes(g);
+    const auto e = dialogue_boxes({{8, 4, 248, 60}});
     CHECK(e.size() == 1 && e[0].x0 == 0 && e[0].y0 == 0 && e[0].x1 == 256);
     CHECK(dialogue_boxes({}).empty());
+    CHECK(dialogue_boxes({{100, 10, 164, 26}}).empty());
 }
 
 int main() {

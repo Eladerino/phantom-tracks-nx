@@ -28,6 +28,13 @@ struct HdGlyph {
     bool ds_drawn = false;
 };
 
+// A text canvas shown on a DS screen (DS pixels, x1/y1 past it), whether or not any letters are in it yet:
+// the games record the canvas before they look at its glyphs, so a speech bubble is known from the frame it
+// is drawn, not from its first letters.
+struct TextBox {
+    float x0, y0, x1, y1;
+};
+
 // A dialogue box on a DS screen (DS pixels, x1/y1 past it), grown from its text canvas to the white speech
 // bubble round it (the canvas is the words' own area; the bubble's rim and tail are sprites just outside it).
 struct DialogueBox {
@@ -35,16 +42,16 @@ struct DialogueBox {
     bool operator==(const DialogueBox&) const = default;
 };
 
-// The dialogue boxes among `glyphs`: one per text canvas wide and tall enough to be a message (a map label, a
+// The dialogue boxes among `canvases`: one per text canvas wide and tall enough to be a message (a map label, a
 // menu word or a choice is smaller, and is left alone), grown to its bubble and kept to the screen. Top text on
 // touch shows these words as subtitles, so the screen they came from is drawn without the box (single_draw.hpp);
 // with the setting off nothing here is used, and the box keeps its DS or HD letters as ever.
-inline std::vector<DialogueBox> dialogue_boxes(const std::vector<HdGlyph>& glyphs) {
+inline std::vector<DialogueBox> dialogue_boxes(const std::vector<TextBox>& canvases) {
     std::vector<DialogueBox> out;
-    for (const HdGlyph& g : glyphs) {
-        if (g.box_x1 - g.box_x0 < 112.0f || g.box_y1 - g.box_y0 < 32.0f) continue;
-        const DialogueBox b{std::max(0.0f, g.box_x0 - 24.0f), std::max(0.0f, g.box_y0 - 20.0f),
-                            std::min(256.0f, g.box_x1 + 24.0f), std::min(192.0f, g.box_y1 + 20.0f)};
+    for (const TextBox& g : canvases) {
+        if (g.x1 - g.x0 < 112.0f || g.y1 - g.y0 < 32.0f) continue;
+        const DialogueBox b{std::max(0.0f, g.x0 - 24.0f), std::max(0.0f, g.y0 - 20.0f),
+                            std::min(256.0f, g.x1 + 24.0f), std::min(192.0f, g.y1 + 20.0f)};
         if (std::find(out.begin(), out.end(), b) == out.end()) out.push_back(b);
     }
     return out;
@@ -56,6 +63,8 @@ namespace game {
 // The glyphs shown on `layer` this frame (0 top screen, 1 bottom screen), the DS-drawn ones Top text on touch
 // recorded included (HdGlyph::ds_drawn).
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);
+// The text canvases shown on `layer` this frame, empty ones included (dialogue_boxes).
+void text_boxes(int layer, std::vector<TextBox>& out);
 // The embedded HD font, set up (nullptr if that failed).
 const stbtt_fontinfo* hd_font_info();
 

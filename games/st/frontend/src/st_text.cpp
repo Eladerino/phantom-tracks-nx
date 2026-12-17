@@ -346,6 +346,13 @@ void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) {
 // Spirit Tracks's HD text for the engine's presenter (hd_text.hpp).
 namespace ntr::game {
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) { st::hd_text_draw_list(layer, out); }
+void text_boxes(int layer, std::vector<TextBox>& out) {
+    std::vector<st::TextBox> boxes;
+    st::text_boxes(layer, boxes);
+    out.clear();
+    out.reserve(boxes.size());
+    for (const auto& b : boxes) out.push_back({b.x0, b.y0, b.x1, b.y1});
+}
 const stbtt_fontinfo* hd_font_info() { return st::hd_font_info(); }
 }  // namespace ntr::game
 

@@ -108,8 +108,9 @@ constexpr float kSingleMapU1 = 250.0f / 256.0f, kSingleMapV1 = 176.0f / 192.0f;
 constexpr float kSingleMapAspect = 244.0f / 170.0f;
 constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Normal")
 // Where the top screen's whole 256 x 192 would be, given the minimap shows its 6, 6, 244 x 170 part at `mini`:
-// the screen's HD text is placed on this and clipped to `mini` (a warning that does not halt the game, such as
-// one at sea, is in that picture; with HD text on its box would else be empty, the DS letters not drawn).
+// the screen's HD text is placed on this and clipped to `mini`, for what is left in that picture: a message
+// over the map takes the minimap away and is subtitled instead (single_layers.hpp, MessageOverMap), but its
+// labels and any other words would else be missing, the DS letters not drawn.
 inline Rect single_map_screen_rect(const Rect& mini) {
     const float sx = mini.w / 244.0f, sy = mini.h / 170.0f;
     return {mini.x - 6.0f * sx, mini.y - 6.0f * sy, 256.0f * sx, 192.0f * sy};

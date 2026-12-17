@@ -97,10 +97,12 @@ inline LayerJob top_without_sprites(const Frame& frame) {
 // so the caller does not letter that screen's text there either.
 inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect& whole, bool smooth,
                                  const Rect* clip = nullptr) {
-    static thread_local std::vector<HdGlyph> glyphs;
-    glyphs.clear();
-    game::hd_text_draw_list(0, glyphs);
-    const std::vector<DialogueBox> boxes = dialogue_boxes(glyphs);
+    // The canvases, not the letters: a bubble is drawn before its first letters and stands empty between
+    // pages, and finding it by its glyphs let it show for those frames.
+    static thread_local std::vector<TextBox> canvases;
+    canvases.clear();
+    game::text_boxes(0, canvases);
+    const std::vector<DialogueBox> boxes = dialogue_boxes(canvases);
     const int index = boxes.empty() ? -1 : find_layer(frame, top_without_sprites(frame));
     // (a layer picture is made before the screen's fade: in a fade it would stand out, so the box is lettered)
     if (index < 0 || whole.w <= 0 || whole.h <= 0 || master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f)
