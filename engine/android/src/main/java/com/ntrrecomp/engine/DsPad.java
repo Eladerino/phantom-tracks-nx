@@ -519,20 +519,18 @@ public final class DsPad extends View {
     private static final int VEHICLE_TRAIN = 4;  // ntr::VehicleMode::Train: the one vehicle with on-screen touch controls
                                                  // (vehicle_touch_controls; the ship's are the game's own)
 
-    /** The vehicle's touch controls are in use (a vehicle, the setting on, Controls not set to Controller). */
+    /** The train has the fingers: its picture is the stylus (Controls not set to Controller). */
     private boolean vehicleTouch(int vehicleMode) {
-        // Follow the zones actually up, not mode alone: Top/peek train controls count, a map or conversation
+        // Follow the zones actually up, not mode alone: Top and peek show this pad, a map or conversation
         // keeps the picture all stylus, and no layout leaves neither zones nor pad.
-        return NativeInput.nativeVehicleZonesOn() && prefs.getBoolean("vehicle_touch", true) && mode != 1;
+        return NativeInput.nativeVehicleZonesOn() && mode != 1;
     }
 
     /** The vehicle's touch controls' settings to the game: the controls' size and opacity (the same as this view's),
-     *  the classic stylus, the throttle's side. */
+     *  and the pure stylus: no controls are drawn beside the train's picture. */
     void sendVehicleOverlay() {
         NativeInput.nativeSetVehicleOverlay(Math.round(sizeScale() * 100), Math.round(opacity() * 100),
-                (prefs.getBoolean("vehicle_touch", true) ? 1 : 0)
-                        | (prefs.getBoolean("classic_stylus", false) ? 2 : 0)
-                        | (prefs.getBoolean("throttle_left", false) ? 4 : 0));
+                1 | 2);  // (on, classic stylus)
     }
 
     static final String[] SONG_LABELS = {"Awakening", "Healing", "Birds", "Light", "Discovery"};

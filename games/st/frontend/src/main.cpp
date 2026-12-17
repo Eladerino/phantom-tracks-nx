@@ -1847,8 +1847,8 @@ private:
     // throttle rail (its lit notch the gear), the whistle, the switch's arrows.
     void draw_vehicle_zones() {
         ntr::VehicleDraw d;
-        if (!s_.vtouch.drawn(d)) {
-            // PC pad/keys get the same cues the touch controls show, never computed and thrown away.
+        if (!s_.vtouch.drawn(d) || d.layout.find(ntr::ZoneKind::ThrottleRail) < 0) {
+            // No controls drawn (the train's picture is the stylus): a pad or keys still get their cues.
             if (!on_train_ || (!train_hud_.queued_switch && !train_hud_.reverse_armed)) return;
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
@@ -5824,11 +5824,11 @@ int main(int argc, char** argv) {
         // the window, and touch in use (Controls not set to Controller). Their stylus ("Classic stylus") is the stylus.
         {
             const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
-            // Train controls even with no touch picture (Top, Single peek); a map needs its picture.
+            // (no touch picture - Top, Single peek -: not in use, so the phone's own pad shows there)
             const bool want = (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
                               !ntr::second::active() && !flute_single &&
-                              (vmode == int(ntr::VehicleMode::Train) ||
-                               (vmode == int(ntr::VehicleMode::Map) && views.bottom_shown && views.bottom.w > 0));
+                              (vmode == int(ntr::VehicleMode::Train) || vmode == int(ntr::VehicleMode::Map)) &&
+                              views.bottom_shown && views.bottom.w > 0;
             if (want != zones_on || vmode != zones_mode) zones.clear();
             zones_mode = vmode;
             zones_on = want;

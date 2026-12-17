@@ -1069,18 +1069,6 @@ final class GameMenu {
                 prefs.edit().putBoolean("queued_switches", on).apply();
                 sendTrainOptions(prefs);
             });
-            toggleRow(list, "train.touch", null, prefs.getBoolean("vehicle_touch", true), on -> {
-                prefs.edit().putBoolean("vehicle_touch", on).apply();
-                pad.sendVehicleOverlay();
-            });
-            toggleRow(list, "train.classic_stylus", null, prefs.getBoolean("classic_stylus", false), on -> {
-                prefs.edit().putBoolean("classic_stylus", on).apply();
-                pad.sendVehicleOverlay();
-            });
-            toggleRow(list, "train.throttle_left", null, prefs.getBoolean("throttle_left", false), on -> {
-                prefs.edit().putBoolean("throttle_left", on).apply();
-                pad.sendVehicleOverlay();
-            });
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
             final String[] songs = DsPad.SONG_LABELS;
             fluteSong = Math.max(0, Math.min(songs.length - 1, fluteSong));
