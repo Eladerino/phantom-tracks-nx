@@ -38,6 +38,9 @@
 #ifdef __ANDROID__
 #include <SDL3/SDL_main.h>  // (SDL's Android activity calls SDL_main in libmain.so)
 #endif
+#ifdef __SWITCH__
+#include <switch.h>  // (hidGetTouchScreenStates: the touch ground truth, see the per-frame poll below)
+#endif
 
 #include <algorithm>
 #include <array>
@@ -55,11 +58,14 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <condition_variable>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "cpu_info.hpp"
+#include "cpu_threads.hpp"
 #include "dev_menu.hpp"
 #include "save_sink.hpp"
 #include "dev_save.hpp"
@@ -74,12 +80,14 @@
 #include "single_screen.hpp"
 #include "log_file.hpp"
 #include "minimap.hpp"
+#include "touch_poll.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
 #include "renderer_choice.hpp"
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
 #include "perf_log.hpp"
+#include "present_thread.hpp"
 #include "perf_hint.hpp"
 #include "second_display.hpp"
 #ifdef ST_PC_CLANG
@@ -144,7 +152,27 @@ std::string win_exe_path() {
 #endif
 
 namespace fs = std::filesystem;
+// Boot trace (Switch, Dec 5 2026 black-screen hang after the upstream merge): one stderr line per startup step
+// between the title line and the "save:" line, so the last line names the step that never returned.
+#ifdef __SWITCH__
+// Written to its own file (opened, appended, closed per step), not stderr: stderr goes through the log pipe
+// after ntr::log::start, which is itself a suspect.
+#define ST_BOOT_STEP(what)                                                              \
+    do {                                                                                \
+        if (FILE* st_boot_f = std::fopen(NTR_SWITCH_DIR "/boot.txt", "a")) {     \
+            std::fprintf(st_boot_f, "[boot] %llu ms %s\n", (unsigned long long)SDL_GetTicks(), what); \
+            std::fclose(st_boot_f);                                                     \
+        }                                                                               \
+    } while (0)
+#else
+#define ST_BOOT_STEP(what) ((void)0)
+#endif
 using ntr::Layout;
+#ifdef __SWITCH__
+constexpr bool kStretch = true;   // (the console's screen is filled, as the Switch builds always have)
+#else
+constexpr bool kStretch = false;
+#endif
 
 extern "C" int ffcc_join_screens;  // (melonDS, third_party/CMakeLists.txt: two-screen 3D shown joined)
 #include "ntr/seam_camera.h"  // (the seam camera: ffcc_seam_k, _s, _cy, read by melonDS)
@@ -284,6 +312,11 @@ bool write_file_atomic(const fs::path& p, const std::vector<uint8_t>& data) {
         f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
         if (!f) return false;
     }
+    // Horizon refuses to rename over an existing file, so the first save (no destination yet) worked and every
+    // later save failed. Remove the old file only after the new one is fully written and closed, so a crash
+    // before this point still leaves the old save intact. (The destination may not exist yet: ignore that.)
+    std::error_code rec;
+    fs::remove(p, rec);
     fs::rename(tmp, p, ec);
     return !ec;
 }
@@ -347,23 +380,68 @@ struct Settings {
     Layout layout = Layout::Bottom;
     bool fullscreen = false;
     bool smooth = false;  // linear filtering instead of sharp pixels
+#ifdef __SWITCH__
+    bool fps = true;
+    bool gpu = true;       // the GPU renderer: deko3d here
+    bool compute = false;  // (never on Switch)
+    // (Switch: deko3d's internal resolution, 1-4, saved as deko_scale: a settings.ini written before deko3d
+    // could upscale holds the PC's scale=4, which must not turn into 4x on the console.)
+    int scale = 2;
+#else
     bool fps = false;
     bool gpu = true;       // the GPU (OpenGL) renderer, else the software one
     bool compute = false;  // with gpu: melonDS's compute-shader renderer (OpenGL 4.3 / GLES 3.1+), developers only
                            // (--renderer compute; renderer_choice.hpp)
     int scale = 4;        // its internal resolution
+#endif
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
+    // The analog stick moves Link (a gamepad's left stick, the phone's on-screen stick). On Switch it is on by
+    // default: there is no keyboard to open the menu with, so a fresh install would otherwise have no way to move
+    // Link with the left stick at all. The menu row still lets the player pick D-pad mode; a saved settings.ini
+    // (stick=0 or stick=1) always wins over this default.
+#ifdef __SWITCH__
+    bool stick = true;
+#else
+    bool stick = false;
+#endif
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
+#ifdef __SWITCH__
+    int tex_filter = 1;   // 3D texture filter (deko3d): 0 Pixels, 1 Smooth, 2 Sharp, 3 xBR
+    int fixes = 3;        // 3D fixes, bits: 1 fewer seams, 2 stable textures (no warp)
+#else
     int tex_filter = 0;   // 3D texture filter (GPU/Compute): 0 Off, 1 Smooth, 2..4 xBR 2x..4x, 5..7 HQ2x..4x
     int fixes = 0;        // 3D fixes, bits: 1 fewer seams (GPU renderer's better polygons), 2 stable textures (no warp)
+#endif
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     bool subtitles = false; // replicate top-screen dialogue as subtitles on touch screen
     bool button_text = false;  // the game's text names the bound keys or buttons (st_dialogue.hpp; shown once it has rules)
     bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
     bool action_prompt = false;  // "Speak", "Read", ... above what Link would act on (st_prompt.hpp)
+    bool frame_time = false;  // log a per-frame time split every 60 frames (a flight toggle, not a menu row)
+    bool deko_diag = false;   // deko3d's bring-up [diag] lines and frame dumps (a flight toggle, not a menu row; Switch)
+    bool gx_probe = false;     // log the gx-probe scene-match stats and the gx-interp counts every 60 frames
+                               // (a flight toggle, not a menu row; the gx-interp line needs interpolate on too).
+    bool trace_files = false;  // log "frame N: cart read <offset> <file>" each time the cart read moves to another
+                               // ROM file (a flight toggle, not a menu row: names the file behind an event burst).
+    bool arm7_pc = false;      // log where the ARM7 executes and ARM9 stores into ARM7 code every 60 frames
+                               // (a flight toggle, not a menu row; the JIT-safety measurement, interpreter builds).
+    int sync_after_frame = 1200;  // keep melonDS's 64 until this frame (the boot handshakes need it), then sync_cycles
+    bool gx_worker = true;     // 60 fps 3D: the pictures in between are made on a thread of their own
+    bool cart_batch = true;    // cartridge data without an event for every word (shorter loads)
+    int sync_cycles = 256;     // the CPU sync interval in system cycles (64 = melonDS; 256 soaked clean on Switch,
+                               // 1024 crashed at the title, Opt 3b/K/L flights)
+    bool arm7_idle = true;     // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp; logs
+                               // "arm7-idle:" every 600 frames; pays off with sync_cycles 256, not at 64)
+    bool present_thread = true;  // the picture is drawn on a thread of its own (present_thread.hpp; Switch, a flight
+                                 // toggle, not a menu row)
+    int rtc_batch = 32;        // RTC ticks per melonDS event (1 = melonDS; fewer ARM7 slices)
+    int spu_batch = 8;         // SPU samples per melonDS event (1 = melonDS; 8 = 0.24 ms)
+    bool spi_instant = true;   // touchscreen/mic SPI bytes complete at once
+    bool mic_fast = true;      // the silent mic sampler runs natively (ARM7 timer IRQ masked)
+    bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
+                               // (a flight toggle, not a menu row; arm7_hot_probe.hpp).
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
@@ -411,7 +489,13 @@ Settings load_settings(const fs::path& p) {
             const auto c = ntr::renderer_choice::from_setting(v);
             s.gpu = c.gpu, s.compute = c.compute;
         }
+#ifdef __SWITCH__
+        // (Switch has no compute renderer: a file a PC build wrote means the GPU one, deko3d.)
+        if (k == "renderer") s.compute = false;
+        else if (k == "deko_scale") s.scale = std::atoi(v.c_str());
+#else
         else if (k == "scale") s.scale = std::atoi(v.c_str());
+#endif
         else if (k == "slot") s.slot = std::clamp(std::atoi(v.c_str()), 1, kSlots);
         else if (k == "fps_corner") s.fps_corner = std::clamp(std::atoi(v.c_str()), 0, 3);
         else if (k == "stick") s.stick = v == "1";
@@ -439,6 +523,22 @@ Settings load_settings(const fs::path& p) {
         else if (k == "button_text") s.button_text = v == "1";
         else if (k == "button_icons") s.button_icons = v != "0";
         else if (k == "action_prompt") s.action_prompt = v == "1";
+        else if (k == "gx_probe") s.gx_probe = v == "1";
+        else if (k == "deko_diag") s.deko_diag = v == "1";
+        else if (k == "trace_files") s.trace_files = v == "1";
+        else if (k == "arm7_pc") s.arm7_pc = v == "1";
+        else if (k == "arm7_hot") s.arm7_hot = v == "1";
+        else if (k == "arm7_idle") s.arm7_idle = v == "1";
+        else if (k == "present_thread") s.present_thread = v == "1";
+        else if (k == "spi_instant") s.spi_instant = v == "1";
+        else if (k == "rtc_batch") s.rtc_batch = std::clamp(std::atoi(v.c_str()), 1, 64);
+        else if (k == "spu_batch") s.spu_batch = std::clamp(std::atoi(v.c_str()), 1, 32);
+        else if (k == "mic_fast") s.mic_fast = v == "1";
+        else if (k == "gx_worker") s.gx_worker = v == "1";
+        else if (k == "cart_batch") s.cart_batch = v == "1";
+        else if (k == "sync_cycles") s.sync_cycles = std::clamp(std::atoi(v.c_str()), 16, 4096);
+        else if (k == "sync_after_frame") s.sync_after_frame = std::max(0, std::atoi(v.c_str()));
+        else if (k == "frame_time") s.frame_time = v == "1";  // (was saved but never loaded)
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
@@ -478,14 +578,22 @@ Settings load_settings(const fs::path& p) {
         }
     }
     // Settings from before tex_filter / frame_rate: the old 3D textures (2 sharp -> Smooth, 3 xBR -> xBR 2x) and 60 fps 3D.
+#ifdef __SWITCH__
+    if (!has_tex_filter && has_legacy_textures) s.tex_filter = std::clamp(legacy_textures, 0, 3);  // (the same four)
+#else
     if (!has_tex_filter && has_legacy_textures) {
         s.tex_filter = legacy_textures == 1 ? 1 : legacy_textures == 2 ? 1 : legacy_textures == 3 ? 2 : 0;
     }
+#endif
     if (!has_frame_rate && has_legacy_interp) {
         s.frame_rate = legacy_interp ? 1 : 0;
     }
     s.interp = s.frame_rate > 0;
+#ifdef __SWITCH__
+    if (s.scale < 1 || s.scale > 4) s.scale = 1;
+#else
     if (std::find(std::begin(kScales), std::end(kScales), s.scale) == std::end(kScales)) s.scale = 4;
+#endif
     return s;
 }
 
@@ -499,7 +607,11 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "smooth=" << (s.smooth ? 1 : 0) << "\n";
     f << "fps=" << (s.fps ? 1 : 0) << "\n";
     f << "renderer=" << ntr::renderer_choice::to_setting({s.gpu, s.compute}, "opengl") << "\n";
+#ifdef __SWITCH__
+    f << "deko_scale=" << s.scale << "\n";
+#else
     f << "scale=" << s.scale << "\n";
+#endif
     f << "slot=" << s.slot << "\n";
     f << "fps_corner=" << s.fps_corner << "\n";
     f << "stick=" << (s.stick ? 1 : 0) << "\n";
@@ -514,6 +626,22 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
+    f << "frame_time=" << (s.frame_time ? 1 : 0) << "\n";
+    f << "deko_diag=" << (s.deko_diag ? 1 : 0) << "\n";
+    f << "gx_probe=" << (s.gx_probe ? 1 : 0) << "\n";
+    f << "trace_files=" << (s.trace_files ? 1 : 0) << "\n";
+    f << "arm7_pc=" << (s.arm7_pc ? 1 : 0) << "\n";
+    f << "arm7_hot=" << (s.arm7_hot ? 1 : 0) << "\n";
+    f << "arm7_idle=" << (s.arm7_idle ? 1 : 0) << "\n";
+    f << "present_thread=" << (s.present_thread ? 1 : 0) << "\n";
+    f << "spi_instant=" << (s.spi_instant ? 1 : 0) << "\n";
+    f << "rtc_batch=" << s.rtc_batch << "\n";
+    f << "spu_batch=" << s.spu_batch << "\n";
+    f << "mic_fast=" << (s.mic_fast ? 1 : 0) << "\n";
+    f << "gx_worker=" << (s.gx_worker ? 1 : 0) << "\n";
+    f << "cart_batch=" << (s.cart_batch ? 1 : 0) << "\n";
+    f << "sync_cycles=" << s.sync_cycles << "\n";
+    f << "sync_after_frame=" << s.sync_after_frame << "\n";
     f << "prompt_style=" << s.prompt_style << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
@@ -546,7 +674,13 @@ void save_settings(const fs::path& p, const Settings& s) {
 
 ntr::VideoSettings video_for(const Settings& s) {
     ntr::VideoSettings v;
+#ifdef __SWITCH__
+    // (Switch: the GPU slot is the deko3d backend, not OpenGL — the GL renderers are not built here.
+    // Compute stays mapped to Compute, which apply_video then forces to Software exactly as today.)
+    v.renderer = !s.gpu ? ntr::Renderer::Software : s.compute ? ntr::Renderer::Compute : ntr::Renderer::Deko;
+#else
     v.renderer = !s.gpu ? ntr::Renderer::Software : s.compute ? ntr::Renderer::Compute : ntr::Renderer::OpenGL;
+#endif
     v.scale = s.gpu ? s.scale : 1;
 #ifdef __ANDROID__
     if (s.compute) v.scale = std::min(v.scale, 4);  // (its tile memory at 6x: some 300 MB of a phone's graphics memory)
@@ -564,9 +698,13 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.wide_follow_scene = true;  // (the game sets its full-screen viewport once per scene)
     v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
+    v.deko_diag = s.deko_diag;
+    v.present_thread = s.present_thread;
     v.stable_textures = (s.fixes & 2) != 0;  // (textures the DS bends with the view, smeared)
     v.interpolate = s.frame_rate > 0;  // (all renderers: the 3D's matrices are blended before it is drawn)
+#ifndef __SWITCH__  // (deko3d has no render_between: 60 fps interpolation only)
     v.display_rate = s.frame_rate >= 2;  // 120-240 Hz: a picture for each of the display's frames (GL renderers; render_between)
+#endif
     return v;
 }
 
@@ -859,6 +997,13 @@ public:
     void set_resume(bool continue_at_start, bool resume) { continue_ = continue_at_start, resume_ = resume; }
     void set_start_slot(int slot) { start_slot_ = slot; }  // (Migrate: that slot as soon as the game runs)
     void set_gl(ntr::GlPresenter* gl) { gl_ = gl; }
+    // The presenter thread (present_thread.hpp) ended, and the GL context back on the calling (game) thread.
+    void stop_presenter() {
+#ifdef __SWITCH__
+        presenter_.stop();
+#endif
+    }
+    double last_present_ms() const override { return last_present_ms_; }
 
     // The game was started again (the dev sandbox turned on or off): nothing of the game before is under way.
     void restarted() {
@@ -875,12 +1020,21 @@ public:
         const uint64_t f = ++frames_;
         last_ = frame;
         have_last_ = true;
+        // --frame-time: the present time for this frame (the copy plus draw/swap); the runtime reads it after
+        // on_frame returns. Timed whether the probe is on or not: one steady_clock pair a frame, ~100 ns
+        // against a 16.71 ms budget, and the value is only used when the probe is on.
+        const auto present_t0 = std::chrono::steady_clock::now();
+#ifndef __SWITCH__
+        // (On Switch the presenter draws from the frame's own pointers via read_screens, and the only
+        // other reader of Shared::frame is the Android fallback, not compiled on Switch: this per-frame
+        // 384 KiB copy + mutex is dead work there. FPS analysis, Nov 26 2026.)
         if (frame.top && frame.bottom) {
             std::lock_guard<std::mutex> lock(s_.frame_mutex);
             std::memcpy(s_.frame.data(), frame.top, sizeof(uint32_t) * kW * kH);
             std::memcpy(s_.frame.data() + kW * kH, frame.bottom, sizeof(uint32_t) * kW * kH);
             s_.frame_new = true;
         }
+#endif
         // The frame timing log (perf_log.hpp): the game's part and melonDS's rendering, then the picture and its swap.
         perf_.game = std::max(0.0, frame.emu_ms - frame.render_ms), perf_.render = frame.render_ms;
         perf_.draw = perf_.swap = 0;
@@ -891,6 +1045,8 @@ public:
             perf_.swap = gl_->last_swap_ms();
             perf_.draw = std::max(0.0, double(SDL_GetTicksNS() - draw_start) / 1e6 - perf_.swap);
         }
+        last_present_ms_ =
+            std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - present_t0).count();
 
         // Input for the next frame: the player's, plus any script steps active then.
         // (A scripted run takes only the script's input, so it does the same thing whatever happens in the window.)
@@ -1475,6 +1631,7 @@ public:
             }
         }
         if (s_.paused.load()) {  // (Android: the window's surface goes in the background)
+            stop_presenter();  // (the context back here before the release below; it starts again on the next frame)
             if (gl_) {
                 ntr::second::release();  // (Java may take its window away while the game waits: it does not wait for us)
                 gl_->release();
@@ -1559,6 +1716,12 @@ public:
         s_.say("Saved to slot " + std::to_string(slot));
     }
 
+    void on_video_change() override {
+#ifdef __SWITCH__
+        presenter_.drain();
+#endif
+    }
+
     void on_state_loaded(bool ok, const std::string& error) override {
         const int slot = load_slot_;
         load_slot_ = 0;
@@ -1603,8 +1766,7 @@ private:
         gl_->fill({px, py, w, h}, 0xC0000000u);
         gl_->text(px + pad, py + pad, size, s, 0xFFFFFFFFu);
     }
-    void draw_zelda(const ntr::Rect& bottom, int extra, const std::string& key) {
-        const st::zelda::Out& z = zelda_out_;
+    void draw_zelda(const ntr::Rect& bottom, int extra, const st::zelda::Out& z, const std::string& key) {
         if (!z.active) return;
         if (z.marker && z.verb) draw_label(bottom, extra, z.mx, z.my, z.verb, true);
 #ifndef __ANDROID__
@@ -1623,35 +1785,62 @@ private:
 #endif
     }
 
-    void draw_pointer(const ntr::Rect& bottom, int extra, const ntr::HintKeys& keys,
+    // What the game thread hands the render half of draw(): every game state it reads, taken while the game is still.
+    struct PreparedDraw {
+        Settings view;
+        bool menu_open = false;
+#ifndef __ANDROID__
+        ntr::Menu menu;
+#endif
+        int extra = 0;
+        bool moved = false;
+        int w = 0, h = 0;
+        float ui = 1.0f;
+        std::array<ntr::HudMove, 32> frame_hud{};
+        int frame_hud_count = 0;
+        ntr::Views views{};
+        bool flute_single = false;
+        bool single = false, seam = false;  // the Single layout, and whether it shows the seam camera's picture
+        bool map_quiet = false;  // (the player has not moved Link for a second: the minimap's cutscene check)
+        // What the touch screen's overlays show (the input half writes these for the next frame meanwhile):
+        bool lit = false, shop_lit = false, shop_flat = false, aim_active = false;
+        ntr::ChoiceBox lit_box{}, shop_box{};
+        ntr::AimHud aim_hud;
+        st::zelda::Out zelda;
+        st::prompt::Shown prompt;
+        float pointer_x = 0, pointer_y = 0;
+        int train_lit = -1;  // the throttle rail's lit notch
+        std::vector<st::TextBox> text_boxes;  // the main screen's, for the minimap to keep clear of
+        std::vector<std::string> dev_lines;   // the debug overlay's, from the game (st_dev.cpp)
+    };
+
+    void draw_pointer(const PreparedDraw& prep, const ntr::Rect& bottom, int extra, const ntr::HintKeys& keys,
                       const ntr::HudMove* moves = nullptr, int count = 0) {
-        draw_zelda(bottom, extra, keys.zelda);
-        ntr::ChoiceBox b;
-        const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
-        if (lit) {
+        draw_zelda(bottom, extra, prep.zelda, keys.zelda);
+        if (prep.lit) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
-            const int n = ntr::choice_highlight(b, bottom, extra, rects, moves, count);
+            const int n = ntr::choice_highlight(prep.lit_box, bottom, extra, rects, moves, count);
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             return;
         }
-        if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {
+        if (prep.shop_lit) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
-            const bool flat = shop_sel_.highlighted_flat();
-            const int n = ntr::choice_highlight(w, bottom, extra, rects, flat ? moves : nullptr, flat ? count : 0);
+            const bool flat = prep.shop_flat;
+            const int n = ntr::choice_highlight(prep.shop_box, bottom, extra, rects, flat ? moves : nullptr, flat ? count : 0);
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
             return;
         }
-        if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
+        if (prep.aim_active) return ntr::draw_aim_hud(*gl_, bottom, extra, prep.aim_hud);  // (the item-aware aiming's marks)
         if (!s_.pointer_shown.load()) {
             // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
-            if (const st::prompt::Shown p = prompt_; p.on)
-                ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
-                                        p.y, ntr::prompt::label_key(s_.pad_play.load(), keys.act),
+            if (const st::prompt::Shown& p = prep.prompt; p.on)
+                ntr::prompt::draw_label(*gl_, bottom, extra, prep.ui, p.x, p.y,
+                                        ntr::prompt::label_key(s_.pad_play.load(), keys.act),
                                         ntr::prompt::verb_name(p.verb),
                                         s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
             return;
         }
-        ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
+        ntr::draw_reticle(*gl_, bottom, extra, prep.pointer_x, prep.pointer_y);
     }
 
     // The vehicle's touch controls (touch_zones.hpp), as the main loop laid them out for the fingers: the train's
@@ -1799,7 +1988,11 @@ private:
 
     // Both screens of the frame being shown, stacked (at the renderer's resolution).
     void screens(std::vector<uint32_t>& pixels, int& w, int& h) {
-        if (gl_ && have_last_ && gl_->read_screens(last_, pixels, w, h)) return;
+        if (gl_ && have_last_) {
+            // (with the presenter thread the frame's fence was not waited on this thread: its pixels may be half made)
+            if (last_.fb_slot >= 0 && rt_) rt_->wait_frame_fence(last_.fb_slot);
+            if (gl_->read_screens(last_, pixels, w, h)) return;
+        }
         std::lock_guard<std::mutex> lock(s_.frame_mutex);
         pixels = s_.frame;
         w = kW, h = kH * 2;
@@ -1813,13 +2006,41 @@ private:
         if (!ntr::write_png(path, pixels.data(), w, h)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
     }
 
-    // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
+#ifdef __SWITCH__
+    ntr::PresentThread<PreparedDraw> presenter_;
+
+    bool view_present_thread() {
+        std::lock_guard<std::mutex> lock(s_.view_mutex);
+        return s_.view.present_thread;
+    }
+#endif
+
+    // Shows the frame (and the FPS counter, a note, the PC's menu): prepared on the game thread, then rendered, here
+    // or on the presenter thread (Switch, present_thread.hpp) while the game thread goes on with the next frame.
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
-        const uint64_t draw_began = SDL_GetTicks();
-        Settings view;
-        bool menu_open, video_dirty;
+#ifdef __SWITCH__
+        if (presenter_.started()) presenter_.begin_frame(view_present_thread());
+#endif
+        PreparedDraw prep;
+        prepare_draw(frame, prep, count_game_frame);
+#ifdef __SWITCH__
+        if (prep.view.present_thread && gl_ && !s_.paused.load() &&
+            presenter_.present(gl_, rt_, [this](const ntr::Frame& f, const PreparedDraw& p, bool c) { return draw_render(f, p, c); },
+                               frame, prep, count_game_frame))
+            return;
+        if (frame.fb_slot >= 0 && rt_) rt_->wait_frame_fence(frame.fb_slot);  // (drawn here: nothing else waits for it)
+#endif
+        draw_render(frame, prep, count_game_frame);
+    }
+
+    // The game thread's half of draw(): the settings, the renderer change asked for in the menu, the two-screen 3D
+    // state, and every game state the render half needs, copied into `prep`.
+    void prepare_draw(const ntr::Frame& frame, PreparedDraw& prep, bool count_game_frame) {
+        Settings& view = prep.view;
+        bool& menu_open = prep.menu_open;
+        bool video_dirty = false;
 #ifndef __ANDROID__
-        ntr::Menu menu;
+        ntr::Menu& menu = prep.menu;
 #endif
         {
             std::lock_guard<std::mutex> lock(s_.view_mutex);
@@ -1832,7 +2053,9 @@ private:
             s_.video_dirty = false;
         }
         {  // The frame timing log's context: what draws, and whether a cutscene plays (perf_log.hpp).
-            std::string r = !frame.gl_texture ? std::string("Software") : std::string(view.compute ? "Compute " : "OpenGL ") +
+            std::string r = rt_->video().renderer == ntr::Renderer::Deko
+                                ? "deko3d " + std::to_string(frame.scale) + "x" + (view.frame_rate > 0 ? " 60fps-3D" : "")
+                            : !frame.gl_texture ? std::string("Software") : std::string(view.compute ? "Compute " : "OpenGL ") +
                             std::to_string(frame.scale) + "x" + (frame.wide_extra ? " wide" : "") + (display_hz_ > 0 ? " " + std::to_string(int(display_hz_)) + "fps-3D" : view.frame_rate > 0 || view.interp ? " 60fps-3D" : "");
             if (r != perf_renderer_ || perf_cutscene_ != perf_context_cutscene_) {
                 perf_renderer_ = r, perf_context_cutscene_ = perf_cutscene_;
@@ -1840,17 +2063,13 @@ private:
             }
         }
         if (video_dirty) {
+#ifdef __SWITCH__
+            s_.gpu_failed = false;  // (a new choice is a new try: the check below says so again if it falls back too)
+#endif
             const ntr::VideoSettings vs = video_for(view);
             st::set_wide_extra(vs.wide_extra);
             rt_->set_video(vs);
             video_asked_ = frames_;
-        }
-        if (!gl_->can_display(frame)) {
-            if (!s_.gpu_failed.exchange(true)) {
-                std::fprintf(stderr, "video: Android renderer resources were lost; using software renderer for this run\n");
-                rt_->set_video(ntr::VideoSettings{});
-            }
-            return;
         }
         // A GPU renderer that could not start falls back to software: say so in the menu. (The runtime switches
         // between frames, so until a couple of frames after a change it still reports the renderer it had.)
@@ -1861,6 +2080,9 @@ private:
             const bool cf = view.gpu && view.compute && rt_->video().renderer == ntr::Renderer::OpenGL;
             if (s_.compute_failed.exchange(cf) != cf && cf) s_.fallback = 2;
         }
+#ifdef __SWITCH__
+        if (gl_) gl_->set_gpu_ok(rt_->video().renderer == ntr::Renderer::Deko);  // (as it turned out: apply_video's check)
+#endif
 
         // Two-screen 3D: some scenes (Zelda in the Tower of Spirits) draw their 3D on both screens, the top one frame
         // and the bottom the next, engine A moving between them (POWCNT1); each screen meanwhile shows engine B's copy
@@ -1884,16 +2106,15 @@ private:
         }
         st::set_dual_screen_3d(dual_3d_);
         ffcc_join_screens = dual_3d_ ? 1 : 0;  // (closes the gap the game leaves between the two halves: third_party)
-        if (count_game_frame && extra > 0 && frame.gl_texture && (moved || dual_3d_)) gl_->hold_wide(frame);
-        const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
-        const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
+        prep.extra = extra, prep.moved = moved;
 
-        int w = 0, h = 0;
+        int &w = prep.w, &h = prep.h;
         SDL_GetWindowSizeInPixels(window_, &w, &h);
+        prep.ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         s_.wide_extra = extra;
         s_.wide_layer = dual_3d_ ? 2 : frame.wide_layer;
-        std::array<ntr::HudMove, 32> frame_hud{};
-        int frame_hud_count = 0;
+        std::array<ntr::HudMove, 32>& frame_hud = prep.frame_hud;
+        int& frame_hud_count = prep.frame_hud_count;
         {
             std::lock_guard<std::mutex> lock(s_.hud_mutex);
             s_.hud_count = extra ? frame.hud_moves : 0;
@@ -1906,10 +2127,9 @@ private:
         }
         // A second display (dual-screen handhelds, second_display.hpp): one screen there, the other in the window,
         // whatever the layout asked for. Drawn first, into its own EGL surface; then SDL's window is current again.
-        ntr::Views v;
-        int second_w = 0, second_h = 0;
-        const bool two_displays = ntr::second::begin(second_w, second_h);
-        bool flute_single = false;
+        ntr::Views& v = prep.views;  // (prepare half, game thread; a second display draws in the render half)
+        const bool two_displays = ntr::second::active();
+        bool& flute_single = prep.flute_single;
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_st, the b_ scenes) in play, with a GPU renderer (layer
         // renders), whatever the Screen setting but Both: the Single layout's one-camera scene then fills the window.
@@ -1954,28 +2174,7 @@ private:
             }
             one_cam_why_ = boss ? why : 0;
         }
-        if (two_displays) {
-            const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
-                                                           ntr::second::layer(), false, extra,
-                                                           dual_3d_ ? 2 : frame.wide_layer);
-            v = d.views;
-            const int sl = d.second_layer;
-            gl_->begin(second_w, second_h);
-            gl_->screen(frame, sl, d.second, view.smooth, extra > 0, layer_held(sl));
-            const bool hud_here = extra > 0 && frame.wide_layer == sl;
-            gl_->draw_hd_text(sl, d.second, layer_wide(sl) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
-                              hud_here ? frame_hud_count : 0);
-            if (sl == 1) {
-                ntr::HintKeys keys;
-                {
-                    std::lock_guard<std::mutex> lock(s_.hint_mutex);
-                    keys = s_.hint_keys;
-                }
-                draw_pointer(d.second, layer_wide(1) ? extra : 0, keys, hud_here ? frame_hud.data() : nullptr,
-                             hud_here ? frame_hud_count : 0);
-            }
-            ntr::second::end();
-        } else {
+        if (!two_displays) {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
             flute_single = s_.flute_active.load() && (ntr::pad::flute_single.load() != 0) && shown != Layout::Both &&
                            !dual_3d_;
@@ -2061,7 +2260,7 @@ private:
                                                     ntr::kSingleMapAspect);
                 v = single_.views;
             } else {
-                v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
+                v = ntr::compute_views(float(w), float(h), shown, kStretch, extra, dual_3d_ ? 2 : frame.wide_layer);
             }
         }
         const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays && !flute_single;
@@ -2082,6 +2281,88 @@ private:
             if (single && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
             else layer_req_.stop(*rt_);
         }
+        prep.single = single, prep.seam = seam;
+        // (The minimap is hidden while the game shows no HUD for half a second: cutscenes. But Spirit Tracks
+        // slides its Menu button away while Link moves, so while the player moves him, by the stick, the D-pad or the
+        // touch screen, and for a second after, a missing HUD is not a cutscene: the minimap stayed hidden while running.)
+        // (A touch counts only when held a quarter second, as when the stylus walks Link: a tap that moves a cutscene's
+        // text on does not bring the minimap back.)
+        map_touch_frames_ = s_.touching.load() ? std::min(map_touch_frames_ + 1, 1000) : 0;
+        const bool moving = map_touch_frames_ >= 15 || std::abs(s_.stick_x.load()) > 150 || std::abs(s_.stick_y.load()) > 150 ||
+                            (s_.held.load() & (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight)) != 0;
+        map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
+        prep.map_quiet = map_input_quiet_ >= 60;
+        if (v.top_shown != v.bottom_shown && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0)
+            st::text_boxes(v.top_shown ? 0 : 1, prep.text_boxes);
+        prep.lit = (choice_.active && choice_sel_.highlighted(prep.lit_box)) ||
+                   (menu_.active && menu_sel_.highlighted(prep.lit_box));
+        prep.shop_lit = shop_.active && shop_sel_.highlighted(prep.shop_box);
+        prep.shop_flat = prep.shop_lit && shop_sel_.highlighted_flat();
+        prep.aim_active = aim_active_;
+        if (aim_active_) prep.aim_hud = aim_hud_;
+        prep.zelda = zelda_out_;
+        prep.prompt = prompt_;
+        prep.pointer_x = pointer_.x(), prep.pointer_y = pointer_.y();
+        prep.train_lit = on_train_ ? train_hud_.gear + 1 : -1;
+        if (s_.debug_overlay.load()) ntr::game::dev_tools()->overlay_lines(prep.dev_lines);
+    }
+
+    // The GL half of draw(), on the game thread or the presenter's. It reads only the frame, `prep`, Shared's atomics
+    // and locked fields, and members the game thread leaves alone until the next prepare_draw.
+    // False: the display was lost.
+    bool draw_render(const ntr::Frame& frame, const PreparedDraw& prep, bool count_game_frame) {
+        const uint64_t draw_began = SDL_GetTicks();
+        const Settings& view = prep.view;
+        const bool menu_open = prep.menu_open;
+#ifndef __ANDROID__
+        ntr::Menu menu = prep.menu;
+#endif
+        const int extra = prep.extra;
+        const int w = prep.w, h = prep.h;
+        const float ui = prep.ui;
+        const std::array<ntr::HudMove, 32>& frame_hud = prep.frame_hud;
+        const int frame_hud_count = prep.frame_hud_count;
+        if (!gl_->can_display(frame)) {
+            if (!s_.gpu_failed.exchange(true)) {
+                std::fprintf(stderr, "video: Android renderer resources were lost; using software renderer for this run\n");
+                rt_->set_video(ntr::VideoSettings{});
+            }
+            return false;
+        }
+        if (count_game_frame && extra > 0 && frame.gl_texture && (prep.moved || dual_3d_)) gl_->hold_wide(frame);
+        const auto layer_wide = [&](int layer) { return extra > 0 && (dual_3d_ || layer == frame.wide_layer); };
+        const auto layer_held = [&](int layer) { return dual_3d_ && layer != frame.wide_layer; };
+
+        // A second display (dual-screen handhelds, second_display.hpp): one screen there, the other in the window,
+        // whatever the layout asked for. Drawn first, into its own EGL surface; then SDL's window is current again.
+        ntr::Views v = prep.views;
+        int second_w = 0, second_h = 0;
+        const bool two_displays = ntr::second::begin(second_w, second_h);
+        if (two_displays) {
+            const ntr::DualViews d = ntr::compute_views_dual(float(w), float(h), float(second_w), float(second_h),
+                                                           ntr::second::layer(), false, extra,
+                                                           dual_3d_ ? 2 : frame.wide_layer);
+            v = d.views;
+            const int sl = d.second_layer;
+            gl_->begin(second_w, second_h);
+            gl_->screen(frame, sl, d.second, view.smooth, extra > 0, layer_held(sl));
+            const bool hud_here = extra > 0 && frame.wide_layer == sl;
+            gl_->draw_hd_text(sl, d.second, layer_wide(sl) ? extra : 0, hud_here ? frame_hud.data() : nullptr,
+                              hud_here ? frame_hud_count : 0);
+            if (sl == 1) {
+                ntr::HintKeys keys;
+                {
+                    std::lock_guard<std::mutex> lock(s_.hint_mutex);
+                    keys = s_.hint_keys;
+                }
+                draw_pointer(prep, d.second, layer_wide(1) ? extra : 0, keys, hud_here ? frame_hud.data() : nullptr,
+                             hud_here ? frame_hud_count : 0);
+            }
+            ntr::second::end();
+        }
+        const bool flute_single = prep.flute_single && !two_displays;
+        const bool single = prep.single && !two_displays;
+        const bool seam = prep.seam && single;
         gl_->begin(w, h);
         ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
         ntr::HintHits hint_hits;  // (where this frame's key hints are)
@@ -2105,7 +2386,6 @@ private:
             for (const ntr::Rect* r : {&v.top, &v.bottom})
                 gl_->fill({r->x - b, r->y - b, r->w + 2 * b, r->h + 2 * b}, 0xFF6A6A78);
         }
-        const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         if (v.top_shown) {
             if (!(single && single_.custom)) gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool hud_top = extra > 0 && frame.wide_layer == 0;
@@ -2130,7 +2410,7 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
             }
             if (!flute_single)
-                draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hint_keys, hud_bot ? frame_hud.data() : nullptr,
+                draw_pointer(prep, v.bottom, layer_wide(1) ? extra : 0, hint_keys, hud_bot ? frame_hud.data() : nullptr,
                              hud_bot ? frame_hud_count : 0);
         }
         if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
@@ -2166,15 +2446,8 @@ private:
         }
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
-        // (Hidden while the game shows no HUD for half a second: cutscenes. DsPad hides its frame too. But Spirit Tracks
-        // slides its Menu button away while Link moves, so while the player moves him, by the stick, the D-pad or the
-        // touch screen, and for a second after, a missing HUD is not a cutscene: the minimap stayed hidden while running.)
-        // (A touch counts only when held a quarter second, as when the stylus walks Link: a tap that moves a cutscene's
-        // text on does not bring the minimap back.)
-        map_touch_frames_ = s_.touching.load() ? std::min(map_touch_frames_ + 1, 1000) : 0;
-        const bool moving = map_touch_frames_ >= 15 || std::abs(s_.stick_x.load()) > 150 || std::abs(s_.stick_y.load()) > 150 ||
-                            (s_.held.load() & (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight)) != 0;
-        map_input_quiet_ = moving ? 0 : std::min(map_input_quiet_ + 1, 1000);
+        // (Hidden while the game shows no HUD for half a second: cutscenes. DsPad hides its frame too. The player moving
+        // Link is not one: prepare_draw.)
         // (PC: the edit mode keeps it shown, map_hot 2: it cannot vanish while it is moved. The phone never sets it.)
         const bool map_editing = ntr::pad::map_hot.load() == 2;
         // (Not while engine A - the screen with the 3D, wide_layer - is the one the minimap shows: the HUD check reads
@@ -2185,7 +2458,7 @@ private:
         // does not see that: the minimap would flicker.)
         const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
         const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
-        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing && !a_on_map;
+        const bool map_off = frame.hud_absent >= 30 && prep.map_quiet && !map_editing && !a_on_map;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (single && single_.mini_shown) {
             // The Single layout's minimap: the top screen's map (without its margin), framed, at the picture's top
@@ -2214,10 +2487,8 @@ private:
                 const int main_layer = v.top_shown ? 0 : 1;
                 const int main_extra = layer_wide(main_layer) ? extra : 0;
                 const float mx = main_r.w / (256.0f + 2.0f * float(main_extra)), my = main_r.h / 192.0f;
-                std::vector<st::TextBox> boxes;
-                st::text_boxes(main_layer, boxes);
                 float bottom = r.y + r.h;
-                for (const st::TextBox& b : boxes) {
+                for (const st::TextBox& b : prep.text_boxes) {
                     const float x0 = main_r.x + (b.x0 + float(main_extra)) * mx, x1 = main_r.x + (b.x1 + float(main_extra)) * mx;
                     const float y0 = main_r.y + b.y0 * my, y1 = main_r.y + b.y1 * my;
                     if (x0 < r.x + r.w && x1 > r.x && y0 < bottom && y1 > r.y) bottom = std::min(bottom, y0 - 6.0f);
@@ -2284,7 +2555,7 @@ private:
                           ntr::pad::game_fps10.load() % 10, debug_total_ms_, debug_game_ms_, speeds[std::clamp(s_.debug_speed.load(), 0, 3)],
                           s_.debug_hold.load() ? "  PAUSED" : "");
             lines.push_back(line);
-            ntr::game::dev_tools()->overlay_lines(lines);  // (the game's own lines, st_dev.cpp)
+            lines.insert(lines.end(), prep.dev_lines.begin(), prep.dev_lines.end());  // (the game's own, st_dev.cpp)
             lines.push_back(s_.debug_about);
             ntr::dev::draw_overlay(*gl_, lines, float(w), float(h), ui);  // (wrapped to fit the window)
             const auto outline = [&](const ntr::Rect& r, uint32_t argb) {
@@ -2394,6 +2665,7 @@ private:
         if (const uint64_t now = SDL_GetTicks(); now - draw_began > 500)
             std::fprintf(stderr, "video: a picture took %d ms (drawing %d, handing it over %d; menu %s)\n", int(now - draw_began),
                          int(drawn - draw_began), int(now - drawn), menu_open ? "open" : "closed");
+        return true;
     }
 
     // Runs at the DS's 59.83 frames a second (unless unpaced, by --unpaced or the menu's developer option, or
@@ -2525,6 +2797,7 @@ private:
     std::vector<uint32_t> thumb_;        // the picture of the state being saved
     ntr::continue_capture::Picture resume_picture_;  // the launcher continue picture, the resume slot only
     uint64_t frames_ = 0;
+    double last_present_ms_ = 0;  // (present time of the last frame, for the frame-time probe)
     uint64_t video_asked_ = 0;  // the frame of the last renderer change asked for
     uint64_t fps_since_ = 0, fps_frames_ = 0;  // (the FPS counter)
     std::chrono::steady_clock::time_point next_{};
@@ -2738,13 +3011,29 @@ int SDLCALL game_thread(void* p) {
     ntr::GlPresenter gl;
     std::string error;
     const bool have_gl = gl.init(a->window, error);
+    std::fprintf(stderr, "[diag] game_thread: gl.init done, have_gl=%d\n", have_gl ? 1 : 0);
     if (have_gl) {
         std::fprintf(stderr, "video: OpenGL %s%s\n", gl.version().c_str(), gl.gpu_ok() ? "" : " (no GPU renderer)");
         ntr::log::set_gpu("OpenGL " + gl.version() + (gl.gpu_ok() ? "" : " (no GPU renderer)"));
         a->host->set_gl(&gl);
-        if (!gl.gpu_ok()) {
+        // (Deko is exempt from this force: it runs on its own deko3d device, not on this GL context,
+        // so the presenter's gpu_ok() — "the runtime's GPU renderer can run on this context" — says
+        // nothing about it. The runtime's apply_video fallback check is the authority for Deko, and
+        // gpu_ok() reports its outcome after the fact (the per-frame draw(), above). Without this
+        // exemption the settings.ini GPU selection could never reach apply_video: gpu_ok() is always
+        // false on Switch at boot, so every boot would force Software before the runtime ever saw Deko.)
+        if (!gl.gpu_ok() && a->options.video.renderer != ntr::Renderer::Deko) {
+            // (No GL renderer: fall back to software — but only the renderer. Resetting the whole
+            // struct here wiped every boot-time video setting video_for() computed: on Switch
+            // gpu_ok() is always false (switch_present.cpp: gpu_ok_ stays false), so interpolate
+            // — and Warp, via stable_textures — never reached the runtime even with interpolate=1
+            // in settings.ini. Phase M proved it: banner on, video: line with no ", 3D interpolated
+            // to 60 fps" suffix, zero gx-interp lines. apply_video already forces scale=1 and
+            // wide_extra=0 for software and ignores texture smoothing unless the renderer is OpenGL,
+            // so keeping the rest is safe.)
             if (a->options.video.renderer != ntr::Renderer::Software) a->shared->fallback = 1;
-            a->options.video = ntr::VideoSettings{}, a->shared->gpu_failed = true;
+            a->options.video.renderer = ntr::Renderer::Software;
+            a->shared->gpu_failed = true;
         }
         a->shared->gl_display = 1;
     } else {
@@ -2771,10 +3060,13 @@ int SDLCALL game_thread(void* p) {
             if (a->keep_rom) rom = a->rom;
             else rom = std::move(a->rom);
             ntr::RuntimeOptions options = a->options;
+            std::fprintf(stderr, "[diag] game_thread: Runtime::create...\n");
             std::unique_ptr<ntr::Runtime> rt = ntr::Runtime::create(std::move(rom), a->code, *a->host, std::move(options));
             a->host->attach(rt.get());
+            std::fprintf(stderr, "[diag] game_thread: Runtime::create done\n");
             a->shared->started = 1;
             a->shared->exit_code = rt->run();
+            a->host->stop_presenter();  // (before the runtime goes; it starts again on the next frame)
             again = a->keep_rom && a->shared->restart.load() == 1 && !a->shared->quit.load();
             if (again) a->options.video = rt->video();  // (the settings may have changed it since the start)
             // (rt is destroyed here, on this thread: the GPU renderer's resources need the context)
@@ -2835,7 +3127,7 @@ std::string pad_text_name(SDL_Gamepad* pad, int button, bool icons) {
     if (icons)
         if (std::string icon = ntr::icons::button_icon(pad, button); !icon.empty()) return icon;
     if (pad && button >= SDL_GAMEPAD_BUTTON_SOUTH && button <= SDL_GAMEPAD_BUTTON_NORTH)
-        switch (SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(button))) {
+        switch (ntr::icons::face_label(pad, SDL_GamepadButton(button))) {
             case SDL_GAMEPAD_BUTTON_LABEL_A: return "A";
             case SDL_GAMEPAD_BUTTON_LABEL_B: return "B";
             case SDL_GAMEPAD_BUTTON_LABEL_X: return "X";
@@ -2890,6 +3182,10 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
 #endif
     if (use_pad) {
         t.scheme = pad ? ntr::bmg::kPad : ntr::bmg::kPhone;
+#ifdef __SWITCH__
+        // (handheld: the screen can be touched too, as on a phone; docked it cannot)
+        if (appletGetOperationMode() == AppletOperationMode_Handheld) t.scheme = ntr::bmg::kPhone;
+#endif
         for (const auto& [tok, ds] : kTokens) {
             std::string& n = t.names[tok];
             n = pad ? pad_text_name(pad, m.pad[size_t(ds)], icons) : icons ? ntr::icons::ds_button_icon(ds) : "";
@@ -2938,6 +3234,11 @@ uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, 
             b |= pad_button_bit(m, i);
     if (stick) return b;
     const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+    // (No Y flip here: SDL_GetGamepadAxis LEFTY is standard polarity on the Switch — the
+    // driver negates libnx's positive-up sticks.y (SDL_sysjoystick.c:594, pinned c329016c),
+    // so stick-up reads negative and y < -d below gives KeyUp, like PC SDL. The d6af4a9
+    // "y = -y" rested on the false premise that stick-up reads +1; it mapped up to KeyDown
+    // in D-pad mode. Removed.)
     const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
     if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
         const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
@@ -2948,6 +3249,51 @@ uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, 
     }
     return b;
 }
+
+#ifdef __SWITCH__
+// Phase J input instrumentation. Every line goes to stderr (on Switch, the
+// sdmc:/switch/st-recomp/stderr.log redirect from Phase I). One line per
+// human-speed input event or per boot; nothing is logged per frame, so this
+// cannot spam the log. It only diagnoses the input path; it changes no
+// behavior. (Driver-level fact, Nov 26: SDL3-nx DOES supply a complete
+// Joy-Con gamepad mapping — SWITCH_JoystickGetGamepadMapping in
+// src/joystick/switch/SDL_sysjoystick.c — so "no mapping exists" is already
+// ruled out; these lines show whether the buttons actually arrive.)
+const char* phasej_layout_name(Layout layout) {
+    switch (layout) {
+        case Layout::Top: return "top";
+        case Layout::Both: return "both";
+        default: return "bottom";
+    }
+}
+
+void phasej_log_views(const char* when, int win_w, int win_h, Layout layout, bool stretch, int wide_extra,
+                      int wide_layer) {
+    const ntr::Views v = ntr::compute_views(float(win_w), float(win_h), layout, stretch, wide_extra, wide_layer);
+    std::fprintf(stderr,
+                 "[phasej] %s: window %dx%d layout=%s stretch=%d top_shown=%d top=(%.0f,%.0f,%.0f,%.0f) "
+                 "bottom_shown=%d bottom=(%.0f,%.0f,%.0f,%.0f)\n",
+                 when, win_w, win_h, phasej_layout_name(layout), stretch ? 1 : 0, v.top_shown ? 1 : 0, v.top.x,
+                 v.top.y, v.top.w, v.top.h, v.bottom_shown ? 1 : 0, v.bottom.x, v.bottom.y, v.bottom.w,
+                 v.bottom.h);
+}
+
+void phasej_log_gamepad(SDL_Gamepad* pad, const char* when) {
+    if (!pad) {
+        std::fprintf(stderr, "[phasej] %s: no gamepad open (SDL_OpenGamepad failed or none added)\n", when);
+        return;
+    }
+    const char* name = SDL_GetGamepadName(pad);
+    char* mapping = SDL_GetGamepadMapping(pad);
+    SDL_Joystick* joy = SDL_GetGamepadJoystick(pad);
+    const int nbuttons = joy ? SDL_GetNumJoystickButtons(joy) : -1;
+    const int naxes = joy ? SDL_GetNumJoystickAxes(joy) : -1;
+    std::fprintf(stderr, "[phasej] %s: id=%u name=%s buttons=%d axes=%d mapping=%s\n", when,
+                 (unsigned)SDL_GetGamepadID(pad), name ? name : "(null)", nbuttons, naxes,
+                 mapping ? mapping : "(null)");
+    if (mapping) SDL_free(mapping);
+}
+#endif
 
 void error_box(const std::string& text, SDL_Window* window = nullptr) {
     std::fprintf(stderr, "%s\n", text.c_str());
@@ -3464,16 +3810,42 @@ int run_launcher(const fs::path& base, const fs::path& data_dir, fs::path& rom_p
 }  // namespace
 
 int main(int argc, char** argv) {
+#ifdef __SWITCH__
+    // Startup errors print to stderr, which goes nowhere on Switch: mirror
+    // it to a file on the card so a silent return to HOME is diagnosable
+    // instead of invisible (Phase I: the first boot exited 1 before any
+    // window existed and left no trace). Best-effort only: the directory
+    // is created first, and the redirect only happens if the file opens,
+    // so a failed redirect leaves stderr as-is and the boot continues.
+    std::error_code log_ec;
+    std::filesystem::create_directories(NTR_SWITCH_DIR, log_ec);
+    if (FILE* probe = std::fopen(NTR_SWITCH_DIR "/stderr.log", "w")) {
+        std::fclose(probe);
+        std::freopen(NTR_SWITCH_DIR "/stderr.log", "w", stderr);
+    }
+#endif
+    // stderr is fully buffered by default on a file, so a crash loses its last lines: here each line is written as it
+    // ends. (Not unbuffered on Switch: newlib then writes outside the stream's lock, and two threads writing at once
+    // left gaps in the file that showed what the card held there before.)
+#ifdef __SWITCH__
+    static char log_line[4096];
+    std::setvbuf(stderr, log_line, _IOLBF, sizeof log_line);
+#else
+    std::setvbuf(stderr, NULL, _IONBF, 0);
+#endif
+#if defined(__SWITCH__) && defined(ST_BUILD_LABEL)
+    std::fprintf(stderr, "build: %s\n", ST_BUILD_LABEL);  // (which NRO wrote this log)
+#endif
     // ---- arguments ----
     fs::path rom_path, save_path, data_dir, script_path, load_state_arg, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
     bool fullscreen_arg = false, unpaced = false, dev_arg = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
-    bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
+    bool fps_probe_arg = false, hd_text_arg = false, frame_time_arg = false, setup_arg = false, no_launcher_arg = false;
     int migrate_arg = 0;
     Migration migration;
     bool perf_log_arg = false;
-    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
+    bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false, arm7_pc_arg = false, arm7_hot_arg = false;
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg;
     std::string warp_arg;          // --warp SCENE
@@ -3482,6 +3854,15 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool has = i + 1 < argc;
+#ifdef __SWITCH__
+        // Started by the gateway (suite/switch), which holds both games: the loader goes back to it however this
+        // program ends, also after an error.
+        if (a == "--gateway" && has) {
+            const std::string gateway = argv[++i];
+            if (envHasNextLoad()) envSetNextLoad(gateway.c_str(), ("\"" + gateway + "\"").c_str());
+            continue;
+        }
+#endif
         if (a == "--save-file" && has) save_path = argv[++i];
         else if (a == "--data-dir" && has) data_dir = argv[++i];
         else if (a == "--input-script" && has) script_path = argv[++i];
@@ -3515,6 +3896,9 @@ int main(int argc, char** argv) {
         else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--gx-check") gx_check_arg = true;
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
+        else if (a == "--frame-time") frame_time_arg = true;
+        else if (a == "--arm7-pc") arm7_pc_arg = true;
+        else if (a == "--arm7-hot") arm7_hot_arg = true;
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--pad-mode" && has) {
             const std::string m = argv[++i];
@@ -3551,23 +3935,36 @@ int main(int argc, char** argv) {
         return 1;
     }
     const fs::path base = SDL_GetBasePath() ? fs::path(SDL_GetBasePath()) : fs::path(".");
+#ifdef __SWITCH__
+    (void)base;  // (unused on Switch: the data dir and ROM path are hardcoded sdmc: paths below)
+#endif
 
     // ---- where settings and saves live: --data-dir, else data\ next to the program (portable.txt), else per user ----
     std::error_code ec;
     if (data_dir.empty()) {
+#ifdef __SWITCH__
+        data_dir = NTR_SWITCH_DIR "/data";
+#else
         if (fs::exists(base / "portable.txt", ec)) {
             data_dir = base / "data";
         } else if (char* pref = SDL_GetPrefPath("ST-Recomp", ST_DATA_NAME)) {
             data_dir = pref;
             SDL_free(pref);
         }
+#endif
     }
+#ifdef __SWITCH__
+    if (FILE* st_boot_f = std::fopen(NTR_SWITCH_DIR "/boot.txt", "w")) std::fclose(st_boot_f);
+#endif
+    ST_BOOT_STEP("log start");
     // Everything printed from here on also goes to <data>/log.txt (log_file.hpp), for bug reports.
     if (!testing) {
         ntr::log::start(data_dir);
+        ST_BOOT_STEP("log started");
         std::fprintf(stderr, "%s, %s\n", kTitle, SDL_GetPlatform());
+        ST_BOOT_STEP("cpu_model");
         if (const std::string cpu = ntr::cpu_model(); !cpu.empty())
-            std::fprintf(stderr, "cpu: %s, %d threads\n", cpu.c_str(), SDL_GetNumLogicalCPUCores());
+            std::fprintf(stderr, "cpu: %s, %d threads\n", cpu.c_str(), ntr::cpu_threads());
     }
 #ifdef __ANDROID__
     // A shell APK (built with -PstShell) carries no game: the recompiled game is copied beside the ROM instead
@@ -3617,13 +4014,24 @@ int main(int argc, char** argv) {
             rom_path = migration.rom, module_path = migration.module, continue_arg = false;
     }
 #endif
+#ifdef __SWITCH__
+    // (SDL's base path is romfs:/ here: the ROM is the player's own, on the card. Europe's only without a USA one.)
+    if (rom_path.empty()) {
+        const fs::path switch_rom_dir = NTR_SWITCH_DIR "/rom";
+        rom_path = switch_rom_dir / "bkie.nds";
+        if (!fs::exists(rom_path, ec) && fs::exists(switch_rom_dir / "bkip.nds", ec)) rom_path = switch_rom_dir / "bkip.nds";
+    }
+#endif
     if (rom_path.empty()) rom_path = base / "rom" / "bkie.nds";
     if (save_path.empty()) save_path = data_dir / "saves" / "bkie.sav";
+    ST_BOOT_STEP("rom path");
     const fs::path settings_path = data_dir / "settings.ini";
 
     // ---- the ROM and the recompiled game ----
+    ST_BOOT_STEP("read ROM");
     std::vector<uint8_t> rom = read_file(rom_path);
     if (rom.empty()) return error_box("Cannot read the game ROM: " + rom_path.string()), 1;
+    ST_BOOT_STEP("ROM SHA-1");
     const ntr::Sha1Digest digest = ntr::sha1(rom);
     const std::string rom_sha1 = ntr::to_hex(digest);
     const ntr::KnownRom* known = ntr::find_known_rom(digest);
@@ -3636,6 +4044,7 @@ int main(int argc, char** argv) {
     st::prompt::set_release(known->game_code, known->revision);
     const bool zelda_ok = st::zelda::usable(known->game_code, known->revision);  // (Phantom Zelda: the USA release's)
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
+    ST_BOOT_STEP("load game module");
     ntr::GameCode code;
     std::string error, module_rom;
     if (!ntr::load_game_module(module_path, code, module_rom, error)) return error_box(error), 1;
@@ -3668,6 +4077,7 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
+    ST_BOOT_STEP("load settings");
     Settings settings = testing ? Settings{} : load_settings(settings_path);
     // (the Single layout's seam camera, another framing to try in game: PT_SEAM="s,cy,k", single_screen.hpp)
     if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
@@ -3711,12 +4121,20 @@ int main(int argc, char** argv) {
 #else
     const bool perf_on = perf_log_arg || settings.perf_log;
 #endif
+    ST_BOOT_STEP("perf log");
     ntr::perf::set_enabled(perf_on);
+    ST_BOOT_STEP(perf_on ? "perf: set_render_timing (perf on)" : "perf: set_render_timing (perf off)");
     ntr::set_render_timing(perf_on);
     if (!testing) {
-        ntr::perf::start(data_dir, std::string(kTitle) + " on " + SDL_GetPlatform() + ", " +
-                                      std::to_string(SDL_GetNumLogicalCPUCores()) + " CPU threads");
+        ST_BOOT_STEP("perf: cpu_threads");
+        const int cpu_threads = ntr::cpu_threads();
+        ST_BOOT_STEP("perf: about string");
+        const std::string perf_about = std::string(kTitle) + " on " + SDL_GetPlatform() + ", " +
+                                       std::to_string(cpu_threads) + " CPU threads";
+        ST_BOOT_STEP("perf: start");
+        ntr::perf::start(data_dir, perf_about);
     }
+    ST_BOOT_STEP("renderer args");
     if (language_arg >= kLangAuto) settings.language = language_arg;
     {  // (--renderer compute: developers only, for this run; renderer_choice.hpp)
         const auto c = ntr::renderer_choice::from_arg(renderer_arg, {settings.gpu, settings.compute});
@@ -3726,33 +4144,47 @@ int main(int argc, char** argv) {
 #ifdef __ANDROID__
     settings.layout = Layout::Bottom;  // (on the phone the on-screen pad chooses the screens: it starts on the touch screen)
 #endif
+    ST_BOOT_STEP("pad fps");
     ntr::pad::fps = settings.fps;
     ntr::pad::fps_corner = settings.fps_corner;
+    ST_BOOT_STEP("hd text");
     st::set_hd_text_enabled(settings.hd_text || settings.subtitles);
 
     // ---- window: the largest whole multiple of the DS screen that fits the desktop with room to spare ----
+    ST_BOOT_STEP("display bounds");
     SDL_Rect usable{0, 0, 1280, 720};
     SDL_GetDisplayUsableBounds(SDL_GetPrimaryDisplay(), &usable);
+#ifdef __SWITCH__
+    // (Switch: the window is the display — 1280x720 handheld, 1920x1080 docked. SDL's Switch driver sizes
+    // the EGL surface from the window, and resizes it to exactly these dimensions on dock/undock, so a
+    // DS-sized window would leave the game letterboxed in the middle of the screen.)
+    const int win_w = usable.w > 0 ? usable.w : 1280, win_h = usable.h > 0 ? usable.h : 720;
+#else
     const int scale = std::max(1, std::min(int(usable.w * 0.9) / kW, int(usable.h * 0.85) / kH));
+    const int win_w = kW * scale, win_h = kH * scale;
+#endif
     ntr::set_gl_attributes();
 #ifdef __ANDROID__
     const SDL_WindowFlags window_flags = SDL_WINDOW_FULLSCREEN | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #else
     const SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #endif
-    SDL_Window* window = SDL_CreateWindow(kTitle, kW * scale, kH * scale, window_flags);
+    ST_BOOT_STEP("create window");
+    SDL_Window* window = SDL_CreateWindow(kTitle, win_w, win_h, window_flags);
     if (!window) return error_box(std::string("Cannot open a window: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(window, kW, kH);
     if (settings.fullscreen) SDL_SetWindowFullscreen(window, true);
 
 
     // ---- sound: 48 kHz stereo, as the runtime makes it ----
+    ST_BOOT_STEP("open audio");
     const SDL_AudioSpec spec{SDL_AUDIO_S16, 2, 48000};
     SDL_AudioStream* audio = SDL_OpenAudioDeviceStream(SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK, &spec, nullptr, nullptr);
     if (audio) SDL_ResumeAudioStreamDevice(audio);
     else std::fprintf(stderr, "audio: %s (playing without sound)\n", SDL_GetError());
 
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
+    ST_BOOT_STEP("shared state");
     const bool is_europe = std::strcmp(known->game_code, "BKIP") == 0;  // (German and Italian too)
     Shared shared;
     shared.zelda_ok = zelda_ok;
@@ -3825,25 +4257,39 @@ int main(int argc, char** argv) {
     const bool lifecycle_watch_registered = SDL_AddEventWatch(watch_android_lifecycle, &shared);
     if (!lifecycle_watch_registered) std::fprintf(stderr, "android: could not register SDL lifecycle event watch: %s\n", SDL_GetError());
 #endif
+    ST_BOOT_STEP("read save");
     GameThreadArgs args{&shared, window, &host, std::move(rom), code, {}};
     args.keep_rom = dev || !script_path.empty();  // (developers and test scripts: the dev sandbox)
     shared.can_restart = args.keep_rom;
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
     args.options.language = resolve_language(settings.language, is_europe);
-    // Elad's performance patches (#138, #139, #140, #141), on by default:
-    args.options.spi_instant = true;  // touchscreen/mic SPI transfers complete at once
-    args.options.rtc_batch = 32, args.options.spu_batch = 8;  // fewer RTC/SPU scheduler events a frame
-    args.options.sync_cycles = 256, args.options.sync_after_frame = 1200;  // CPU sync interval, after boot
-    args.options.mic_fast = true;  // the silent mic auto-sampler natively (the real one on any mismatch)
     args.options.fps_probe = fps_probe_arg;
-    args.options.gx_probe = gx_probe_arg;
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
+    args.options.frame_time = frame_time_arg || settings.frame_time;
+    args.options.gx_probe = gx_probe_arg || settings.gx_probe;  // (with interpolate: the gx-interp counts in stderr.log)
+    args.options.trace_files = settings.trace_files;  // (cart file trace: settings.ini only)
+    args.options.arm7_pc = arm7_pc_arg || settings.arm7_pc;
+    args.options.arm7_hot = arm7_hot_arg || settings.arm7_hot;
+    args.options.arm7_idle = settings.arm7_idle;
+    args.options.spi_instant = settings.spi_instant;
+    args.options.rtc_batch = settings.rtc_batch;
+    args.options.spu_batch = settings.spu_batch;
+    args.options.mic_fast = settings.mic_fast;
+    args.options.gx_worker = settings.gx_worker;
+    args.options.cart_batch = settings.cart_batch;
+    args.options.sync_cycles = settings.sync_cycles;
+    args.options.sync_after_frame = uint64_t(settings.sync_after_frame);
     args.options.video = video_for(settings);
     st::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
                  language_name(args.options.language));
+    if (args.options.frame_time)
+        std::fprintf(stderr, "frame-time: probe on (settings frame_time=1 or --frame-time); one line every 60 frames\n");
+    if (settings.interp)
+        std::fprintf(stderr, "interpolate: 3D scenes blended to 60 fps (one frame of latency; smooths motion, does not fix speed)\n");
+    ST_BOOT_STEP("start game thread");
     SDL_PropertiesID props = SDL_CreateProperties();
     SDL_SetPointerProperty(props, SDL_PROP_THREAD_CREATE_ENTRY_FUNCTION_POINTER, reinterpret_cast<void*>(&game_thread));
     SDL_SetStringProperty(props, SDL_PROP_THREAD_CREATE_NAME_STRING, "game");
@@ -3919,8 +4365,16 @@ int main(int argc, char** argv) {
                        ": save in the game (Menu, Save), then close the game", 24 * 3600 * 1000);
     else if (!testing && !continue_arg && !resume_time(shared.state_dir).empty())
         {
+#ifdef __SWITCH__  // (no keyboard: the menu has it)
+        const auto of = [&](ntr::icons::PadIcon i, const char* name) {
+            return settings.button_icons ? ntr::icons::pad_icon(ntr::icons::Family::Nintendo, i) : std::string(name);
+        };
+        shared.say(of(ntr::icons::kSelect, "Minus") + " + " + of(ntr::icons::kStart, "Plus") +
+                       ", Continue: back to where you quit", 8000);
+#else
         const std::string icon = settings.button_icons ? ntr::icons::key_icon(SDL_SCANCODE_F9) : "";
         shared.say((icon.empty() ? "F9" : icon) + ": continue from where you quit", 8000);
+#endif
     }
 #endif
 #ifndef __ANDROID__
@@ -4045,7 +4499,12 @@ int main(int argc, char** argv) {
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
                            ((ms.layout == Layout::Both) != (settings.layout == Layout::Both) && (settings.wide || ms.wide)) ||
                            ms.textures != settings.tex_filter || ms.fixes != settings.fixes ||
-                           ms.frame_rate != settings.frame_rate || ms.interp != settings.interp;
+                           ms.frame_rate != settings.frame_rate || ms.interp != settings.interp
+#ifdef __SWITCH__
+                           // (GPU picked while fallen back to Software: the setting did not change, but it is a retry)
+                           || (ms.gpu && !ms.compute && ms.gpu_failed)
+#endif
+                           ;
         const bool lang_changed = ms.language != settings.language;
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
@@ -4261,6 +4720,7 @@ int main(int argc, char** argv) {
     };
 #endif
     uint64_t last_flush = SDL_GetTicks();
+    [[maybe_unused]] bool menu_was_open = false;
     uint64_t fps_since = SDL_GetTicks(), fps_frames = 0;
     // The finger on the touch screen (phones, touch PCs): the first one down is the stylus.
     SDL_FingerID finger = 0;
@@ -4320,9 +4780,23 @@ int main(int argc, char** argv) {
     int menu_dpad_tap = 0;        // ...and a D-pad press since the last look (1 up, 2 down, 3 left, 4 right)
 #endif
     float finger_x = 0, finger_y = 0;  // window pixels
+    bool prev_finger_down = false;  // (tap edge for menu clicks below)
+#ifdef __SWITCH__
+    // Phase J: one pending finger event, logged once views are computed below (the event handler runs before
+    // compute_views, so the in-bottom check has to wait for the rect).
+    bool phasej_finger_pending = false;
+    int phasej_finger_type = 0;  // 0 = down, 1 = up
+    float phasej_finger_x = 0, phasej_finger_y = 0;
+    {  // Phase J: what screen(s) the player actually sees, once per boot.
+        int boot_w = 1, boot_h = 1;
+        SDL_GetWindowSizeInPixels(window, &boot_w, &boot_h);
+        const int boot_wide_extra = settings.wide ? shared.wide_extra.load() : 0;
+        phasej_log_views("boot", boot_w, boot_h, settings.layout, kStretch, boot_wide_extra,
+                         shared.wide_layer.load());
+    }
+#endif
 #ifndef __ANDROID__
-    // A finger on the minimap (before the touch zones, so a vehicle's minimap still taps, drags and pinches). True:
-    // it is the minimap's, not the stylus.
+    // A finger on the minimap (not while the touch zones have them all). True: it is the minimap's, not the stylus.
     auto map_finger = [&](uint32_t type, uint64_t id, float x, float y, float w, float h) {
         if (type == SDL_EVENT_FINGER_DOWN)
             return !testing && !menu.open && !map_capture &&
@@ -4378,6 +4852,31 @@ int main(int argc, char** argv) {
         }
         return true;
     };
+    // A finger on the window: the minimap's, a vehicle's touch zones' or the stylus.
+    auto finger_event = [&](uint32_t type, SDL_FingerID id, float x, float y, [[maybe_unused]] float w,
+                            [[maybe_unused]] float h, uint64_t ms) {
+        touch_seen = true;
+        if (single_map_finger(type, uint64_t(id), x, y, w, h)) return;  // (Single minimap first, as main)
+        if (single_hint_finger(type, uint64_t(id), x, y, h)) return;
+#ifndef __ANDROID__
+        if (map_finger(type, uint64_t(id), x, y, w, h)) return;
+#endif
+        if (zones_on) {  // (a vehicle: every finger, each the zone's it went down on)
+            if (type == SDL_EVENT_FINGER_DOWN) zones.down(uint64_t(id), x, y, ms);
+            else if (type == SDL_EVENT_FINGER_MOTION) zones.move(uint64_t(id), x, y, ms);
+            else if (type == SDL_EVENT_FINGER_UP) zones.up(uint64_t(id), x, y, ms);
+            else zones.cancel(uint64_t(id));
+        }
+        // (else the first finger down is the stylus; none new while the zones have the fingers)
+        if (type == SDL_EVENT_FINGER_DOWN && !finger_down && !zones_on) finger = id, finger_down = true;
+        if (!finger_down || id != finger) return;
+        finger_x = x;
+        finger_y = y;
+        if (type == SDL_EVENT_FINGER_UP || type == SDL_EVENT_FINGER_CANCELED) finger_down = false;
+    };
+#ifdef __SWITCH__
+    ntr::TouchPoll touch_poll;
+#endif
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
     while (!shared.game_done) {
 #ifdef __ANDROID__
@@ -4405,32 +4904,12 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_MOTION:
                 case SDL_EVENT_FINGER_UP:
-                case SDL_EVENT_FINGER_CANCELED: {
-                    const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
-                    touch_seen = true;
-                    if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw),
-                                          float(win_ph)))
-                        break;
-                    if (single_hint_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_ph))) break;
-#ifndef __ANDROID__
-                    if (map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw), float(win_ph))) break;
+                case SDL_EVENT_FINGER_CANCELED:
+#ifndef __SWITCH__  // (there the touch screen is read below)
+                    finger_event(e.type, e.tfinger.fingerID, e.tfinger.x * float(win_pw), e.tfinger.y * float(win_ph),
+                                 float(win_pw), float(win_ph), e.tfinger.timestamp / 1000000);
 #endif
-                    if (zones_on) {  // (a vehicle: every finger, each the zone's it went down on)
-                        const uint64_t id = uint64_t(e.tfinger.fingerID), ms = e.tfinger.timestamp / 1000000;
-                        if (e.type == SDL_EVENT_FINGER_DOWN) zones.down(id, fx, fy, ms);
-                        else if (e.type == SDL_EVENT_FINGER_MOTION) zones.move(id, fx, fy, ms);
-                        else if (e.type == SDL_EVENT_FINGER_UP) zones.up(id, fx, fy, ms);
-                        else zones.cancel(id);
-                    }
-                    // (else the first finger down is the stylus; none new while the zones have the fingers)
-                    if (e.type == SDL_EVENT_FINGER_DOWN && !finger_down && !zones_on)
-                        finger = e.tfinger.fingerID, finger_down = true;
-                    if (!finger_down || e.tfinger.fingerID != finger) break;
-                    finger_x = fx;
-                    finger_y = fy;
-                    if (e.type == SDL_EVENT_FINGER_UP || e.type == SDL_EVENT_FINGER_CANCELED) finger_down = false;
                     break;
-                }
                 case SDL_EVENT_GAMEPAD_ADDED:
                     open_pad(e.gdevice.which);
                     break;
@@ -4575,6 +5054,16 @@ int main(int argc, char** argv) {
                         shared.pressed |= pad_button_bit(settings.buttons, b);  // (on the train: the train's)
                     break;
                 }
+                case SDL_EVENT_GAMEPAD_BUTTON_UP:
+#ifdef __SWITCH__
+                    std::fprintf(stderr, "[phasej] button up: raw=%d (%s) mapped=0x%08x\n",
+                                 (int)e.gbutton.button,
+                                 SDL_GetGamepadStringForButton((SDL_GamepadButton)e.gbutton.button)
+                                     ? SDL_GetGamepadStringForButton((SDL_GamepadButton)e.gbutton.button)
+                                     : "?",
+                                 pad_button_bit(settings.buttons, e.gbutton.button));
+#endif
+                    break;
 #ifndef __ANDROID__
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (testing) break;  // (a test run's input is its script's alone)
@@ -4677,6 +5166,7 @@ int main(int argc, char** argv) {
                     bool layout_video = false;
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_TAB && settings.layout == Layout::Single) {  // Single: the map peek
                         shared.single_peek = !shared.single_peek.load();
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
@@ -4688,6 +5178,7 @@ int main(int argc, char** argv) {
                         layout_video = settings.wide;
                     } else if (k == SDL_SCANCODE_F3) {  // sharp pixels / smooth
                         settings.smooth = !settings.smooth;
+                        if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
                     } else if (k == SDL_SCANCODE_F4) {  // FPS counter
                         settings.fps = !settings.fps;
                         ntr::pad::fps = settings.fps;
@@ -5151,7 +5642,55 @@ int main(int argc, char** argv) {
         ntr::pad::resume_done = shared.resume_done.load();
         if (const int slot = ntr::pad::state_save.exchange(0); slot >= 1 && slot <= kSlots) shared.state_save = slot;
         if (const int slot = ntr::pad::state_load.exchange(0); slot >= 1 && slot <= kSlots) shared.state_load = slot;
-        if (changed) publish(video);
+        if (changed) {
+            publish(video);
+            if (!testing) save_settings(settings_path, settings);  // (opt18 write-through: pad choices persist at once)
+        }
+
+#ifdef __SWITCH__
+        // The touch screen, read from the console: SDL3-nx sends no SDL_EVENT_FINGER_UP, and a finger down only once
+        // the finger moves (its driver passes `false` as the event's type; a session logged 246 downs and no up), and
+        // its own finger list comes from the same events. hidGetTouchScreenStates reads the console's shared memory:
+        // no hidScanInput, and SDL has turned the touch screen on (SWITCH_InitTouch). 1280 x 720 whatever the window;
+        // docked there are no fingers. Every finger goes the way of the events elsewhere: the minimap's drag and
+        // pinch, a vehicle's zones, the stylus.
+        {
+            HidTouchScreenState ts{};
+            if (hidGetTouchScreenStates(&ts, 1) >= 1) {
+                ntr::PolledFinger now[ntr::TouchPoll::kMax];
+                const int count = std::clamp(int(ts.count), 0, ntr::TouchPoll::kMax);
+                for (int i = 0; i < count; i++)
+                    now[i] = {uint64_t(ts.touches[i].finger_id) + 1, float(ts.touches[i].x) * float(win_pw) / 1280.0f,
+                              float(ts.touches[i].y) * float(win_ph) / 720.0f};
+                touch_poll.frame(now, count, [&](ntr::TouchPoll::Event type, const ntr::PolledFinger& f) {
+                    const bool was_stylus = finger_down, was_map = map_fingers.active();
+                    finger_event(type == ntr::TouchPoll::Event::Down   ? SDL_EVENT_FINGER_DOWN
+                                 : type == ntr::TouchPoll::Event::Move ? SDL_EVENT_FINGER_MOTION
+                                                                       : SDL_EVENT_FINGER_UP,
+                                 SDL_FingerID(f.id), f.x, f.y, float(win_pw), float(win_ph), SDL_GetTicks());
+                    if (was_stylus != finger_down) {  // (logged below, once the views are known)
+                        phasej_finger_pending = true;
+                        phasej_finger_type = finger_down ? 0 : 1;
+                        phasej_finger_x = f.x, phasej_finger_y = f.y;
+                    }
+                    if (was_map != map_fingers.active())
+                        std::fprintf(stderr, "[touch] minimap %s: x=%.0f y=%.0f place=%s\n", was_map ? "let go" : "held",
+                                     f.x, f.y, ntr::minimap::format(settings.map_place).c_str());
+                });
+            }
+        }
+#endif
+#ifndef __ANDROID__
+        // A tap while the menu is open clicks it (the same entry as a mouse click): the stylus is
+        // the Switch's only pointer, and the menu's click-only rows (Reset achievements, chips,
+        // cards, tabs) have no keyboard path. Edge-triggered on the tap, so one tap is one click —
+        // a second click path would double-fire Reset's two-tap confirm.
+        if (!testing && menu.open && finger_down && !prev_finger_down) {
+            ntr::MenuState ms = menu_state();
+            menu_done(ms, menu.click(finger_x, finger_y, float(win_pw), float(win_ph), ui, ms));
+        }
+#endif
+        prev_finger_down = finger_down;
 
 #ifndef __ANDROID__
         // The minimap (minimap.hpp): the screen not shown, small, where the player put it. Its rectangle goes to the
@@ -5265,7 +5804,7 @@ int main(int argc, char** argv) {
                                               wide_extra, wide_layer).views;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
+            views = ntr::compute_views(float(win_pw), float(win_ph), shown, kStretch, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};
         int hud_count = 0;
@@ -5318,6 +5857,18 @@ int main(int argc, char** argv) {
             shared.aim_mouse_l = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK);
             shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
         }
+#ifdef __SWITCH__
+        if (phasej_finger_pending) {  // Phase J: the deferred finger log (see the event handler above).
+            phasej_finger_pending = false;
+            std::fprintf(stderr,
+                         "[phasej] finger %s: x=%.0f y=%.0f in_bottom=%d bottom_shown=%d "
+                         "bottom=(%.0f,%.0f,%.0f,%.0f)\n",
+                         phasej_finger_type == 0 ? "down" : "up", phasej_finger_x, phasej_finger_y,
+                         views.bottom_shown && views.bottom.contains(phasej_finger_x, phasej_finger_y) ? 1 : 0,
+                         views.bottom_shown ? 1 : 0, views.bottom.x, views.bottom.y, views.bottom.w,
+                         views.bottom.h);
+        }
+#endif
         // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
         // finger, PC and phone alike), not the touch screen's; in the map peek a press anywhere closes it.
         if (single_now && !menu_open && down && !hint_was_down) {
@@ -5351,6 +5902,12 @@ int main(int argc, char** argv) {
                           shared.single_hud.to_ds(mx, my, moved_x, moved_y);  // (the one-camera scene's HUD)
         }
         if (moved_touch) down = false;
+        // The gate MUST run after the cursor block above: it is a stylus source too, and
+        // sets down/mx/my. Upstream's dual-display refactor (8dedb53) put this gate before it,
+        // so on Switch -- no mouse, no finger -- on_touch was decided false before the tap existed and
+        // the game never saw a cursor tap (rebased-build flight, Part 9). Restores the
+        // pre-rebase order, where the touching test ran after all down/mx/my sources.
+        if (!on_touch && down && views.bottom_shown && views.bottom.contains(mx, my) && views.bottom.w > 0)
         if (!on_touch && down && views.bottom_shown && views.bottom.w > 0 &&
             (touch_latched || views.bottom.contains(mx, my))) {
             touch_latched = true;
@@ -5489,6 +6046,12 @@ int main(int argc, char** argv) {
         SDL_Delay(2);  // (the game thread draws; this loop only reads input)
 #endif
 
+#ifndef __ANDROID__
+        // The menu closed: its changes are written now. (An app closed from the Switch's HOME menu never
+        // reaches the save at the end.)
+        if (menu_was_open && !menu.open && !map_edit && !testing) save_settings(settings_path, settings);
+        menu_was_open = menu.open;
+#endif
         if (SDL_GetTicks() - last_flush > 2000) {
             flush_save();
             last_flush = SDL_GetTicks();

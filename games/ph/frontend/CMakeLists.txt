@@ -92,6 +92,24 @@ if(ANDROID)
   return()
 endif()
 
+# ---- Switch: the game's C comes from a host build (recomp_generated), linked statically into the NRO ----
+# (cmake --preset switch -DPH_GENERATED_DIR=<host build>/recomp_generated; engine/cmake/SwitchGame.cmake)
+if(PH_SWITCH)
+  include(${NTR_ENGINE_DIR}/cmake/SwitchGame.cmake)
+  set(PH_GENERATED_DIR "" CACHE PATH "The recomp_generated folder of a host build")
+  ntr_switch_game(ph_game "${PH_GENERATED_DIR}")
+  # (the same sources as the PC program below)
+  add_executable(ph-recomp
+      src/main.cpp ${NTR_ENGINE_SRC}/pad_input.cpp ${NTR_ENGINE_SRC}/game_module.cpp src/ph_game.cpp src/ph_hooks.cpp src/ph_stick.cpp src/ph_temple.cpp src/ph_warp.cpp src/ph_dev.cpp ${NTR_ENGINE_SRC}/dev_menu.cpp ${NTR_ENGINE_SRC}/save_sink.cpp ${NTR_ENGINE_SRC}/dev_save.cpp ${NTR_ENGINE_SRC}/dev_states.cpp src/ph_text.cpp ${NTR_ENGINE_SRC}/bmg_text.cpp src/ph_dialogue.cpp src/ph_dialogue_rules.cpp
+      ${PH_HD_FONT_SRC} ${PH_BUTTON_ICONS_SRC} ${NTR_ENGINE_SRC}/png.cpp ${NTR_ENGINE_SRC}/gl_present.cpp ${NTR_ENGINE_SRC}/ui_text.cpp ${NTR_ENGINE_SRC}/menu.cpp ${NTR_ENGINE_SRC}/menu_draw.cpp ${NTR_ENGINE_SRC}/menu_model.cpp ${NTR_ENGINE_SRC}/rom_art.cpp ${NTR_ENGINE_SRC}/http_get.cpp src/achievements.cpp
+      ${NTR_ENGINE_SRC}/log_file.cpp ${NTR_ENGINE_SRC}/perf_log.cpp ${NTR_ENGINE_SRC}/bug_report.cpp ${NTR_ENGINE_SRC}/cpu_info.cpp ${NTR_ENGINE_SRC}/button_map.cpp ${NTR_ENGINE_SRC}/touch_seq.cpp ${NTR_ENGINE_SRC}/aim_hud.cpp ${NTR_ENGINE_SRC}/stroke.cpp ${NTR_ENGINE_SRC}/item_aim.cpp ${NTR_ENGINE_SRC}/vehicle_input.cpp ${NTR_ENGINE_SRC}/touch_zones.cpp ${NTR_ENGINE_SRC}/vehicle_binds.cpp src/ph_actions.cpp src/ph_aim.cpp src/ph_boat.cpp src/ph_pad_hooks.cpp src/ph_freecam.cpp src/ph_mapobj.cpp src/ph_prompt.cpp)
+  ntr_dev_save(ph-recomp)  # (developer builds only: a no-op without NTR_DEV_SAVE_FILE)
+  target_compile_definitions(ph-recomp PRIVATE "PH_BUILD_LABEL=\"${PH_BUILD_LABEL}\"" "NTR_BUILD_LABEL=\"${PH_BUILD_LABEL}\"")
+  set(PH_SWITCH_ICON "${CMAKE_CURRENT_SOURCE_DIR}/res/icon.jpg" CACHE FILEPATH "256x256 JPEG icon for the Switch NRO")
+  ntr_switch_program(ph-recomp ph_game "Phantom Hourglass" "${PH_SWITCH_ICON}")
+  return()
+endif()
+
 # ---- the recompiled game: built only with PH_ROM (it is generated from the player's own ROM, never committed) ----
 if(PH_ROM)
   set(PH_GEN_DIR ${CMAKE_BINARY_DIR}/recomp_generated)

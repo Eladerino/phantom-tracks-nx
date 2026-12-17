@@ -2,12 +2,24 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
 #include <cstdio>
 #include <cstring>
+#include <utility>
 
 #include "continue_capture.hpp"
 #include "font8x8_basic.h"
+#ifdef __SWITCH__
+// (Switch: Mesa GLES through SDL3-nx's EGL context, the phone's ES 3.0 path. No glad: libnx has no <dlfcn.h>;
+// switch-mesa's libGLESv2 has the entry points as linkable symbols. The GPU renderer there is deko3d, which hands its
+// pictures over as pixels, (256 x 192) * Frame::scale each, not as a GL texture.)
+#include <GLES3/gl3.h>
+#ifndef GL_BGRA
+#define GL_BGRA 0x80E1  // (never used: kEs)
+#endif
+#else
 #include "frontend/glad/glad.h"  // (melonDS's GL loader, which the runtime's GPU renderer uses too)
+#endif
 #include "stb_truetype.h"
 #include "ui_text.hpp"
 #if defined(__ANDROID__) || defined(NTR_GLES_TEST)
@@ -17,8 +29,8 @@
 namespace ntr {
 namespace {
 
-// The shaders' first lines: desktop GLSL 3.30, or GLSL ES 3.00 on the phone.
-#ifdef __ANDROID__
+// The shaders' first lines: desktop GLSL 3.30, or GLSL ES 3.00 on the phone and the Switch.
+#if defined(__ANDROID__) || defined(__SWITCH__)
 constexpr bool kEs = true;
 const char* kHeader = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\n";
 #else
@@ -29,12 +41,15 @@ const char* kHeader = "#version 330 core\n";
 const char* kVertex = R"(
 layout(location = 0) in vec2 aPos;
 layout(location = 1) in vec2 aUV;
+layout(location = 2) in vec4 aColor;
 uniform vec2 uView;
 uniform float uShift;
 out vec2 vUV;
 out vec2 vPos;
+flat out vec4 vColor;
 void main() {
     vUV = aUV;
+    vColor = aColor;
     vPos = aPos;
     gl_Position = vec4(aPos.x / uView.x * 2.0 - 1.0, 1.0 - (aPos.y + uShift) / uView.y * 2.0, 0.0, 1.0);
 }
@@ -42,19 +57,19 @@ void main() {
 
 // uMode 0: a DS screen (a layer of the screens' array texture); 1: a filled box; 2: text (the font's coverage);
 // 3: a box with rounded corners (uRect x, y, w, h in window pixels, uRadius; uBorder > 0: its outline only), its edge
-// smoothed; 4: a picture (uImage, RGBA), uColor.a over its own alpha; 5: a layer job's picture (Frame::layer) or a
-// CPU-made one (image()), its alpha kept, times uColor.
+// smoothed; 4: a picture (uImage, RGBA), vColor.a over its own alpha; 5: a layer job's picture (Frame::layer) or a
+// CPU-made one (image()), its alpha kept, times vColor.
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
 in vec2 vPos;
+flat in vec4 vColor;
 out vec4 oColor;
 uniform int uMode;
 uniform sampler2DArray uTex;
 uniform sampler2D uFont;
 uniform sampler2D uImage;
 uniform float uLayer;
-uniform vec4 uColor;
 uniform int uSwap;
 uniform vec4 uRect;
 uniform float uRadius;
@@ -65,24 +80,24 @@ void main() {
         vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
         oColor = vec4(uSwap == 1 ? c.bgr : c, 1.0);
     }
-    else if (uMode == 1) oColor = uColor;
+    else if (uMode == 1) oColor = vColor;
     else if (uMode == 3) {
         vec2 h = uRect.zw * 0.5;
         vec2 q = abs(vPos - uRect.xy - h) - (h - vec2(uRadius));
         float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - uRadius;
         float a = clamp(0.5 - d, 0.0, 1.0);
         if (uBorder > 0.0) a *= clamp(0.5 + d + uBorder, 0.0, 1.0);
-        oColor = vec4(uColor.rgb, uColor.a * a);
+        oColor = vec4(vColor.rgb, vColor.a * a);
     }
     else if (uMode == 4) {
         vec4 c = texture(uImage, vUV);
-        oColor = vec4(c.rgb, c.a * uColor.a);
+        oColor = vec4(c.rgb, c.a * vColor.a);
     }
     else if (uMode == 5) {
         vec4 c = texture(uTex, vec3(vUV, 0.0));
-        oColor = (uSwap == 1 ? c.bgra : c) * uColor;
+        oColor = (uSwap == 1 ? c.bgra : c) * vColor;
     }
-    else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
+    else oColor = vec4(vColor.rgb, vColor.a * texture(uFont, vUV).r);
     oColor.a *= uFade;
 }
 )";
@@ -104,16 +119,24 @@ unsigned compile(unsigned type, const char* body, std::string& error) {
     return s;
 }
 
-void set_color(int location, uint32_t argb) {
-    glUniform4f(location, float((argb >> 16) & 0xFF) / 255.0f, float((argb >> 8) & 0xFF) / 255.0f,
-                float(argb & 0xFF) / 255.0f, float(argb >> 24) / 255.0f);
+// The size of a GPU renderer's picture. (ES 3.0 cannot be asked; on the Switch there is no such picture.)
+void texture_size([[maybe_unused]] int& w, [[maybe_unused]] int& h) {
+#ifndef __SWITCH__
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
+    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+#endif
+}
+
+// 0xAARRGGBB as the vertices' colour bytes (red first).
+uint32_t color_bytes(uint32_t argb) {
+    return (argb & 0xFF00FF00u) | (argb & 0xFFu) << 16 | (argb >> 16 & 0xFFu);
 }
 
 }  // namespace
 
 bool GlPresenter::init(SDL_Window* window, std::string& error) {
     window_ = window;
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__SWITCH__)
     // OpenGL ES (the attributes were set before the window was made, see set_gl_attributes): 3.2 for the GPU
     // renderer, else 3.0 for the software renderer's picture.
     const int versions[][2] = {{3, 2}, {3, 0}};
@@ -131,10 +154,12 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
         return false;
     }
     SDL_GL_MakeCurrent(window, context_);
+#ifndef __SWITCH__
     if (!gladLoadGLLoader(reinterpret_cast<GLADloadproc>(SDL_GL_GetProcAddress))) {
         error = "cannot load the OpenGL functions";
         return false;
     }
+#endif
     SDL_GL_SetSwapInterval(0);  // (the game paces itself to the DS's 59.83 Hz)
     if (const char* v = reinterpret_cast<const char*>(glGetString(GL_VERSION))) version_ = v;
     if (const char* r = reinterpret_cast<const char*>(glGetString(GL_RENDERER))) version_ += std::string(" (") + r + ")";
@@ -143,6 +168,8 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
 #elif defined(NTR_GLES_TEST)
     gpu_ok_ = ntr::install_gles_compat();  // (the phone's shims, on desktop GL: the gles-test build)
     std::fprintf(stderr, "video: gles-test build: the phone's ES shaders and shims\n");
+#elif defined(__SWITCH__)
+    gpu_ok_ = false;  // (no OpenGL renderer; deko3d has its own device and reports through set_gpu_ok)
 #else
     gpu_ok_ = true;
 #endif
@@ -165,7 +192,6 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
     u_view_ = glGetUniformLocation(program_, "uView");
     u_mode_ = glGetUniformLocation(program_, "uMode");
     u_layer_ = glGetUniformLocation(program_, "uLayer");
-    u_color_ = glGetUniformLocation(program_, "uColor");
     u_tex_ = glGetUniformLocation(program_, "uTex");
     u_font_ = glGetUniformLocation(program_, "uFont");
     u_swap_ = glGetUniformLocation(program_, "uSwap");
@@ -180,17 +206,21 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
     glGenBuffers(1, &vbo_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(float) * 24, nullptr, GL_DYNAMIC_DRAW);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<void*>(0));
-    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(float) * 4, reinterpret_cast<void*>(sizeof(float) * 2));
+    glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * kVertexRoom, nullptr, GL_DYNAMIC_DRAW);
+    vbo_used_ = 0;
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, x)));
+    glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, u)));
+    glVertexAttribPointer(2, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(Vertex), reinterpret_cast<void*>(offsetof(Vertex, color)));
     glEnableVertexAttribArray(0);
     glEnableVertexAttribArray(1);
+    glEnableVertexAttribArray(2);
     glBindVertexArray(0);
 
     // The software renderer's two screens.
     glGenTextures(1, &soft_tex_);
     glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
     glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256, 192, 2, 0, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE, nullptr);
+    soft_scale_ = 1;
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 
@@ -274,7 +304,10 @@ void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
     glDisable(GL_CULL_FACE);
     glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
     glClearColor(0, 0, 0, 1);
-    glClear(GL_COLOR_BUFFER_BIT);
+    const uint64_t t0 = SDL_GetTicksNS();
+    glClear(GL_COLOR_BUFFER_BIT);  // (the first use of the window's next buffer: waits here when none is free)
+    acquire_ms_ = double(SDL_GetTicksNS() - t0) / 1e6;
+    upload_ns_ = 0;
     glUseProgram(program_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
@@ -296,18 +329,34 @@ void GlPresenter::ui_layer(float alpha, float dy) {
 
 void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1) {
     const float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
-    const float v[24] = {x0, y0, u0, v0, x1, y0, u1, v0, x1, y1, u1, v1,
-                         x0, y0, u0, v0, x1, y1, u1, v1, x0, y1, u0, v1};
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
-    glDrawArrays(GL_TRIANGLES, 0, 6);
+    const Vertex a{x0, y0, u0, v0, color_}, b{x1, y0, u1, v0, color_}, c{x1, y1, u1, v1, color_}, d{x0, y1, u0, v1, color_};
+    vertices_.insert(vertices_.end(), {a, b, c, a, c, d});
+    if (!batching_) flush();
+}
+
+void GlPresenter::set_color(uint32_t argb) { color_ = color_bytes(argb); }
+
+void GlPresenter::flush() {
+    // The buffer is filled front to back, and replaced when full: a range the GPU may still read is never written.
+    for (size_t at = 0; at < vertices_.size();) {
+        if (vbo_used_ + 6 > kVertexRoom) {
+            glBufferData(GL_ARRAY_BUFFER, sizeof(Vertex) * kVertexRoom, nullptr, GL_DYNAMIC_DRAW);
+            vbo_used_ = 0;
+        }
+        const size_t n = std::min(vertices_.size() - at, (kVertexRoom - vbo_used_) / 6 * 6);
+        glBufferSubData(GL_ARRAY_BUFFER, GLintptr(vbo_used_ * sizeof(Vertex)), GLsizeiptr(n * sizeof(Vertex)), vertices_.data() + at);
+        glDrawArrays(GL_TRIANGLES, GLint(vbo_used_), GLsizei(n));
+        draws_++;
+        vbo_used_ += n, at += n;
+    }
+    vertices_.clear();
 }
 
 void GlPresenter::hold_wide(const ntr::Frame& frame) {
     if (!frame.gl_texture || frame.wide_extra <= 0 || frame.wide_layer < 0 || frame.wide_layer > 1) return;
     int w = 0, h = 0;
     glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    texture_size(w, h);
     if (w <= 0 || h <= 0) return;
     if (!held_tex_[0] || w != held_w_ || h != held_h_) {
         if (!held_fbo_) glGenFramebuffers(1, &held_fbo_);
@@ -393,8 +442,19 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
         glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[layer]);
     } else if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
-        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
+#ifdef __SWITCH__  // (deko3d upscaled: (256 x 192) * scale. A new scale makes the texture again.)
+        const int k = std::clamp(frame.scale, 1, 4);
+        if (k != soft_scale_) {
+            soft_scale_ = k;
+            glTexImage3D(GL_TEXTURE_2D_ARRAY, 0, GL_RGBA8, 256 * k, 192 * k, 2, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        }
+#else
+        constexpr int k = 1;
+#endif
+        const uint64_t t0 = SDL_GetTicksNS();
+        glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256 * k, 192 * k, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
                         layer == 0 ? frame.top : frame.bottom);
+        upload_ns_ += SDL_GetTicksNS() - t0;
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
     } else {
@@ -443,7 +503,7 @@ bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, b
     }
     glUniform1i(u_mode_, 5);
     glUniform1f(u_layer_, 0.0f);
-    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
+    set_color(uint32_t(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)) << 24 | 0xFFFFFFu);
     quad(where, a + (b - a) * u0, v0, a + (b - a) * u1, v1);
     return true;
 }
@@ -475,7 +535,7 @@ void GlPresenter::image(int slot, const uint32_t* argb, int w, int h, const Rect
     glUniform1i(u_mode_, 5);
     glUniform1f(u_layer_, 0.0f);
     glUniform1i(u_swap_, kEs ? 1 : 0);
-    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
+    set_color(uint32_t(std::lround(std::clamp(alpha, 0.0f, 1.0f) * 255.0f)) << 24 | 0xFFFFFFu);
     quad(where, u0, v0, u1, v1);
     glUniform1i(u_swap_, 0);
 }
@@ -578,6 +638,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     glBindTexture(GL_TEXTURE_2D, hd_font_tex_);
     glActiveTexture(GL_TEXTURE0);
 
+    const Batch batch(*this);
     for (const HdGlyph& g : hd_scratch_) {
         const HdAtlasGlyph* ag = get_hd_glyph(g.codepoint);
         if (!ag || ag->empty) continue;
@@ -614,13 +675,14 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
         const float b = float(g.argb & 0xFFu) / 255.0f;
         const float luma = 0.299f * r + 0.587f * gr + 0.114f * b;
         if (luma > 0.45f) {
-            set_color(u_color_, 0x80000000u);
+            set_color(0x80000000u);
             quad({draw_x + 0.45f * sx, draw_y + 0.65f * sy, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
         }
 
-        set_color(u_color_, g.argb);
+        set_color(g.argb);
         quad({draw_x, draw_y, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
     }
+    flush();
 
     glDisable(GL_SCISSOR_TEST);
 }
@@ -715,6 +777,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
     const float inv_atlas_px = 1.0f / hd_atlas_px_;
     const float baseline_scale = kCapDsPx / 9.2f;
 
+    const Batch batch(*this);
     for (size_t l = 0; l < lines.size(); ++l) {
         const SubLine& line = lines[l];
         const float line_ds_y = kBoxY0 + kLineTopPad + float(l) * kLineSpacing;
@@ -736,23 +799,24 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
             const float base_y = where.y + (line_ds_y + g.baseline * baseline_scale - 1.0f) * sy;
             const float draw_y = base_y + float(ag->yoff) * scale_y;
 
-            set_color(u_color_, kOutlineColor);
+            set_color(kOutlineColor);
             for (const auto& [ox, oy] : kOutlineOffsets) {
                 quad({draw_x + ox * ui, draw_y + oy * ui, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
             }
 
             const uint32_t color = (g.argb & 0x00FFFFFFu) == 0 ? 0xFFFFFFFFu : g.argb;
-            set_color(u_color_, color);
+            set_color(color);
             quad({draw_x, draw_y, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
         }
     }
+    flush();
 
     glDisable(GL_SCISSOR_TEST);
 }
 
 void GlPresenter::fill(const Rect& where, uint32_t argb) {
     glUniform1i(u_mode_, 1);
-    set_color(u_color_, argb);
+    set_color(argb);
     quad(where, 0, 0, 0, 0);
 }
 
@@ -832,8 +896,9 @@ float GlPresenter::label(float x, float y, float cap, const std::string& s, uint
     glActiveTexture(GL_TEXTURE1);
     glBindTexture(GL_TEXTURE_2D, label_tex_);
     glActiveTexture(GL_TEXTURE0);
+    const Batch batch(*this);
     const auto pass = [&](float dx, float dy, uint32_t argb) {
-        set_color(u_color_, (argb & 0x00FFFFFFu) | uint32_t(float(argb >> 24) * std::clamp(alpha, 0.0f, 1.0f)) << 24);
+        set_color((argb & 0x00FFFFFFu) | uint32_t(float(argb >> 24) * std::clamp(alpha, 0.0f, 1.0f)) << 24);
         float pen = x;
         for (uint32_t cp : cps) {
             const LabelGlyph* lg = get_label_glyph(cp);
@@ -853,9 +918,11 @@ float GlPresenter::label(float x, float y, float cap, const std::string& s, uint
     pass(0, 0, fill);
     if (fill_top >> 24 && fill_top != fill) {  // (the upper half of the capitals in the other colour)
         const int sy = std::clamp(int(std::lround(float(height_) - (y + cap * 0.5f))), 0, height_);
+        flush();
         glEnable(GL_SCISSOR_TEST);
         glScissor(0, sy, width_, height_ - sy);
         pass(0, 0, fill_top);
+        flush();
         glDisable(GL_SCISSOR_TEST);
     }
     return w;
@@ -865,6 +932,7 @@ void GlPresenter::round_box(const Rect& r, float radius, uint32_t argb) {
     radius = std::clamp(radius, 0.0f, std::min(r.w, r.h) * 0.5f);
     if (radius < 1.0f) return fill(r, argb);
     // (the middle, then the side bands, then each corner as rows of a quarter circle)
+    const Batch batch(*this);
     fill({r.x, r.y + radius, r.w, r.h - 2 * radius}, argb);
     const int rows = std::max(2, int(radius / 1.5f));
     const float step = radius / float(rows);
@@ -880,15 +948,17 @@ void GlPresenter::round_box(const Rect& r, float radius, uint32_t argb) {
 float GlPresenter::text(float x, float y, float size, const std::string& s, uint32_t argb) {
     const auto letters = [&] {
         glUniform1i(u_mode_, 2);
-        set_color(u_color_, argb);
+        set_color(argb);
         glActiveTexture(GL_TEXTURE1);
         glBindTexture(GL_TEXTURE_2D, font_tex_);
         glActiveTexture(GL_TEXTURE0);
     };
     letters();
+    const Batch batch(*this);
     float cx = x;
     for (size_t i = 0; i < s.size(); i++) {
         if (const std::string icon = s.substr(i, 3); icons::starts_with_icon(icon)) {  // (a button's, button_icons.hpp)
+            flush();  // (label() draws with another texture)
             const float cap = size * 1.6f / icons::kTimesCapital, w = label(0, 0, cap, icon, 0, 0, 0, 0, 1, false);
             label(cx + (icons::kCells * size - w) / 2, y + (size - cap) / 2, cap, icon, argb);
             letters();
@@ -908,7 +978,7 @@ float GlPresenter::text(float x, float y, float size, const std::string& s, uint
 void GlPresenter::round_rect(const Rect& where, float radius, uint32_t argb, float border) {
     if (where.w <= 0 || where.h <= 0) return;
     glUniform1i(u_mode_, 3);
-    set_color(u_color_, argb);
+    set_color(argb);
     glUniform4f(u_rect_, where.x, where.y, where.w, where.h);
     glUniform1f(u_radius_, std::clamp(radius, 0.0f, std::min(where.w, where.h) / 2));
     glUniform1f(u_border_, border);
@@ -917,10 +987,11 @@ void GlPresenter::round_rect(const Rect& where, float radius, uint32_t argb, flo
 
 void GlPresenter::triangle(float x0, float y0, float x1, float y1, float x2, float y2, uint32_t argb) {
     glUniform1i(u_mode_, 1);
-    set_color(u_color_, argb);
-    const float v[12] = {x0, y0, 0, 0, x1, y1, 0, 0, x2, y2, 0, 0};
-    glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
-    glDrawArrays(GL_TRIANGLES, 0, 3);
+    set_color(argb);
+    // (twice the last corner: the buffer is drawn in sixes)
+    const Vertex a{x0, y0, 0, 0, color_}, b{x1, y1, 0, 0, color_}, c{x2, y2, 0, 0, color_};
+    vertices_.insert(vertices_.end(), {a, b, c, c, c, c});
+    if (!batching_) flush();
 }
 
 void GlPresenter::clip(const Rect* where) {
@@ -966,6 +1037,7 @@ const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int p
     if (bmp && w > 0 && h > 0) {
         if (ui_pen_x_ + w + 1 > kUiAtlasSize) ui_pen_x_ = 1, ui_pen_y_ += ui_row_h_ + 1, ui_row_h_ = 0;
         if (ui_pen_y_ + h + 1 > kUiAtlasSize) {  // full: start again (what is drawn this frame is drawn already)
+            flush();
             ui_glyphs_.clear();
             ui_pen_x_ = ui_pen_y_ = 1, ui_row_h_ = 0;
         }
@@ -999,11 +1071,7 @@ float GlPresenter::sharp_label(float x, float cy, float cap, const std::string& 
         for (size_t i = 0; i < cps.size(); i++) {
             const HdAtlasGlyph* g = show ? ui_glyph(cps[i], rows | kCrisp) : nullptr;
             if (g && !g->empty) {
-                glUniform1i(u_mode_, 2);
-                set_color(u_color_, argb);
-                glActiveTexture(GL_TEXTURE1);
-                glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
-                glActiveTexture(GL_TEXTURE0);
+                set_color(argb);
                 quad({left + std::round(pen) + float(g->xoff) + dx, baseline + float(g->yoff) + dy, float(g->w), float(g->h)}, g->u0, g->v0,
                      g->u1, g->v1);
             }
@@ -1012,6 +1080,12 @@ float GlPresenter::sharp_label(float x, float cy, float cap, const std::string& 
         return pen;
     };
     if (!draw) return pass(0, 0, 0, false);
+    if (!cps.empty()) ui_glyph(cps[0], rows | kCrisp);  // (makes the atlas the first time)
+    glUniform1i(u_mode_, 2);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
+    glActiveTexture(GL_TEXTURE0);
+    const Batch batch(*this);
     if (const float o = std::round(outline_px); outline >> 24 && o > 0) {
         const float d = std::max(1.0f, std::round(o * 0.7071f));
         const float offs[8][2] = {{o, 0}, {-o, 0}, {0, o}, {0, -o}, {d, d}, {-d, d}, {d, -d}, {-d, -d}};
@@ -1037,15 +1111,17 @@ float GlPresenter::ui_text(float x, float cy, float px, const std::string& s, ui
     const float baseline = std::round(cy + ui_cap_height(font, float(ipx)) / 2);
     float pen = x;
     uint32_t prev = 0;
+    ui_glyph('H', ipx);  // (makes the atlas the first time)
+    glUniform1i(u_mode_, 2);
+    set_color(argb);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
+    glActiveTexture(GL_TEXTURE0);
+    const Batch batch(*this);
     for (uint32_t c : utf8_codepoints(s)) {
         if (prev) pen += float(stbtt_GetCodepointKernAdvance(font, int(prev), int(c))) * scale;
         const HdAtlasGlyph* g = ui_glyph(c, ipx);
         if (g && !g->empty) {
-            glUniform1i(u_mode_, 2);
-            set_color(u_color_, argb);
-            glActiveTexture(GL_TEXTURE1);
-            glBindTexture(GL_TEXTURE_2D, ui_font_tex_);
-            glActiveTexture(GL_TEXTURE0);
             quad({std::round(pen) + float(g->xoff), baseline + float(g->yoff), float(g->w), float(g->h)}, g->u0, g->v0,
                  g->u1, g->v1);
         }
@@ -1092,7 +1168,7 @@ void GlPresenter::ui_image(int slot, const Rect& where, float alpha) {
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(u_mode_, 4);
-    set_color(u_color_, (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24) | 0xFFFFFF);
+    set_color((uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24) | 0xFFFFFF);
     quad(where, 0, 0, 1, 1);
 }
 
@@ -1107,7 +1183,7 @@ void GlPresenter::ui_image_part(int slot, const Rect& where, float u0, float v0,
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
     glActiveTexture(GL_TEXTURE0);
     glUniform1i(u_mode_, 4);
-    set_color(u_color_, (uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24) | 0xFFFFFF);
+    set_color((uint32_t(std::clamp(alpha, 0.0f, 1.0f) * 255.0f) << 24) | 0xFFFFFF);
     quad(where, u0, v0, u1, v1);
 }
 
@@ -1138,6 +1214,7 @@ void GlPresenter::end() {
     glBindVertexArray(0);
     glUseProgram(0);
     const uint64_t swap_start = SDL_GetTicksNS();
+    frame_draws_ = std::exchange(draws_, 0);
     const bool swapped = SDL_GL_SwapWindow(window_);
     swap_ms_ = double(SDL_GetTicksNS() - swap_start) / 1e6;
     if (!swapped) {
@@ -1153,6 +1230,17 @@ bool GlPresenter::read_screens(const ntr::Frame& frame, std::vector<uint32_t>& o
         width = 256;
         height = 384;
         out.resize(size_t(width) * height);
+#ifdef __SWITCH__  // (deko3d upscaled: one pixel of each k x k block, so thumbnails and screenshots stay the DS's size)
+        if (const int k = std::clamp(frame.scale, 1, 4); k > 1) {
+            for (int screen = 0; screen < 2; screen++) {
+                const uint32_t* src = screen ? frame.bottom : frame.top;
+                uint32_t* dst = out.data() + size_t(screen) * 256 * 192;
+                for (int y = 0; y < 192; y++)
+                    for (int x = 0; x < 256; x++) dst[y * 256 + x] = src[size_t(y * k) * 256 * k + size_t(x * k)];
+            }
+            return true;
+        }
+#endif
         std::memcpy(out.data(), frame.top, sizeof(uint32_t) * 256 * 192);
         std::memcpy(out.data() + 256 * 192, frame.bottom, sizeof(uint32_t) * 256 * 192);
         return true;
@@ -1160,8 +1248,7 @@ bool GlPresenter::read_screens(const ntr::Frame& frame, std::vector<uint32_t>& o
     if (!frame.gl_texture) return false;
     int w = 0, h = 0;
     glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    texture_size(w, h);
     if (w <= 0 || h <= 0) return false;
     width = w;
     height = h * 2;
@@ -1248,10 +1335,14 @@ bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::
 
 void set_gl_attributes() {
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER, 1);
-#ifdef __ANDROID__
+#if defined(__ANDROID__) || defined(__SWITCH__)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK, SDL_GL_CONTEXT_PROFILE_ES);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION, 3);
+#ifdef __SWITCH__  // (3.0 for the EGL config; init() still tries a 3.2 context first)
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 0);
+#else
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION, 2);
+#endif
     SDL_GL_SetAttribute(SDL_GL_RED_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE, 8);
     SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE, 8);
@@ -1262,9 +1353,12 @@ void set_gl_attributes() {
 #endif
 }
 
-void GlPresenter::release() { SDL_GL_MakeCurrent(window_, nullptr); }
+void GlPresenter::release() {
+    if (context_) SDL_GL_MakeCurrent(window_, nullptr);
+}
 
 bool GlPresenter::acquire() {
+    if (!context_) return false;
     if (!SDL_GL_MakeCurrent(window_, context_)) return false;
     return SDL_GL_GetCurrentContext() == context_ && program_ && glIsProgram(program_) && vao_ && glIsVertexArray(vao_);
 }
@@ -1290,7 +1384,7 @@ bool GlPresenter::recover(std::string& error) {
     hd_glyphs_.clear();
     checked_frame_texture_ = 0;
     checked_frame_texture_valid_ = true;
-    u_view_ = u_mode_ = u_layer_ = u_color_ = u_tex_ = u_font_ = u_swap_ = -1;
+    u_view_ = u_mode_ = u_layer_ = u_tex_ = u_font_ = u_swap_ = -1;
     u_rect_ = u_radius_ = u_border_ = u_image_ = -1;
     gpu_ok_ = false;
     errors_logged_ = 0;
@@ -1299,7 +1393,7 @@ bool GlPresenter::recover(std::string& error) {
 }
 
 bool GlPresenter::can_display(const ntr::Frame& frame) const {
-    if (SDL_GL_GetCurrentContext() != context_ || !program_ || !vao_)
+    if (!context_ || SDL_GL_GetCurrentContext() != context_ || !program_ || !vao_)
         return false;
     // Frame texture names are stable during normal rendering. Checking GL object validity every frame
     // can serialize the CPU with the driver, so only validate when the runtime changes the texture.

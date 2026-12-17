@@ -3,6 +3,15 @@
 #include <algorithm>
 #include <cstring>
 
+#ifdef __SWITCH__
+// (deko3d draws no layer pictures yet, and the OpenGL 2D compositor that makes them is not built on Switch: every
+// frame has none, as with the software renderer, and the frontend falls back as it does there)
+namespace ntr {
+void LayerJobs::set(const LayerJob*, int, bool) {}
+void LayerJobs::finish_frame(Frame& frame, bool, int) { frame.layer_count = 0; }
+void LayerJobs::reset(bool) {}
+}  // namespace ntr
+#else
 #include "OpenGLSupport.h"
 #include "gx_hook.hpp"
 
@@ -140,3 +149,4 @@ void LayerJobs::reset(bool names_valid) {
 }
 
 }  // namespace ntr
+#endif  // __SWITCH__

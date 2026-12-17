@@ -198,3 +198,19 @@ add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_z
                ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_st_zelda PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_zelda COMMAND test_st_zelda)
+
+# Cartridge blocks without an event for every word (third_party/CMakeLists.txt, cart_batch), by the CPU and by a DMA.
+add_executable(test_cart_batch ${NTR_ENGINE_DIR}/tests/test_cart_batch.cpp ${NTR_ENGINE_DIR}/runtime/src/melon_platform.cpp)
+target_link_libraries(test_cart_batch PRIVATE ntr_runtime)
+add_test(NAME cart_batch COMMAND test_cart_batch)
+
+# The 60 fps 3D's blended scenes, made on a thread of their own (runtime/src/gx_stream.cpp).
+add_executable(test_gx_worker ${NTR_ENGINE_DIR}/tests/test_gx_worker.cpp ${NTR_ENGINE_DIR}/runtime/src/melon_platform.cpp)
+target_include_directories(test_gx_worker PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+target_link_libraries(test_gx_worker PRIVATE ntr_runtime)
+add_test(NAME gx_worker COMMAND test_gx_worker)
+
+# The deko3d renderer's seam fixes (runtime/src/seam_lines.hpp).
+add_executable(test_seam_lines ${NTR_ENGINE_DIR}/tests/test_seam_lines.cpp)
+target_include_directories(test_seam_lines PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME seam_lines COMMAND test_seam_lines)

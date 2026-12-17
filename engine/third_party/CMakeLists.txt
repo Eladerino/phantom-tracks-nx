@@ -99,6 +99,16 @@ ffcc_patch(gpu3d_src GPU3D.cpp "    Polygon* poly = &CurPolygonRAM[NumPolygons++
   "    Polygon* poly = &CurPolygonRAM[NumPolygons++];\n    {   // ffcc patch: the union's key\n        const ptrdiff_t ffcc_at = poly - &PolygonRAM[0];\n        bool ffcc_cut = nverts != ffcc_n0;\n        for (int i = 0; i < nverts; i++) ffcc_cut = ffcc_cut || clippedvertices[i].Clipped;\n        if (ffcc_at >= 0 && ffcc_at < 4096) ffcc_poly_key[ffcc_at] = ffcc_key, ffcc_poly_clipped[ffcc_at] = ffcc_cut ? 1 : 0;\n    }\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n            CurRAMBank = CurRAMBank?0:1;\n"
   "        if (FlushRequest)\n        {\n            if (ffcc_seam_build_half >= 0) ffcc_seam_build_half ^= 1; // ffcc patch: the union (the other screen's list next)\n            CurRAMBank = CurRAMBank?0:1;\n")
+# Interpolation's blended scene is replayed on a thread of its own, in a second geometry engine (FfccGxShadow,
+# runtime/src/gx_stream.cpp), while the console's goes on: for that one FfccGxReplaying is always on, and what our patches
+# remember between calls is kept apart for it. (The last patch of this file: it renames what the ones above added.)
+string(REPLACE "FfccGxReplaying" "FFCC_REPLAYING" gpu3d_src "${gpu3d_src}")
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FFCC_REPLAYING = false;\n"
+  "bool FfccGxReplaying = false;\nGPU3D* FfccGxShadow = nullptr;\n#define FFCC_REPLAYING (FfccGxReplaying || this == FfccGxShadow) // ffcc patch\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "static bool ffcc_subdividing = false;\n"
+  "static bool ffcc_subdividing_of[2] = {}; // ffcc patch: [the shadow engine's]\n#define ffcc_subdividing ffcc_subdividing_of[this == FfccGxShadow]\n")
+ffcc_patch(gpu3d_src GPU3D.cpp "    static int ffcc_seam_was[5] = {-1, 0x1000, 0, -1, 0};\n"
+  "    static int ffcc_seam_was_of[2][5] = {{-1, 0x1000, 0, -1, 0}, {-1, 0x1000, 0, -1, 0}}; // ffcc patch: the seam camera's view the matrix was made for\n    int (&ffcc_seam_was)[5] = ffcc_seam_was_of[this == FfccGxShadow];\n")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
@@ -336,65 +346,19 @@ ffcc_write_patched(gpu2d_gl_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2
 # NDSCart.cpp: fast cartridge transfers. The game reads the card with the CPU waiting on every word, at the card's
 # speed (about 26 KB a frame with its gap settings), so loading an effect in combat stalls the game for frames. With
 # FfccFastCart set, a transfer has no gaps and a word takes 4 cycles. Declared in runtime/src/gx_hook.hpp.
+# FfccCartBatch (with it): the next words are there as soon as the CPU has taken one, not an event each: a load was up to
+# 117,000 events a frame on the Switch, each with a turn of the ARM7 and the timers. Only the first word of a block
+# waits. Not while a cartridge DMA is set up: a word's arrival starts that, and it must not arrive inside the DMA's own
+# read.
 file(READ ${MS}/NDSCart.cpp ndscart_src)
 string(REPLACE "\r\n" "\n" ndscart_src "${ndscart_src}")
 ffcc_patch(ndscart_src NDSCart.cpp "using Platform::LogLevel;\n"
-  "using Platform::LogLevel;\n\n// ffcc patch\nbool FfccFastCart = false;\n")
+  "using Platform::LogLevel;\n\n// ffcc patch\nbool FfccFastCart = false;\nbool FfccCartBatch = false;\nstruct FfccNdsDmas : NDS { static constexpr auto all() { return &FfccNdsDmas::DMAs; } }; // (protected in NDS)\n")
 ffcc_patch(ndscart_src NDSCart.cpp "    if (datasize) cmddelay += ((ROMCnt >> 16) & 0x3F);\n"
   "    if (datasize) cmddelay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) { xfercycle = 1; cmddelay = 8; } // ffcc patch\n")
 ffcc_patch(ndscart_src NDSCart.cpp "        delay += ((ROMCnt >> 16) & 0x3F);\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n"
-  "        delay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) { xfercycle = 1; delay = 4; } // ffcc patch\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n")
+  "        delay += ((ROMCnt >> 16) & 0x3F);\n    if (FfccFastCart) // ffcc patch\n    {\n        if (FfccCartBatch && Parent.NDS.ConsoleType == 0)\n        {\n            bool dma = false; // (a channel of this CPU waits for the cartridge)\n            for (u32 i = 0; i < 4; i++)\n            {\n                const u32 cnt = (Parent.NDS.*FfccNdsDmas::all())[Num * 4 + i].Cnt;\n                dma |= (cnt & 0x80000000) && (Num ? ((cnt >> 28) & 3) == 2 : ((cnt >> 27) & 7) == 5);\n            }\n            if (!dma) { ROMReceiveData(0); return; }\n        }\n        xfercycle = 1; delay = 4;\n    }\n\n    Parent.NDS.ScheduleEvent(ROMTransferEvent, false, xfercycle * delay, ROMTransfer_ReceiveData, 0);\n")
 ffcc_write_patched(ndscart_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp)
-
-# NDS.cpp: the CPU sync interval and mic_fast, composed on one read of the pristine source (a second
-# block reading and writing the same generated file would overwrite the first block's output).
-# The sync interval: NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system
-# cycles), so with nothing else pending the two CPUs hand over every 64 cycles. FfccMaxIterationCycles makes
-# the cap a runtime option (sync_cycles, default 64 = melonDS's value); events still fire exactly on time,
-# since NextTarget takes the earlier of the cap and the next event.
-file(READ ${MS}/NDS.cpp nds_src)
-string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
-ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
-  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
-ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
-  "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
-# mic_fast: the runtime (runtime.cpp) samples PH's silent microphone natively once a frame and sets
-# this; the ARM7 timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Option mic_fast.
-ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
-  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
-ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
-# RTC.cpp / SPU.cpp: event batching (options rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut
-# the ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most
-# N-1 ticks late; RTC ticks only batch while no RTC interrupt mode is on (StatusReg2 INT1/INT2 off).
-# 1 = melonDS's behaviour.
-file(READ ${MS}/RTC.cpp rtc_src)
-string(REPLACE "\r\n" "\n" rtc_src "${rtc_src}")
-ffcc_patch(rtc_src RTC.cpp "namespace melonDS\n{\n"
-  "namespace melonDS\n{\n\nint FfccRtcBatch = 1; // ffcc patch (rtc_batch)\n")
-ffcc_patch(rtc_src RTC.cpp "    s32 sysclock = 33513982 + TimerError;\n    s32 delay = sysclock >> 15;\n    TimerError = sysclock & 0x7FFF;\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, 0);\n"
-  "    // ffcc patch (rtc_batch): N ticks per event while no RTC interrupt mode is on\n    const u32 ffcc_n = (FfccRtcBatch > 1 && !(State.StatusReg2 & 0x4F)) ? u32(FfccRtcBatch) : 1;\n    s32 delay = 0;\n    for (u32 ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++)\n    {\n        s32 sysclock = 33513982 + TimerError;\n        delay += sysclock >> 15;\n        TimerError = sysclock & 0x7FFF;\n    }\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, ffcc_n);\n")
-ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++;\n"
-  "void RTC::ClockTimer(u32 param)\n{\n    for (u32 ffcc_i = 1; ffcc_i < param; ffcc_i++) // ffcc patch (rtc_batch): the batch's earlier ticks\n    {\n        ClockCount++;\n        if (!(ClockCount & 0x7FFF)) CountSecond();\n        else if ((ClockCount & 0x7FFF) == 4) State.IRQFlag &= ~0x01;\n        ProcessIRQ(1);\n    }\n    ClockCount++;\n")
-ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
-file(READ ${MS}/SPU.cpp spu_src)
-string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
-ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
-  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
-ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
-  "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
-ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
-# SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's
-# 8 kHz mic auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7
-# busy-polls). The device answers inside Write, so finishing the transfer there changes no data the ARM7
-# reads. Option spi_instant.
-file(READ ${MS}/SPI.cpp spi_src)
-string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
-ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
-  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
-ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
-  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
-ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
-
 # The compute renderer, also on the phone (ph patch): OpenGL ES 3.2 shaders in GPU3D_Compute.cpp, and its shader header
 # made GLSL ES by gles_compute_fixes.cmake (written beside it, so its #include "GPU3D_Compute_shaders.h" finds that).
 # tools/check_gles_compute.py checks them.
@@ -469,7 +433,141 @@ ffcc_patch(gpu_src GPU.cpp "#include <chrono> // ffcc patch\n"
   "#include <chrono> // ffcc patch\n#include <algorithm>\n#include <array>\n#include <cstdlib>\n#include <memory>\n#include \"ntr/seam_camera.h\" // ffcc patch: the seam camera\n#include \"ntr/seam_union.h\" // ffcc patch: the union (Phantom Hourglass)\n")
 ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
   "int FfccRenderTiming = 0;\nbool FfccSeamSkip3D = false; // ffcc patch: the seam camera skips this frame's 3D render (GL and Compute renderers)\nstatic int ffcc_seam_drawn_swap = 0;\n#include \"ntr/seam_union_melonds.hpp\" // ffcc patch: the union (in namespace melonDS)\nstatic FfccUnion* ffcc_union = nullptr;\n")
+# Before the 3D of a frame is drawn: the blended scene made meanwhile on its own thread is put in (gx_stream.cpp).
+ffcc_patch(gpu_src GPU.cpp "        static FfccSeamSkip ffcc_seam_st = "
+  "        if (FfccGxRenderHook) FfccGxRenderHook(FfccGxCommandHookContext); // ffcc patch\n        static FfccSeamSkip ffcc_seam_st = ")
+ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
+  "int FfccRenderTiming = 0;\nvoid (*FfccGxRenderHook)(void* context) = nullptr; // ffcc patch\nextern void* FfccGxCommandHookContext;\n")
 ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
+
+# NDS.cpp: frame-time probe, the sys split (runtime/src/runtime.cpp). RunSystem fires the scheduler's events; the
+# patched loop times each firing by event id into FfccEventTicks/FfccEventCalls (raw clock ticks, since boot; the
+# runtime's ftclock::kHz per second — runtime/src/ft_clock.hpp, whose read FfccTick below must match), read-and-reset
+# by the runtime every 60 frames. The flag gates the clock reads, so the probe costs nothing when it is off.
+# Declared in runtime/src/runtime.cpp; set from RuntimeOptions::frame_time at construction. The two dispatch
+# anchors have no leading spaces, so they land on BOTH dispatch sites — RunSystem and RunSystemSleep (one if
+# deeper, and the fork never runs the sleep path, but its SPU/RTC firings belong in the same per-event arrays
+# if it ever does). Indented anchors were tried first and silently matched only the deeper site (a substring
+# match: a 16-space anchor fits inside a 20-space line); the count check below turns any other match count
+# into a loud configure failure instead.
+file(READ ${MS}/NDS.cpp nds_src)
+string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
+ffcc_patch(nds_src NDS.cpp "#include \"NDS.h\"\n"
+  "#include \"NDS.h\"\n#include <chrono> // ffcc patch: the frame-time event timers' clock (FfccTick)\n")
+ffcc_patch(nds_src NDS.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch (frame-time probe): per-event host time inside RunSystem, read by the runtime.\n// FfccFrameTimeEvents gates the clock reads (set by the runtime from RuntimeOptions::frame_time); the arrays\n// accumulate seconds per event id since boot (Event_MAX ids) and are read-and-reset by the runtime every 60\n// frames. When the probe is off the arrays stay zero. Raw clock ticks, not seconds: on Switch one CNTPCT_EL0 read\n// (19.2 MHz) instead of steady_clock::now()'s three-call libnx clock_gettime path and a double divide per event;\n// elsewhere steady_clock nanoseconds. Must match ntr::ftclock::now() in the runtime (runtime/src/ft_clock.hpp).\nbool FfccFrameTimeEvents = false;\nu64 FfccEventTicks[Event_MAX] = {};\nu64 FfccEventCalls[Event_MAX] = {};\n// ffcc patch (event split): firings per event id AND handler (FuncID), so Event_LCD splits into\n// StartHBlank/StartScanline/FinishFrame and the cart events into receive/send/end. Same gate, same reset.\nu64 FfccEventFuncCalls[Event_MAX][MaxEventFunctions] = {};\nstatic inline u64 FfccTick()\n{\n#if defined(__SWITCH__)\n    u64 t;\n    __asm__ __volatile__(\"mrs %0, cntpct_el0\" : \"=r\"(t) : : \"memory\");\n    return t;\n#else\n    return u64(std::chrono::duration_cast<std::chrono::nanoseconds>(std::chrono::steady_clock::now().time_since_epoch()).count());\n#endif\n}\n")
+ffcc_patch(nds_src NDS.cpp "EventFunc func = evt.Funcs[evt.FuncID];\n"
+  "EventFunc func = evt.Funcs[evt.FuncID];\n\n                // ffcc patch (frame-time probe): time each fired event by id.\n                u64 ev_t0 = 0;\n                if (FfccFrameTimeEvents) ev_t0 = FfccTick();\n                const u32 ev_fid = evt.FuncID; // (event split: the handler may reschedule and overwrite FuncID)\n")
+ffcc_patch(nds_src NDS.cpp "func(evt.That, evt.Param);\n"
+  "func(evt.That, evt.Param);\n                if (FfccFrameTimeEvents)\n                {\n                    FfccEventTicks[i] += FfccTick() - ev_t0;\n                    FfccEventCalls[i]++;\n                    FfccEventFuncCalls[i][ev_fid]++;\n                }\n")
+# (exactly two dispatch sites: RunSystem and RunSystemSleep. Any other count means the anchors matched
+# something unexpected — fail the configure rather than ship a half-patched scheduler.)
+set(_ft_n 0)
+set(_ft_rest "${nds_src}")
+while(TRUE)
+  string(FIND "${_ft_rest}" "time each fired event by id" _ft_at)
+  if(_ft_at EQUAL -1)
+    break()
+  endif()
+  math(EXPR _ft_n "${_ft_n} + 1")
+  string(LENGTH "time each fired event by id" _ft_nl)
+  math(EXPR _ft_next "${_ft_at} + ${_ft_nl}")
+  string(SUBSTRING "${_ft_rest}" ${_ft_next} -1 _ft_rest)
+endwhile()
+if(NOT _ft_n EQUAL 2)
+  message(FATAL_ERROR "NDS.cpp frame-time patch applied ${_ft_n} times, want 2 (RunSystem + RunSystemSleep)")
+endif()
+# NDS.cpp: the CPU sync interval. NextTarget caps every scheduler iteration at kMaxIterationCycles (64 system cycles,
+# ~1.9 us), so with nothing else pending the two CPUs hand over every 64 cycles: ~9,700 ARM7 slices a frame on Switch,
+# each paying the Execute entry, two RunTimers, a GPU3D step and a RunSystem. FfccMaxIterationCycles makes the cap a
+# setting (settings.ini sync_cycles, default 64 = melonDS's value). Larger values trade CPU-to-CPU latency (IPC
+# handshakes, polling) for far fewer slices; events still fire exactly on time, since NextTarget takes the earlier.
+ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
+  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
+ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
+  "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
+# mic_fast: the runtime (runtime.cpp, MicFast) samples the silent microphone natively for PH and sets this; the ARM7
+# timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Setting mic_fast.
+ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
+  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
+ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
+
+# RTC.cpp / SPU.cpp: event batching (settings rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut the
+# ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most N-1 ticks
+# late; RTC ticks only batch while no RTC interrupt mode is on (StatusReg2 INT1/INT2 off). 1 = melonDS's behaviour.
+file(READ ${MS}/RTC.cpp rtc_src)
+string(REPLACE "\r\n" "\n" rtc_src "${rtc_src}")
+ffcc_patch(rtc_src RTC.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\nint FfccRtcBatch = 1; // ffcc patch (rtc_batch)\n")
+ffcc_patch(rtc_src RTC.cpp "    s32 sysclock = 33513982 + TimerError;\n    s32 delay = sysclock >> 15;\n    TimerError = sysclock & 0x7FFF;\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, 0);\n"
+  "    // ffcc patch (rtc_batch): N ticks per event while no RTC interrupt mode is on\n    const u32 ffcc_n = (FfccRtcBatch > 1 && !(State.StatusReg2 & 0x4F)) ? u32(FfccRtcBatch) : 1;\n    s32 delay = 0;\n    for (u32 ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++)\n    {\n        s32 sysclock = 33513982 + TimerError;\n        delay += sysclock >> 15;\n        TimerError = sysclock & 0x7FFF;\n    }\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, ffcc_n);\n")
+ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++;\n"
+  "void RTC::ClockTimer(u32 param)\n{\n    for (u32 ffcc_i = 1; ffcc_i < param; ffcc_i++) // ffcc patch (rtc_batch): the batch's earlier ticks\n    {\n        ClockCount++;\n        if (!(ClockCount & 0x7FFF)) CountSecond();\n        else if ((ClockCount & 0x7FFF) == 4) State.IRQFlag &= ~0x01;\n        ProcessIRQ(1);\n    }\n    ClockCount++;\n")
+ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
+file(READ ${MS}/SPU.cpp spu_src)
+string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
+ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
+  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
+ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
+  "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
+ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
+# SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's 8 kHz mic
+# auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7 busy-polls). The device
+# answers inside Write, so finishing the transfer there changes no data the ARM7 reads. Setting spi_instant.
+file(READ ${MS}/SPI.cpp spi_src)
+string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
+  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
+ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
+  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
+ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
+
+# ARM.cpp: the --arm7-pc probe (runtime/src/arm7_pc_probe.hpp). ARMv4::JumpTo (the ARM7's; ARMv5::JumpTo is the
+# ARM9's and stays as it is) calls FfccArm7JumpHook with R[15] before the jump and the final target (bit 0 = Thumb,
+# after the restorecpsr fix-up). Every ARM7 control transfer on the interpreter goes through JumpTo, so the runtime
+# sees each straight-line run exactly. Null when the probe is off: one load and compare per ARM7 jump. The anchor
+# includes the ARMv4 signature, so it cannot land in ARMv5::JumpTo (same body); the count check makes sure.
+file(READ ${MS}/ARM.cpp arm_src)
+string(REPLACE "\r\n" "\n" arm_src "${arm_src}")
+ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch (arm7-pc probe): set by the runtime (RuntimeOptions::arm7_pc), null when off.\nvoid (*FfccArm7JumpHook)(void* context, u32 r15, u32 to) = nullptr;\nvoid* FfccArm7JumpHookContext = nullptr;\n")
+ffcc_patch(arm_src ARM.cpp "void ARMv4::JumpTo(u32 addr, bool restorecpsr)\n{\n    if (restorecpsr)\n    {\n        RestoreCPSR();\n\n        if (CPSR & 0x20)    addr |= 0x1;\n        else                addr &= ~0x1;\n    }\n"
+  "void ARMv4::JumpTo(u32 addr, bool restorecpsr)\n{\n    if (restorecpsr)\n    {\n        RestoreCPSR();\n\n        if (CPSR & 0x20)    addr |= 0x1;\n        else                addr &= ~0x1;\n    }\n\n    if (FfccArm7JumpHook) FfccArm7JumpHook(FfccArm7JumpHookContext, R[15], addr); // ffcc patch (arm7-pc probe)\n")
+string(REGEX MATCHALL "ffcc patch \\(arm7-pc probe\\)" _a7_hits "${arm_src}")
+list(LENGTH _a7_hits _a7_n)
+if(NOT _a7_n EQUAL 2)
+  message(FATAL_ERROR "ARM.cpp arm7-pc patch applied ${_a7_n} times, want 2 (the hook variable + ARMv4::JumpTo)")
+endif()
+# ARM.cpp: the ARM7 idle-loop skip (engine/runtime/src/arm7_idle.hpp). The interpreter has no idle-loop detection
+# (melonDS has it only in the JIT), so a polling loop spins until the slice ends. At each ARM7 instruction boundary
+# the runtime's FfccArm7IdleCheck compares R[15] with up to four candidate addresses (off: one load and branch); at a
+# candidate it proves a fixed point (same registers and CPSR as one iteration earlier in this slice, and no ARM7 store
+# or time-derived read between) and then jumps the timestamp to the slice target, which is exactly what spinning
+# would reach (nothing else runs inside an ARM7 slice). FfccArm7Touch counts every ARM7 store plus reads of the
+# timer counters (04000100-0400010F) and the Wi-Fi block (048xxxxx), whose values move with the timestamp itself.
+ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch (arm7 idle skip): candidates and the check live in the runtime (arm7_idle.hpp).\nint FfccArm7IdleN = 0;\nu32 FfccArm7IdlePcs[4] = {0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF};\nu64 FfccArm7Touch = 0;\nbool FfccArm7IdleCheck(ARMv4* cpu);\n")
+ffcc_patch(arm_src ARM.cpp "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n    }\n"
+  "        NDS.ARM7Timestamp += Cycles;\n        Cycles = 0;\n        if (FfccArm7IdleN && (R[15] == FfccArm7IdlePcs[0] || R[15] == FfccArm7IdlePcs[1] || R[15] == FfccArm7IdlePcs[2] || R[15] == FfccArm7IdlePcs[3]) && FfccArm7IdleCheck(this)) NDS.ARM7Timestamp = NDS.ARM7Target; // ffcc patch (arm7 idle skip)\n    }\n")
+foreach(_w 8 16 32 32S)
+  if(_w STREQUAL "8")
+    set(_wt "u8")
+  elseif(_w STREQUAL "16")
+    set(_wt "u16")
+  else()
+    set(_wt "u32")
+  endif()
+  ffcc_patch(arm_src ARM.cpp "void ARMv4::DataWrite${_w}(u32 addr, ${_wt} val)\n{\n"
+    "void ARMv4::DataWrite${_w}(u32 addr, ${_wt} val)\n{\n    FfccArm7Touch++; // ffcc patch (arm7 idle skip)\n")
+  ffcc_patch(arm_src ARM.cpp "void ARMv4::DataRead${_w}(u32 addr, u32* val)\n{\n"
+    "void ARMv4::DataRead${_w}(u32 addr, u32* val)\n{\n    if (addr - 0x04000100u < 0x10u || addr - 0x04800000u < 0x01000000u) FfccArm7Touch++; // ffcc patch (arm7 idle skip)\n")
+endforeach()
+string(REGEX MATCHALL "ffcc patch \\(arm7 idle skip\\)" _idle_hits "${arm_src}")
+list(LENGTH _idle_hits _idle_n)
+if(NOT _idle_n EQUAL 10)
+  message(FATAL_ERROR "ARM.cpp arm7 idle-skip patch applied ${_idle_n} times, want 10 (globals, the loop check, 4 writes, 4 reads)")
+endif()
+ffcc_write_patched(arm_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp)
 
 set(melonDS_HOMEPAGE_URL "https://melonds.kuribo64.net")
 # ---- Texture filters (third_party/texfilter, from LinkFarore's PH-PC-Recomp): the OpenGL renderer's texture cache ----
@@ -644,8 +742,101 @@ set(melonDS_VERSION "1.1")
 set(MELONDS_VERSION_SUFFIX "-ffcc")
 configure_file(${MS}/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/version.h)
 
+# OpenGL renderers (classic and compute-shader 3D, upscaled 2D) and the GL function loader they use.
+# Not built on Switch: there is no dynamic loading under libnx (glad.c needs <dlfcn.h>, which does not exist
+# there), and v1 is the software renderer only — the same call melonDS Switch makes with
+# ENABLE_OGLRENDERER=OFF. The configure-time patch generation for these files above is untouched (it only
+# writes files; nothing here compiles them on Switch).
+if(NOT PH_SWITCH)
+  set(melonds_ogl_sources
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Compute.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_TexcacheOpenGL.cpp ${MS}/OpenGLSupport.cpp ${MS}/frontend/glad/glad.c)
+endif()
+
+# ---- ARM7 JIT spike (PH_ARM7_JIT, Switch only, default OFF) ----
+# The melonDS ARM7 JIT, enabled for the ARM7 only (the ARM9 stays on the interpreter: the fork's
+# recompiled ARM9 replaces melonDS's ARM9 at run time, and the JIT would only ever run the ARM7).
+# Gate: arm7 was 12.16 ms/f on the title screen and 11.71 in-game, ~42% of sys (Phase N sys-split
+# probe) — GO. The spike is the enablement plus the must-fixes the design record found; the parity
+# and timing apparatus comes later. Default build (option OFF) is identical to today: no JIT sources,
+# no JIT_ENABLED, and runtime.cpp keeps args.JIT = std::nullopt with the interpreter Execute site.
+# The upstream Switch JIT path does not compile or run as written at pin 906e9eb — the patches below
+# fix what the design record and the Phase 0 desk greps found (see ARM7-JIT-IMPL-RECORD-20261127.md):
+# an undeclared JitMemSize, a declared-but-never-defined HandleFault, mprotect/sigaction (which do
+# not exist on Switch) in the global init/fault-handler registration, a Switch fault handler that
+# reads per-instance members as statics and calls a nonexistent Melon::FaultHandler, a dtor that
+# frees an unassigned CodeMemBase, bare assert()s guarding every svc result, a Reset() that writes
+# through an unset code base on a failed init, and a ctor tail that overwrites the Switch fastmem
+# window bases with Linux-layout values.
+option(PH_ARM7_JIT "Enable the melonDS ARM7 JIT spike (Switch only)" OFF)
+set(melonds_jit_sources "")
+if(PH_SWITCH AND PH_ARM7_JIT)
+  enable_language(ASM)
+  file(MAKE_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_A64)
+  # ARMJIT_A64/ARMJIT_Compiler.cpp: JitMemSize definition, ctor hardening (null members first, every
+  # svc result checked with cleanup + early return), dtor FreeCodeMem/DeInit guard, Reset() guard.
+  file(READ ${MS}/ARMJIT_A64/ARMJIT_Compiler.cpp arm7jit_compiler_src)
+  string(REPLACE "\r\n" "\n" arm7jit_compiler_src "${arm7jit_compiler_src}")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "Compiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)\n{\n" "// ffcc patch (ARM7 JIT spike): JitMemSize is used in this file's ctor and dtor but is never declared anywhere in the melonDS tree (a latent upstream defect — the Switch path never compiled cleanly). 32 MB, the same as ARMJIT_Global::CodeMemorySliceSize (ARMJIT_Global.h), the per-slice size upstream itself uses for a JIT code region.\nstatic constexpr u32 JitMemSize = 1024*1024*32;\nCompiler::Compiler(melonDS::NDS& nds) : Arm64Gen::ARM64XEmitter(), NDS(nds)\n{\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "    JitRWBase = aligned_alloc(0x1000, JitMemSize);\n" "    // ffcc patch (ARM7 JIT spike): the members start null so a failed init is detectable (the fork gates the JIT on JitRWStart) and the dtor is safe. The sizes start 0 so Reset(), which fills (JitMemMainSize + JitMemSecondarySize)/4 words through GetRWPtr(), is a no-op when init failed — Reset() runs at NDS::Reset() and on savestate load even when the fork falls back to the interpreter.\n    JitRWBase = nullptr;\n    JitRWStart = nullptr;\n    JitRXStart = nullptr;\n    CodeMemBase = nullptr;\n    JitMemMainSize = 0;\n    JitMemSecondarySize = 0;\n    JitRWBase = aligned_alloc(0x1000, JitMemSize);\n    if (JitRWBase == nullptr)\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: aligned_alloc failed for code memory\\n\");\n        return;\n    }\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "    JitRWStart = virtmemFindAslr(JitMemSize, 0x1000);\n" "    JitRWStart = virtmemFindAslr(JitMemSize, 0x1000);\n    if (JitRWStart == nullptr)\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: virtmemFindAslr failed for the RW window\\n\");\n        free(JitRWBase);\n        JitRWBase = nullptr;\n        virtmemUnlock();\n        return;\n    }\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "    assert(JitRXStart != NULL);\n" "    if (JitRXStart == nullptr)\n    {\n        // (the search loop above already logged \"couldn't find unmapped place for jit memory\")\n        free(JitRWBase);\n        JitRWBase = nullptr;\n        virtmemUnlock();\n        return;\n    }\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "    bool succeded = R_SUCCEEDED(svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize));\n    assert(succeded);\n    succeded = R_SUCCEEDED(svcSetProcessMemoryPermission(envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize, Perm_Rx));\n    assert(succeded);\n    succeded = R_SUCCEEDED(svcMapProcessMemory(JitRWStart, envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize));\n    assert(succeded);\n" "    // ffcc patch (ARM7 JIT spike): every svc result here was guarded only by a bare assert(), which vanishes in a Release build — a failed mapping would then be used anyway and crash (or worse). Each failure is logged with its result code, undoes the mappings already made, and returns with JitRWStart null so the fork falls back to the interpreter.\n    Result res = svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize);\n    if (R_FAILED(res))\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: svcMapProcessCodeMemory failed (%08x)\\n\", res);\n        free(JitRWBase);\n        JitRWBase = nullptr;\n        virtmemUnlock();\n        return;\n    }\n    res = svcSetProcessMemoryPermission(envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize, Perm_Rx);\n    if (R_FAILED(res))\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: svcSetProcessMemoryPermission (Rx) failed (%08x)\\n\", res);\n        svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize);\n        free(JitRWBase);\n        JitRWBase = nullptr;\n        virtmemUnlock();\n        return;\n    }\n    res = svcMapProcessMemory(JitRWStart, envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize);\n    if (R_FAILED(res))\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: svcMapProcessMemory failed (%08x)\\n\", res);\n        svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize);\n        free(JitRWBase);\n        JitRWBase = nullptr;\n        virtmemUnlock();\n        return;\n    }\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "        bool succeded = R_SUCCEEDED(svcUnmapProcessMemory(JitRWStart, envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize));\n        assert(succeded);\n        succeded = R_SUCCEEDED(svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize));\n        assert(succeded);\n        free(JitRWBase);\n" "        // ffcc patch (ARM7 JIT spike): same assert() problem as the ctor — a failed unmap is logged rather than silently ignored in Release.\n        Result res = svcUnmapProcessMemory(JitRWStart, envGetOwnProcessHandle(), (u64)JitRXStart, JitMemSize);\n        if (R_FAILED(res)) Log(LogLevel::Error, \"ARM7 JIT: svcUnmapProcessMemory failed (%08x)\\n\", res);\n        res = svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)JitRXStart, (u64)JitRWBase, JitMemSize);\n        if (R_FAILED(res)) Log(LogLevel::Error, \"ARM7 JIT: svcUnmapProcessCodeMemory failed (%08x)\\n\", res);\n        free(JitRWBase);\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "    ARMJIT_Global::FreeCodeMem(CodeMemBase);\n    ARMJIT_Global::DeInit();\n}\n" "#ifndef __SWITCH__\n    // ffcc patch (ARM7 JIT spike): on Switch CodeMemBase is never assigned (the Switch path maps its own dual RW/RX windows) and ARMJIT_Global::Init() is never called, so the unconditional FreeCodeMem(CodeMemBase) here would munmap a garbage pointer and DeInit() would decrement a RefCounter Init() never raised. The Switch path's code memory is unmapped and freed by the __SWITCH__ branch above; Init()/DeInit() are pure refcounting there.\n    ARMJIT_Global::FreeCodeMem(CodeMemBase);\n    ARMJIT_Global::DeInit();\n#endif\n}\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "void Compiler::Reset()\n{\n    LoadStorePatches.clear();\n" "void Compiler::Reset()\n{\n#ifdef __SWITCH__\n    // ffcc patch (ARM7 JIT spike): Reset() fills (JitMemMainSize + JitMemSecondarySize)/4 words through GetRWPtr() and runs at NDS::Reset() and on savestate load even when the fork fell back to the interpreter after a failed init. With a failed init the code base is unset and the sizes are indeterminate, so a null JitRWStart means: nothing to reset.\n    if (JitRWStart == nullptr) return;\n#endif\n    LoadStorePatches.clear();\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "#include \"../ARMJIT_Internal.h\"\n#include \"../ARMInterpreter.h\"\n#include \"../ARMJIT.h\"\n#include \"../NDS.h\"\n#include \"../ARMJIT_Global.h\"\n" "// ffcc patch (ARM7 JIT fix): the five ../ includes cannot resolve from the patched copy's directory (melonds_patched/ARMJIT_A64/): a quoted include first tries the including file's directory (melonds_patched/, where the headers are not), then appends the path as written - including the ../ - to each -I dir, so MS/../X.h lands in third_party/, not in the melonDS source dir. The impl record's 'fall through to MS' claim was wrong; the LOQ probe died on the first of them (ARMJIT_Internal.h). Plain names resolve via the melonDS include dir, where all five headers live; the ARMJIT_Compiler.h include at the top of this file is untouched and still resolves to the top-level dispatcher.\n#include \"ARMJIT_Internal.h\"\n#include \"ARMInterpreter.h\"\n#include \"ARMJIT.h\"\n#include \"NDS.h\"\n#include \"ARMJIT_Global.h\"\n")
+  ffcc_patch(arm7jit_compiler_src ARMJIT_Compiler.cpp "extern \"C\" void ARM_Ret();\n" "// ffcc patch (ARM7 JIT fix): __start__ (the image base the Switch ctor searches down from for an unmapped JIT window) is used below but declared nowhere in this TU - the only declaration in the melonDS tree is in ARMJIT_Memory.cpp, invisible here. The symbol itself exists at link time (libnx switch.ld: PROVIDE_HIDDEN(__start__ = 0x0)), so only the declaration is missing; same extern-C-char form as ARMJIT_Memory.cpp.\nextern \"C\" char __start__;\nextern \"C\" void ARM_Ret();\n")
+  ffcc_write_patched(arm7jit_compiler_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_A64/ARMJIT_Compiler.cpp)
+  # ARMJIT_Memory.cpp: HandleFault definition, Switch handler rewrite (trampoline + HandleSwitchFault
+  # member), mprotect/sigaction no-ops, ctor hardening (null prologue, every svc result checked), and
+  # the fastmem-window tail guard. ARMJIT_Memory.h: the HandleSwitchFault declaration.
+  file(READ ${MS}/ARMJIT_Memory.cpp arm7jit_memory_src)
+  string(REPLACE "\r\n" "\n" arm7jit_memory_src "${arm7jit_memory_src}")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "#if defined(__SWITCH__)\n#include <switch.h>\n" "// ffcc patch (ARM7 JIT spike): include the patched ARMJIT_Memory.h (from this same directory) before ARMJIT.h. ARMJIT.h also includes ARMJIT_Memory.h, and the include guard makes the FIRST inclusion win — without this line the original header (reached through ARMJIT.h) would win and the HandleSwitchFault declaration below would be invisible in this TU.\n#include \"ARMJIT_Memory.h\"\n#if defined(__SWITCH__)\n#include <switch.h>\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "void HandleFault(u64 pc, u64 lr, u64 fp, u64 faultAddr, u32 desc);\n" "// ffcc patch (ARM7 JIT spike): HandleFault was declared here and called by the Switch handler but never defined anywhere in the melonDS tree — a link error. A fault reaching it is unrecoverable: the JIT could not map the faulting address, so returning would re-execute the faulting instruction and spin. Log what we know and abort.\nvoid HandleFault(u64 pc, u64 lr, u64 fp, u64 faultAddr, u32 desc)\n{\n    Log(LogLevel::Error, \"ARM7 JIT: unrecoverable fastmem fault pc=%016llx lr=%016llx fp=%016llx addr=%016llx desc=%08x\\n\", (unsigned long long)pc, (unsigned long long)lr, (unsigned long long)fp, (unsigned long long)faultAddr, desc);\n    abort();\n}\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "void __libnx_exception_handler(ThreadExceptionDump* ctx)\n{\n    ARMJIT_Memory::FaultDescription desc;\n    u8* curArea = (u8*)(NDS::CurCPU == 0 ? ARMJIT_Memory::FastMem9Start : ARMJIT_Memory::FastMem7Start);\n    desc.EmulatedFaultAddr = (u8*)ctx->far.x - curArea;\n    desc.FaultPC = (u8*)ctx->pc.x;\n\n    u64 integerRegisters[33];\n    memcpy(integerRegisters, &ctx->cpu_gprs[0].x, 8*29);\n    integerRegisters[29] = ctx->fp.x;\n    integerRegisters[30] = ctx->lr.x;\n    integerRegisters[31] = ctx->sp.x;\n    integerRegisters[32] = ctx->pc.x;\n\n    if (Melon::FaultHandler(desc))\n    {\n        integerRegisters[32] = (u64)desc.FaultPC;\n\n        ARM_RestoreContext(integerRegisters);\n    }\n\n    HandleFault(ctx->pc.x, ctx->lr.x, ctx->fp.x, ctx->far.x, ctx->error_desc);\n}\n\n}\n" "// ffcc patch (ARM7 JIT spike): the upstream Switch handler does not compile as written — it reads NDS::CurCPU and ARMJIT_Memory::FastMem9Start/FastMem7Start as if they were statics (they are per-instance members), calls Melon::FaultHandler (there is no Melon namespace — the real form is ARMJIT_Memory::FaultHandler(desc, nds)), and uses the private FaultDescription/FaultHandler from a free function. The body now lives in the public static member ARMJIT_Memory::HandleSwitchFault (declared in ARMJIT_Memory.h, same patch series), which can reach the private members; this function is only the libnx trampoline.\nvoid __libnx_exception_handler(ThreadExceptionDump* ctx)\n{\n    ARMJIT_Memory::HandleSwitchFault(ctx);\n}\n\n}\n\n// ffcc patch (ARM7 JIT spike): the Switch fault handler's body. Runs the fault through FaultHandler — the same path the Win32/POSIX handlers use — and either restores the faulting context or aborts via HandleFault. ARM_RestoreContext is noreturn; HandleFault aborts; the trailing abort() only exists so the function can never fall through.\nvoid ARMJIT_Memory::HandleSwitchFault(ThreadExceptionDump* ctx)\n{\n    melonDS::NDS* nds = melonDS::NDS::Current;\n    if (!nds)\n    {\n        // No NDS on this thread. The fork sets Current on the game thread at boot, and the JIT only runs there, so this means something is badly wrong; there is nothing to resume.\n        HandleFault(ctx->pc.x, ctx->lr.x, ctx->fp.x, ctx->far.x, ctx->error_desc);\n        abort();\n    }\n    FaultDescription desc;\n    u8* curArea = (u8*)(nds->CurCPU == 0 ? nds->JIT.Memory.FastMem9Start : nds->JIT.Memory.FastMem7Start);\n    desc.EmulatedFaultAddr = (u8*)ctx->far.x - curArea;\n    desc.FaultPC = (u8*)ctx->pc.x;\n\n    u64 integerRegisters[33];\n    memcpy(integerRegisters, &ctx->cpu_gprs[0].x, 8*29);\n    integerRegisters[29] = ctx->fp.x;\n    integerRegisters[30] = ctx->lr.x;\n    integerRegisters[31] = ctx->sp.x;\n    integerRegisters[32] = ctx->pc.x;\n\n    if (FaultHandler(desc, *nds))\n    {\n        integerRegisters[32] = (u64)desc.FaultPC;\n\n        ARM_RestoreContext(integerRegisters);\n    }\n\n    HandleFault(ctx->pc.x, ctx->lr.x, ctx->fp.x, ctx->far.x, ctx->error_desc);\n    abort();\n}\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "    if (!virtualAlloc2Ptr)\n    {\n        Log(LogLevel::Error, \"Could not load new Windows virtual memory functions, fast memory is disabled.\\n\");\n    }\n#else\n" "    if (!virtualAlloc2Ptr)\n    {\n        Log(LogLevel::Error, \"Could not load new Windows virtual memory functions, fast memory is disabled.\\n\");\n    }\n#elif defined(__SWITCH__)\n    // ffcc patch (ARM7 JIT spike): no registration call on Switch. The fault handler is libnx's __libnx_exception_handler, which this file defines (strong symbol, overriding libnx's weak default); sigaction does not exist in libnx/newlib for this target, so the POSIX branch below would fail to link.\n#else\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "#else\n    sigaction(SIGSEGV, &OldSaSegv, nullptr);\n#ifdef __APPLE__\n" "#elif defined(__SWITCH__)\n    // ffcc patch (ARM7 JIT spike): nothing to unregister on Switch — see RegisterFaultHandler.\n#else\n    sigaction(SIGSEGV, &OldSaSegv, nullptr);\n#ifdef __APPLE__\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "ARMJIT_Memory::ARMJIT_Memory(melonDS::NDS& nds) : NDS(nds)\n{\n    ARMJIT_Global::Init();\n#if defined(__SWITCH__)\n    MemoryBase = (u8*)aligned_alloc(0x1000, MemoryTotalSize);\n" "ARMJIT_Memory::ARMJIT_Memory(melonDS::NDS& nds) : NDS(nds)\n{\n    ARMJIT_Global::Init();\n#if defined(__SWITCH__)\n    // ffcc patch (ARM7 JIT spike): these members have no default initializer upstream, so null them first. The dtor reads FastMem9Reservation/FastMem7Reservation (null-checked) and passes MemoryBaseCodeMem to svcUnmapProcessCodeMemory even when the ctor fails part-way, so every early return below must leave them in a state the dtor tolerates.\n    FastMem9Start = nullptr;\n    FastMem7Start = nullptr;\n    FastMem9Reservation = nullptr;\n    FastMem7Reservation = nullptr;\n    MemoryBaseCodeMem = nullptr;\n    MemoryBase = (u8*)aligned_alloc(0x1000, MemoryTotalSize);\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "    MemoryBase = (u8*)aligned_alloc(0x1000, MemoryTotalSize);\n    virtmemLock();\n    MemoryBaseCodeMem = (u8*)virtmemFindCodeMemory(MemoryTotalSize, 0x1000);\n" "    MemoryBase = (u8*)aligned_alloc(0x1000, MemoryTotalSize);\n    if (MemoryBase == nullptr)\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: aligned_alloc failed for fastmem backing store\\n\");\n        // (the windows and reservations stay null from the prologue above; the Memory dtor tolerates that, and the JIT is gated off by the Compiler ctor failing the same way — the interpreter never touches fastmem.)\n        return;\n    }\n    virtmemLock();\n    MemoryBaseCodeMem = (u8*)virtmemFindCodeMemory(MemoryTotalSize, 0x1000);\n    if (MemoryBaseCodeMem == nullptr)\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: virtmemFindCodeMemory failed for fastmem backing store\\n\");\n        virtmemUnlock();\n        free(MemoryBase);\n        MemoryBase = nullptr;\n        return;\n    }\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "    bool succeded = R_SUCCEEDED(svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem,\n        (u64)MemoryBase, MemoryTotalSize));\n    assert(succeded);\n    succeded = R_SUCCEEDED(svcSetProcessMemoryPermission(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem,\n        MemoryTotalSize, Perm_Rw));\n    assert(succeded);\n" "    // ffcc patch (ARM7 JIT spike): the svc results were guarded only by bare assert(), which vanishes in Release. A failed mapping is logged and the ctor returns with the fastmem windows unmapped; the JIT is gated off by the Compiler ctor failing the same way, and the interpreter never touches fastmem.\n    Result res = svcMapProcessCodeMemory(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem,\n        (u64)MemoryBase, MemoryTotalSize);\n    if (R_FAILED(res))\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: fastmem svcMapProcessCodeMemory failed (%08x)\\n\", res);\n        virtmemUnlock();\n        free(MemoryBase);\n        MemoryBase = nullptr;\n        return;\n    }\n    res = svcSetProcessMemoryPermission(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem,\n        MemoryTotalSize, Perm_Rw);\n    if (R_FAILED(res))\n    {\n        Log(LogLevel::Error, \"ARM7 JIT: fastmem svcSetProcessMemoryPermission failed (%08x)\\n\", res);\n        svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem, (u64)MemoryBase, MemoryTotalSize);\n        virtmemUnlock();\n        free(MemoryBase);\n        MemoryBase = nullptr;\n        return;\n    }\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "    // 8 GB of address space, just don't ask...\n    FastMem9Start = virtmemFindAslr(AddrSpaceSize, 0x1000);\n    assert(FastMem9Start);\n    FastMem7Start = virtmemFindAslr(AddrSpaceSize, 0x1000);\n    assert(FastMem7Start);\n\n    FastMem9Reservation = virtmemAddReservation(FastMem9Start, AddrSpaceSize);\n    FastMem7Reservation = virtmemAddReservation(FastMem7Start, AddrSpaceSize);\n    virtmemUnlock();\n\n    u8* basePtr = MemoryBaseCodeMem;\n" "    // 8 GB of address space, just don't ask...\n    FastMem9Start = virtmemFindAslr(AddrSpaceSize, 0x1000);\n    FastMem7Start = virtmemFindAslr(AddrSpaceSize, 0x1000);\n    if (FastMem9Start == nullptr || FastMem7Start == nullptr)\n    {\n        // ffcc patch (ARM7 JIT spike): the ASLR reservations were guarded only by assert(). A null window is logged and the ctor returns with the windows unmapped; the JIT is gated off by the Compiler ctor failing the same way, and the interpreter never touches fastmem.\n        Log(LogLevel::Error, \"ARM7 JIT: virtmemFindAslr failed for a fastmem window\\n\");\n        svcUnmapProcessCodeMemory(envGetOwnProcessHandle(), (u64)MemoryBaseCodeMem, (u64)MemoryBase, MemoryTotalSize);\n        virtmemUnlock();\n        free(MemoryBase);\n        MemoryBase = nullptr;\n        FastMem9Start = nullptr;\n        FastMem7Start = nullptr;\n        return;\n    }\n\n    FastMem9Reservation = virtmemAddReservation(FastMem9Start, AddrSpaceSize);\n    FastMem7Reservation = virtmemAddReservation(FastMem7Start, AddrSpaceSize);\n    virtmemUnlock();\n\n    u8* basePtr = MemoryBaseCodeMem;\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "#endif\n    FastMem9Start = MemoryBase+MemoryTotalSize;\n    FastMem7Start = static_cast<u8*>(FastMem9Start)+AddrSpaceSize;\n}\n" "#endif\n#ifndef __SWITCH__\n    // ffcc patch (ARM7 JIT spike): these two lines ran on ALL platforms, overwriting the Switch branch's ASLR reservation bases (set above via virtmemFindAslr) with the Linux-layout values (backing store + windows in one contiguous mapping). On Switch MapIntoRange would then target heap addresses instead of the reservations and fail. The Switch keeps its ASLR bases.\n    FastMem9Start = MemoryBase+MemoryTotalSize;\n    FastMem7Start = static_cast<u8*>(FastMem9Start)+AddrSpaceSize;\n#endif\n}\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "                bool success = memory.UnmapFromRange(Addr + segmentOffset, Num, segmentOffset + LocalOffset + OffsetsPerRegion[region], segmentSize);\n" "                // ffcc patch (ARM7 JIT fix): upstream calls memory.UnmapFromRange here, but there is no 'memory' in scope in Mapping::Unmap (its parameters are region and nds; the only object with UnmapFromRange is the ARMJIT_Memory instance). The non-Switch branch just below calls nds.JIT.Memory.UnmapFromRange - the same object, the same method - so this is that call, and it compiles: Mapping is nested in ARMJIT_Memory, so it can reach the private UnmapFromRange, exactly as the non-Switch branch already does.\n                bool success = nds.JIT.Memory.UnmapFromRange(Addr + segmentOffset, Num, segmentOffset + LocalOffset + OffsetsPerRegion[region], segmentSize);\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "#if defined(__SWITCH__)\n#include <switch.h>\n" "#if defined(__SWITCH__)\n#include <switch.h>\n// ffcc patch (ARM7 JIT fix): sysconf(_SC_PAGESIZE) in IsFastMemSupported is compiled on Switch but declared nowhere in this TU on Switch - the <unistd.h> that declares it sits in the non-Switch branch of the original include block, and no header in the include chain provides it (checked: the whole melonDS chain plus libnx). newlib ships unistd.h, so this is a no-op if the declaration already resolves some other way; without it the LOQ build would fail on sysconf after the four probe defects are fixed.\n#include <unistd.h>\n")
+  ffcc_patch(arm7jit_memory_src ARMJIT_Memory.cpp "#else\n        PageSize = sysconf(_SC_PAGESIZE);\n        isSupported = PageSize == RegularPageSize || PageSize == LargePageSize;\n#endif\n" "#elif defined(__SWITCH__)\n        // ffcc patch (ARM7 JIT sysconf fix): newlib on Switch declares sysconf in <unistd.h> (so this TU compiles) but does not link it - the Phase P probe failed at link with 'undefined reference to sysconf' here, the only sysconf call in the JIT sources (tree-wide grep at pin 906e9eb). The call is a page-size query only: sysconf(_SC_PAGESIZE) returns 4096 on this target (devkitPro newlib newlib/libc/sys/arm/sysconf.c, 128 only under SMALL_MEMORY, not defined for the Switch build), and Horizon pages are 4096 - the fork's own Switch paths already assume 0x1000 everywhere (aligned_alloc and virtmemFindAslr in the Memory ctor above). 4096 == RegularPageSize, so fastmem is supported exactly as the query would have said; PageShift below becomes 12, as the MappingStatus arrays assume.\n        PageSize = 4096;\n        isSupported = PageSize == RegularPageSize || PageSize == LargePageSize;\n#else\n        PageSize = sysconf(_SC_PAGESIZE);\n        isSupported = PageSize == RegularPageSize || PageSize == LargePageSize;\n#endif\n")
+  ffcc_write_patched(arm7jit_memory_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_Memory.cpp)
+  # ARMJIT_Global.cpp: skip the mprotect in Init() on Switch (there is no mprotect on Horizon).
+  file(READ ${MS}/ARMJIT_Global.cpp arm7jit_global_src)
+  string(REPLACE "\r\n" "\n" arm7jit_global_src "${arm7jit_global_src}")
+  ffcc_patch(arm7jit_global_src ARMJIT_Global.cpp "        #elif defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__)\n            // these platforms always use dynamic allocation\n        #else\n            mprotect(GetAlignedCodeMemoryStart(), CodeMemoryAlignedSize, PROT_EXEC | PROT_READ | PROT_WRITE);\n        #endif\n" "        #elif defined(__APPLE__) || defined(__NetBSD__) || defined(__OpenBSD__) || defined(__SWITCH__)\n            // these platforms always use dynamic allocation\n            // (ffcc patch, ARM7 JIT spike: Switch too — there is no mprotect on Horizon. Code memory is mapped RW/RX through svcMapProcessCodeMemory, and the fault handler is libnx's __libnx_exception_handler, overridden by ARMJIT_Memory.cpp, not a sigaction.)\n        #else\n            mprotect(GetAlignedCodeMemoryStart(), CodeMemoryAlignedSize, PROT_EXEC | PROT_READ | PROT_WRITE);\n        #endif\n")
+  ffcc_patch(arm7jit_global_src ARMJIT_Global.cpp "#else\n#include <sys/mman.h>\n#include <unistd.h>\n#endif\n" "#else\n#ifndef __SWITCH__\n// (ffcc patch, ARM7 JIT fix: newlib on Switch has no sys/mman.h - the LOQ probe died on this include. The only mman symbols this TU uses are mprotect, already guarded out on Switch in Init(), and mmap/munmap, guarded out below; unistd.h exists in newlib and stays.)\n#include <sys/mman.h>\n#endif\n#include <unistd.h>\n#endif\n")
+  ffcc_patch(arm7jit_global_src ARMJIT_Global.cpp "#else\n    //printf(\"mmaping...\\n\");\n    return mmap(nullptr, CodeMemorySliceSize, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);\n#endif\n" "#elif defined(__SWITCH__)\n    // ffcc patch (ARM7 JIT fix): no mmap on Switch - code memory comes from the svc dual-mapping in the Compiler ctor, never from here; the slice path above serves any caller (AllocateCodeMem has no callers in the melonDS tree at this pin outside the x64/A64 Compiler non-Switch branches). Returning null is the honest failure.\n    return nullptr;\n#else\n    //printf(\"mmaping...\\n\");\n    return mmap(nullptr, CodeMemorySliceSize, PROT_READ | PROT_WRITE | PROT_EXEC, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);\n#endif\n")
+  ffcc_patch(arm7jit_global_src ARMJIT_Global.cpp "#else\n    munmap(codeMem, CodeMemorySliceSize);\n#endif\n" "#elif defined(__SWITCH__)\n    // ffcc patch (ARM7 JIT fix): no munmap on Switch - nothing is ever mmaped through this TU on Switch (slice pointers return early above; the Compiler dtor's FreeCodeMem call is itself guarded out on Switch). Nothing to release.\n#else\n    munmap(codeMem, CodeMemorySliceSize);\n#endif\n")
+  ffcc_write_patched(arm7jit_global_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_Global.cpp)
+  # ARMJIT_Memory.h: the HandleSwitchFault declaration (the only header patch; a member-function
+  # declaration changes no data layout or ABI).
+  file(READ ${MS}/ARMJIT_Memory.h arm7jit_memory_h_src)
+  string(REPLACE "\r\n" "\n" arm7jit_memory_h_src "${arm7jit_memory_h_src}")
+  ffcc_patch(arm7jit_memory_h_src ARMJIT_Memory.h "    static void RegisterFaultHandler();\n    static void UnregisterFaultHandler();\n" "    static void RegisterFaultHandler();\n    static void UnregisterFaultHandler();\n\n#ifdef __SWITCH__\n    // ffcc patch (ARM7 JIT spike): the Switch fault handler is a free function (libnx calls the C symbol __libnx_exception_handler), so it cannot reach the private FaultHandler/FaultDescription. (ARM7 JIT fix: the parameter was declared as 'struct ThreadExceptionDump*' - but libnx defines ThreadExceptionDump as a typedef of an anonymous struct (switch/arm/thread_context.h), so the elaborated specifier is ill-formed; the bare typedef name is used. The typedef is visible here because this header itself includes <switch.h> under __SWITCH__.) This public static member is its body: it runs the fault through FaultHandler and either restores the faulting context or aborts via HandleFault. Declared here so the free function can call it; defined in ARMJIT_Memory.cpp. A member-function declaration changes no data layout or ABI, so TUs that see the original header (via ARMJIT.h) are unaffected.\n    static void HandleSwitchFault(ThreadExceptionDump* ctx);\n#endif\n")
+  ffcc_write_patched(arm7jit_memory_h_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_Memory.h)
+  # The 12 JIT sources: 3 patched copies above, 9 used as-is (the A64 backend files, the dolphin
+  # emitter, and the shared ARMJIT core). ARMJIT_Linkage.S needs the ASM language (enabled above);
+  # its relative include of ../ARMJIT_x64/ARMJIT_Offsets.h resolves from its own directory, as usual.
+  set(melonds_jit_sources
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_A64/ARMJIT_Compiler.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_Memory.cpp
+    ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARMJIT_Global.cpp
+    ${MS}/ARM_InstrInfo.cpp ${MS}/ARMJIT.cpp
+    ${MS}/dolphin/CommonFuncs.cpp ${MS}/dolphin/Arm64Emitter.cpp ${MS}/dolphin/MathUtil.cpp
+    ${MS}/ARMJIT_A64/ARMJIT_ALU.cpp ${MS}/ARMJIT_A64/ARMJIT_LoadStore.cpp ${MS}/ARMJIT_A64/ARMJIT_Branch.cpp
+    ${MS}/ARMJIT_A64/ARMJIT_Linkage.S)
+endif()
+
 add_library(melonds_core STATIC
-  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${MS}/ARM.cpp ${MS}/ARMInterpreter.cpp
+  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp ${MS}/ARMInterpreter.cpp
   ${MS}/ARMInterpreter_ALU.cpp ${MS}/ARMInterpreter_Branch.cpp ${MS}/ARMInterpreter_LoadStore.cpp ${MS}/CP15.cpp
   ${MS}/CRC32.cpp ${MS}/DMA.cpp ${MS}/DMA_Timings.cpp ${MS}/DSi.cpp ${MS}/DSi_AES.cpp ${MS}/DSi_Camera.cpp
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
@@ -660,19 +851,27 @@ add_library(melonds_core STATIC
   ${MS}/NDSCart/CartHomebrew.cpp ${MS}/NDSCart/CartR4.cpp
   ${MS}/fatfs/ff.c ${MS}/fatfs/ffsystem.c ${MS}/fatfs/ffunicode.c
   ${MS}/sha1/sha1.c ${MS}/tiny-AES-c/aes.c ${MS}/xxhash/xxhash.c ${MS}/blip-buf/blip_buf.c
-  # OpenGL renderers (classic and compute-shader 3D, upscaled 2D) and the GL function loader they use.
-  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_OpenGL.cpp
-  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_OpenGL.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Compute.cpp
-  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_TexcacheOpenGL.cpp ${MS}/OpenGLSupport.cpp ${MS}/frontend/glad/glad.c)
+  ${melonds_ogl_sources} ${melonds_jit_sources})
 set_target_properties(melonds_core PROPERTIES CXX_STANDARD 17)
+if(PH_SWITCH AND PH_ARM7_JIT)
+  # (ARM7 JIT spike: the JIT class exists only under JIT_ENABLED — ARM.h's CPUExecuteMode::JIT, the
+  # real ARMJIT class in ARMJIT.h, and the JIT Execute path in ARMv4::Execute are all behind it.
+  # PUBLIC so it propagates to ntr_runtime, which links melonds_core PUBLIC, and the runtime.cpp
+  # gating in the fork.)
+  target_compile_definitions(melonds_core PUBLIC JIT_ENABLED)
+endif()
 target_include_directories(melonds_core SYSTEM PUBLIC ${MS} ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen)
 # (melonds_patched first: its texture cache headers replace melonDS's everywhere, see the texture filters above)
 target_include_directories(melonds_core SYSTEM BEFORE PUBLIC ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched)
 target_link_libraries(melonds_core PUBLIC ntr_texfilter)
 # (the seam camera's clip transform and render choice: runtime/include/ntr/seam_camera.h, in GPU3D.cpp and GPU.cpp)
 target_include_directories(melonds_core PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/../runtime/include)  # (engine/third_party/texfilter; its header is in the cache's)
-# (PlatformOGL.h's fallback for MELONDS_GL_HEADER is double-quoted, so define it as melonDS's frontend does.)
-target_compile_definitions(melonds_core PUBLIC OGLRENDERER_ENABLED MELONDS_GL_HEADER=\"frontend/glad/glad.h\")
+# (PlatformOGL.h's fallback for MELONDS_GL_HEADER is double-quoted, so define it as melonDS's frontend does.
+# Only with the OpenGL renderers: on Switch nothing in the core includes the GL headers, and PlatformOGL.h
+# defaults MELONDS_GL_HEADER to glad.h itself when it is not defined.)
+if(NOT PH_SWITCH)
+  target_compile_definitions(melonds_core PUBLIC OGLRENDERER_ENABLED MELONDS_GL_HEADER=\"frontend/glad/glad.h\")
+endif()
 
 # The GL renderers' GLSL sources, embedded as C string headers (as melonDS's own OpenGL_shaders/CMakeLists.txt does).
 set(MELONDS_SHADERS 2DLayerPreVS 2DLayerPreFS 2DSpritePreVS 2DSpritePreFS 2DSpriteVS 2DSpriteFS 2DCompositorVS
@@ -870,23 +1069,51 @@ if(WIN32)
   target_link_libraries(melonds_core PRIVATE ole32 comctl32 wsock32 ws2_32)
 else()
   find_package(Threads REQUIRED)
-  target_link_libraries(melonds_core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  # Switch: libdl does not exist under newlib/libnx (no dynamic loading on
+  # Horizon), and nothing in the Switch binary calls dlopen -- the game
+  # module is statically linked (game_module.cpp, #ifdef __SWITCH__) and
+  # SDL_LoadObject lives only in the non-Switch branch. Linking
+  # ${CMAKE_DL_LIBS} (-ldl) makes the final ph-recomp link fail with
+  # "cannot find -ldl" (Phase F rebuild, step 450/453).
+  if(PH_SWITCH)
+    target_link_libraries(melonds_core PRIVATE Threads::Threads)
+  else()
+    target_link_libraries(melonds_core PRIVATE Threads::Threads ${CMAKE_DL_LIBS})
+  endif()
   target_link_libraries(melonds_teakra PRIVATE Threads::Threads)
 endif()
 
 # ---- SDL3 (zlib licence): window, input and audio for the game executable ----
 # Downloaded at configure time into the build directory (not vendored).
+# Switch: SDL3 comes from devkitPro's `switch-sdl-3.4` branch (confirmed from
+# Oracles NX's CMakeLists.txt, a primary source; the commit was verified with
+# `git ls-remote` before it was written here). Upstream SDL3 requires
+# pthreads, which libnx does not provide, so the upstream fetch dies at
+# configure time (sdl3-src/CMakeLists.txt:3696, "Threads are needed by many
+# SDL subsystems"). No GIT_SHALLOW on the Switch fetch: the tag is a full
+# commit SHA, and a shallow clone cannot reliably check it out.
+# TODO (Switch): confirm the SDL3-nx build provides working video, audio,
+# gamepad AND touch drivers on hardware before trusting it. Fallback if
+# SDL3-nx proves painful: downgrade the frontend to SDL2 (switch-sdl2 is a
+# stock portlib).
 if(FFCC_BUILD_GAME)
   include(FetchContent)
   set(SDL_SHARED OFF CACHE BOOL "" FORCE)
   set(SDL_STATIC ON CACHE BOOL "" FORCE)
   set(SDL_TEST_LIBRARY OFF CACHE BOOL "" FORCE)
   set(SDL_EXAMPLES OFF CACHE BOOL "" FORCE)
-  FetchContent_Declare(SDL3
-    GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
-    GIT_TAG "${NTR_SDL_VERSION}"
-    GIT_SHALLOW TRUE
-    EXCLUDE_FROM_ALL)
+  if(PH_SWITCH)
+    FetchContent_Declare(SDL3
+      GIT_REPOSITORY https://github.com/devkitPro/SDL.git
+      GIT_TAG c329016c0e338ab4397ad930f83330c9fe058348
+      EXCLUDE_FROM_ALL)
+  else()
+    FetchContent_Declare(SDL3
+      GIT_REPOSITORY https://github.com/libsdl-org/SDL.git
+      GIT_TAG "${NTR_SDL_VERSION}"
+      GIT_SHALLOW TRUE
+      EXCLUDE_FROM_ALL)
+  endif()
   FetchContent_MakeAvailable(SDL3)
 
 endif()

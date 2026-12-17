@@ -13,12 +13,13 @@
 #include <sstream>
 
 #include "cpu_info.hpp"
+#include "cpu_threads.hpp"
 #include "log_file.hpp"
 
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
-#else
+#elif !defined(__SWITCH__)
 #include <sys/utsname.h>
 #endif
 
@@ -53,6 +54,9 @@ std::string os_name() {
     char text[96];
     std::snprintf(text, sizeof text, "Windows %lu.%lu build %lu", v.major, v.minor, v.build);
     return text;
+#elif defined(__SWITCH__)
+    // (newlib has no <sys/utsname.h>, so there is no uname() to call: SDL's platform string is the whole answer)
+    return SDL_GetPlatform();
 #else
     utsname u{};
     if (uname(&u) != 0) return SDL_GetPlatform();
@@ -117,7 +121,7 @@ fs::path write_bug_report(const BugReportInfo& info, std::string& error) {
     out << "Written:  " << now_text("%Y-%m-%d %H:%M:%S") << "\n";
     out << "App:      " NTR_BUILD_LABEL "\n";
     out << "ROM:      " << info.rom_code << " " << info.rom_release << ", SHA-1 " << info.rom_sha1 << "\n";
-    out << "System:   " << os_name() << ", " << SDL_GetNumLogicalCPUCores() << " CPU threads, " << SDL_GetSystemRAM()
+    out << "System:   " << os_name() << ", " << ntr::cpu_threads() << " CPU threads, " << SDL_GetSystemRAM()
         << " MB RAM\n";
     const std::string cpu = ntr::cpu_model();
     out << "CPU:      " << (cpu.empty() ? "(not known)" : cpu) << "\n";
