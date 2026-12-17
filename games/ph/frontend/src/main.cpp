@@ -1974,6 +1974,7 @@ private:
         bool story = false;   // the story view (story_now)
         bool single = false;  // the Single layout, and whether it shows the seam camera's picture
         bool seam = false;
+        bool in_shop = false;
         // What the touch screen's overlays show (the input half writes these for the next frame meanwhile):
         bool lit = false, shop_lit = false, shop_flat = false, aim_active = false, draw_panel = false;
         ntr::ChoiceBox lit_box{}, shop_box{};
@@ -2135,6 +2136,7 @@ private:
             in_shop_.frame(rt_->peek32(0x027E0618u) == 2 && ph::padhooks::shop_wares(spots, seller));
         }
         const bool in_shop = in_shop_.on(30);
+        prep.in_shop = in_shop;
         ph::set_hd_text_paused(in_shop && ((view.layout == Layout::Single && !two_displays) || !view.hd_text));
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_ph: not Crayk's lair) in play (gGame.mModeId 2, DTCM
@@ -2243,7 +2245,7 @@ private:
                 // The wares' pictures: from one of the counter at rest (the player choosing, none held up).
                 st.resting = seller == 2 && !st.picked;
                 if (count_game_frame && shop_pictures_.frame(st.resting, counter, gl_->has_kept_screen()) &&
-                    !gl_->keep_screen(frame, 1, layer_held(1)))
+                    !gl_->keep_screen(frame, 1, dual_3d_ && frame.wide_layer != 1))
                     shop_pictures_.reset();
                 for (ntr::ShopRow& r : st.wares)
                     if (const ntr::ChoiceBox* p = shop_pictures_.find(r.id, r.item)) r.kept = true, r.picture = *p;
@@ -2496,7 +2498,7 @@ private:
             gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
                               wide_bot ? frame_hud_count : 0);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
-            if (!v.top_shown && !(single && message_.shown) && !in_shop &&
+            if (!v.top_shown && !(single && message_.shown) && !prep.in_shop &&
                 (view.subtitles || (single && (single_message_ || map_message_.on())))) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
@@ -2630,7 +2632,7 @@ private:
             const bool hud = layer_extra && layer == frame.wide_layer;
             // (Not the top screen's text when it is already shown as subtitles: drawn twice, at two sizes, the HD
             // font's atlas would be rebuilt every frame.)
-            if (!(view.subtitles && !in_shop && layer == 0))
+            if (!(view.subtitles && !prep.in_shop && layer == 0))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
 #ifndef __ANDROID__
             ntr::minimap_frame(*gl_, r, ntr::pad::map_hot.load(), float(w), float(h), ui,

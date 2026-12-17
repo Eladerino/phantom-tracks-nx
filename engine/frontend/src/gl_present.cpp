@@ -122,8 +122,7 @@ unsigned compile(unsigned type, const char* body, std::string& error) {
 // The size of a GPU renderer's picture. (ES 3.0 cannot be asked; on the Switch there is no such picture.)
 void texture_size([[maybe_unused]] int& w, [[maybe_unused]] int& h) {
 #ifndef __SWITCH__
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    texture_size(w, h);  // (GLES has no glGetTexLevelParameteriv)
 #endif
 }
 
@@ -390,8 +389,7 @@ bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
     int w = 0, h = 0;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, from);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    texture_size(w, h);  // (GLES has no glGetTexLevelParameteriv)
     // (a wide picture: the DS's 256 pixels are its middle ones)
     const int extra = std::max(0, frame.wide_extra);
     const int x0 = w * extra / (256 + 2 * extra), cw = w - 2 * x0;
@@ -1291,8 +1289,7 @@ bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::
     if (frame.gl_texture) {
         int w = 0, h = 0;
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-        glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+        texture_size(w, h);
         if (w <= 0 || h < 192 || h % 192) return false;
         source = h / 192;
     }
