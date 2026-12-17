@@ -111,6 +111,7 @@
 #include "aim_hud.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
+#include "ui_text.hpp"
 #include "choice_select.hpp"
 #include "shop_select.hpp"
 #include "ph_shop.hpp"
@@ -1188,7 +1189,8 @@ public:
             // The shop's selector (shop_select.hpp): in a shop, the D-pad or the stick moves a highlight between the
             // wares and A picks the highlighted one up (a tap on it); the shop's question after it is the choice
             // selector's again.
-            shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
+            shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y,
+                                   shop_page_);
             held &= ~shop_.keys, pressed &= ~shop_.keys;
             if (shop_.active != last_shop_ && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: shop selector %s (%d wares, frame %llu)\n", shop_.active ? "on" : "off",
@@ -1217,7 +1219,7 @@ public:
             // they choose the floor, and the selector waits while they are held, as with Button actions on)
             const bool lr_ready = link_free && !boat_on && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && link_free && !cutscene && !message && !item && !lr_ready && !aiming && !seq_busy &&
-                             !shop_.active && !ph::padhooks::holding_block();
+                             !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever();
             ntr::MenuMatch match;
             uint32_t seq = 0;
             const bool debug = ph::padhooks::debug();
@@ -1271,8 +1273,9 @@ public:
         // frames before he is free again). It comes up by itself only once Link has been held a moment with no
         // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
         const bool scene = cutscene || (dialogue && s_.choice_select.load());
-        // (a block held with the buttons: Link cannot walk, but the D-pad and the stick push and pull it - no pointer)
-        const bool at_block = ph::padhooks::holding_block();
+        // (a block or a pull lever held with the buttons: Link cannot walk, but the D-pad and the stick work it - no
+        // pointer, which coming up would take the direction from the hook that pulls it)
+        const bool at_block = ph::padhooks::holding_block() || ph::padhooks::holding_lever();
         scene_quiet_ = scene || link_free || at_block ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
         // above do not know - the train pulling out of a station - is played on with no pointer in the way).
@@ -1628,9 +1631,14 @@ private:
     void draw_vehicle_zones() {
         ntr::VehicleDraw d;
         if (!s_.vtouch.drawn(d)) return;
-        ntr::draw_vehicle_layout(
-            d, -1, [this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
-            [this](float x, float y, float size, const std::string& s, uint32_t argb) { gl_->text(x, y, size, s, argb); });
+        ntr::draw_vehicle_layout(d, ntr::VehicleHud{}, {[this](const ntr::Rect& r, uint32_t argb) { gl_->fill(r, argb); },
+             [this](const ntr::Rect& r, float radius, uint32_t argb, float border) {
+                 gl_->round_rect(r, radius, argb, border);
+             },
+             [this](const ntr::Rect& r, float px, const std::string& s, uint32_t argb) {
+                 if (const float w = ntr::ui_text_width(px, s); w > r.w * 0.84f && w > 0) px *= r.w * 0.84f / w;
+                 gl_->ui_text(r.x + r.w / 2, r.y + r.h / 2, px, s, argb, 1);
+             }});
     }
 
     void start_save(int slot) {
@@ -2058,9 +2066,19 @@ private:
             const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
             // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the minimap away.
             message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
-            const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) &&
-                                !hud_missing(frame) && field_ui &&
-                                !message_.shown;
+            // A message over the map without halting the game (single_layers.hpp, MessageOverMap): HD text only, whose
+            // letters the corner map lacks.
+            if (scene == ntr::SingleScene::Field && ph::hd_text_enabled()) {
+                std::vector<ph::TextBox> top_boxes;
+                std::vector<ntr::HdGlyph> top_letters;
+                ph::text_boxes(0, top_boxes);
+                ph::hd_text_draw_list(0, top_letters);
+                map_message_.update(top_boxes, top_letters, count_game_frame);
+            } else {
+                map_message_.reset();
+            }
+            const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) && !hud_missing(frame) && field_ui &&
+                                !message_.shown && !map_message_.on();
             const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
@@ -2118,7 +2136,7 @@ private:
             const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
                            shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
-                           board_moved);
+                           s_.menu_pictures.rupee, board_moved);
             shop_box_drawn_ = box;
         } else {
             shop_box_drawn_ = false;
@@ -2152,7 +2170,7 @@ private:
                               wide_bot ? frame_hud_count : 0);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
             if (!v.top_shown && !(single && message_.shown) && !in_shop &&
-                (view.subtitles || (single && single_message_))) {
+                (view.subtitles || (single && (single_message_ || map_message_.on())))) {
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
             draw_vehicle_zones();
@@ -2590,6 +2608,7 @@ private:
     ntr::LayerRequester layer_req_;
     ntr::Recently title_logo_;       // the title's logo seen lately (the Single layout's title view)
     ntr::SingleMessage message_;     // the other screen's message box, over the field (single_draw.hpp)
+    ntr::MessageOverMap map_message_;  // a message over the other screen's map: its words as subtitles
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
@@ -4423,11 +4442,39 @@ int main(int argc, char** argv) {
     // controls and the game's view. On a PC once a finger has touched the window (a mouse alone needs none).
     ntr::TouchZones zones;
     bool zones_on = false;
+    int zones_mode = 0;
 #ifdef __ANDROID__
     bool touch_seen = true;
 #else
     bool touch_seen = false;
 #endif
+    // A finger tap on the Single minimap (or its Map / Back pill, single_screen.hpp's HintTap): offered every finger
+    // first, phone and touch PC alike, because a vehicle's touch zones would otherwise take it and the polled press
+    // below would never see it. A tap swaps to the map peek (and Back swaps back), exactly as that polled press does.
+    ntr::HintTap hint_tap;
+    auto single_map_finger = [&](uint32_t type, uint64_t id, float x, float y, float h) {
+        if (type == SDL_EVENT_FINGER_DOWN) {
+            if (testing || menu_open || !shared.single_now.load() || ntr::second::active()) return false;
+            ntr::HintHits hits;
+            {
+                std::lock_guard<std::mutex> lock(shared.hint_mutex);
+                hits = shared.hint_hits;
+            }
+            return hint_tap.down(id, x, y, hits);
+        }
+        if (!hint_tap.holds(id)) return false;
+        if (type == SDL_EVENT_FINGER_MOTION) {
+            hint_tap.move(id, x, y, h);
+        } else if (type == SDL_EVENT_FINGER_UP) {
+            if (hint_tap.up(id, x, y, h)) {
+                const bool peek = ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Peek;
+                shared.single_peek = !peek && !shared.single_peek.load();
+            }
+        } else {
+            hint_tap.cancel();
+        }
+        return true;
+    };
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     Layout l3_before = Layout::Bottom;  // the screen shown before L3 last swapped it...
     bool l3_swapped = false;            // ...while that swap can still turn out to be half of L3 + R3 (a shout)
@@ -4446,10 +4493,11 @@ int main(int argc, char** argv) {
 #endif
     float finger_x = 0, finger_y = 0;  // window pixels
 #ifndef __ANDROID__
-    // A finger on the minimap (not while the touch zones have them all). True: it is the minimap's, not the stylus.
+    // A finger on the minimap (before the touch zones, so a vehicle's minimap still taps, drags and pinches). True:
+    // it is the minimap's, not the stylus.
     auto map_finger = [&](uint32_t type, uint64_t id, float x, float y, float w, float h) {
         if (type == SDL_EVENT_FINGER_DOWN)
-            return !testing && !menu.open && !zones_on && !map_capture &&
+            return !testing && !menu.open && !map_capture &&
                    map_fingers.down(id, x, y, map_hit, settings.map_place, w, h, map_aspect);
         if (!map_fingers.holds(id)) return false;
         if (type == SDL_EVENT_FINGER_MOTION) {
@@ -4494,6 +4542,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+                    if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_ph))) break;
 #ifndef __ANDROID__
                     if (map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw), float(win_ph))) break;
 #endif
@@ -5222,7 +5271,7 @@ int main(int argc, char** argv) {
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
             const float W = float(win_pw), H = float(win_ph);
             if (!map_on && map_capture) map_mouse.cancel(settings.map_place), map_capture = false;
-            if (!map_on || menu.open || zones_on) map_fingers.cancel(settings.map_place);
+            if (!map_on || menu.open) map_fingers.cancel(settings.map_place);  // (the zones keep off its finger)
             if (!map_on) map_edit_end(true);
             float px = 0, py = 0;
             const bool left = (SDL_GetMouseState(&px, &py) & SDL_BUTTON_LMASK) != 0;
@@ -5315,26 +5364,28 @@ int main(int argc, char** argv) {
             const int vmode = ntr::pad::vehicle_mode.load(), vflags = ntr::pad::vehicle_flags.load();
             const bool want = ntr::vehicle_touch_controls(ntr::VehicleMode(vmode)) && (vflags & 1) && touch_seen && settings.pad_mode != 1 && !menu_open &&
                               !ntr::second::active() && views.bottom_shown && views.bottom.w > 0;
-            if (want != zones_on) zones.clear();
+            if (want != zones_on || vmode != zones_mode) zones.clear();
+            zones_mode = vmode;
             zones_on = want;
             ntr::TouchOutput out;
-            int tap_x = 0, tap_y = 0;
+            ntr::VehicleTouchLink::TapDs tap_ds{};
             if (zones_on) {
                 ntr::VehicleOverlay o;
                 o.scale = float(ntr::pad::vehicle_scale.load()) / 100.0f;
                 o.opacity = float(ntr::pad::vehicle_opacity.load()) / 100.0f;
-                // (the overlay's STYLUS button flips the setting while the vehicle lasts: the rail map is drawn on)
-                o.classic_stylus = ((vflags & 2) != 0) != ((zones.latched() & ntr::kVbMap) != 0);
+                o.classic_stylus = (vflags & 2) != 0;
                 o.throttle_left = (vflags & 4) != 0;
                 zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
                 out = zones.take();
-                if (out.taps)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_x, out.tap_y, tap_x, tap_y,
+                for (int i = 0; i < out.taps; i++)
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
+                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
-            shared.vtouch.publish(zones_on, zones, out, tap_x, tap_y);
+            shared.vtouch.publish(zones_on, zones, out, tap_ds);
+            ntr::pad::vehicle_zones_on.store(zones_on);
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
