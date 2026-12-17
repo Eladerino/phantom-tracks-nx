@@ -228,6 +228,8 @@ add_executable(test_gx_worker ${NTR_ENGINE_DIR}/tests/test_gx_worker.cpp ${NTR_E
 target_include_directories(test_gx_worker PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 target_link_libraries(test_gx_worker PRIVATE ntr_runtime)
 add_test(NAME gx_worker COMMAND test_gx_worker)
+else()
+message(STATUS "test_cart_batch and test_gx_worker skipped: ntr_runtime is not built here (tools-check); they run in the runtime-host job of .github/workflows/switch-ci.yml")
 endif()
 
 # The deko3d renderer's seam fixes (runtime/src/seam_lines.hpp).
