@@ -6,8 +6,12 @@
 
 #include <array>
 #include <cstdint>
+#include <condition_variable>
 #include <functional>
+#include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "GPU3D.h"
@@ -15,14 +19,68 @@
 
 namespace ntr::gx {
 
-struct Scene {
+struct Recording {
     std::vector<Entry> entries;    // up to and including the flush (0x50)
     std::vector<uint8_t> start;    // the geometry engine's state when its first command ran (see save_state)
+};
+
+struct Scene {
+    // (shared with the thread that blends it; not changed any more once the scene is complete)
+    std::shared_ptr<Recording> rec = std::make_shared<Recording>();
+    const std::vector<Entry>& entries() const { return rec->entries; }
+    const std::vector<uint8_t>& start() const { return rec->start; }
     uint32_t num_vertices = 0, num_polygons = 0;  // what it built
     uint64_t vblank = 0;           // the VBlank that swapped it in
     uint64_t serial = 0;           // one more than the scene before
     bool swap = false;             // engine A (the 3D) was on the top screen then (POWCNT1 bit 15)
     bool capture = false;          // a display capture ran since the scene before (3D on both screens, effects)
+};
+
+// Blends and replays a scene on a thread of its own, from the moment its last command ran: the console goes on to the
+// VBlank that swaps the scene in and the line its 3D is drawn at meanwhile. The replay runs in one of two geometry
+// engines of its own, so the console's is neither read nor written; the polygon list made points into that engine, and
+// stays until the second start() after.
+class Worker {
+public:
+    explicit Worker(melonDS::GPU3D& gpu3d) : g_(gpu3d) {}
+    ~Worker();
+    Worker(const Worker&) = delete;
+    Worker& operator=(const Worker&) = delete;
+
+    struct Result {
+        bool ok = false;       // there is a list to show
+        bool ran = false;      // (false: the scene cannot be replayed apart, e.g. half of it is from a save state)
+        Blend blend;
+        const std::array<melonDS::Polygon*, 2048>* list = nullptr;
+        uint32_t count = 0;
+        double ms = 0;         // the thread's work
+        double waited_ms = 0;  // what finish() took
+    };
+
+    // Starts on `scene` blended num/den of the way from `prev`. Finishes what it was doing first.
+    void start(std::shared_ptr<const Recording> prev, std::shared_ptr<const Recording> scene, int num, int den);
+    // Whether start() was last called for this scene and blend.
+    bool has(const Scene& scene, int num, int den) const { return scene_ == scene.rec && num_ == num && den_ == den; }
+    // Waits for it (or does it here, when the thread has not got to it yet).
+    const Result& finish();
+
+private:
+    enum class State { Idle, Queued, Running };
+    void run();
+    void work();
+
+    melonDS::GPU3D& g_;
+    std::unique_ptr<melonDS::GPU3D> engines_[2];
+    int engine_ = 0;
+    std::shared_ptr<const Recording> prev_, scene_;
+    int num_ = 0, den_ = 0;
+    Result result_;
+
+    std::thread thread_;
+    std::mutex mutex_;  // state_, quit_
+    std::condition_variable cv_;
+    State state_ = State::Idle;
+    bool quit_ = false;
 };
 
 class Streams {
@@ -36,6 +94,7 @@ public:
     bool check = false;        // --gx-check: replay every scene unchanged and compare the polygon lists
     bool interpolate = false;  // show a blended scene on frames where a new one arrives
     bool display_rate = false; // keep the last three scenes for render_between()
+    bool worker = true;        // with interpolate: blend on a thread of its own
     uint64_t dump_at_vblank = 0;  // debugging: write the first scene swapped in at or after this VBlank to a file
 
     // 3D at the display's refresh rate, between emulated frames. A displayed frame `x` (0 to 1) of an emulated frame
@@ -51,7 +110,10 @@ public:
     // after a load show the loaded scene and are never blended with one from before it.
     void reset();
 
-    // Logs the statistics every 60 frames.
+    // Before the console's state is saved or loaded: the render list is the real scene's, in the console's own memory.
+    void settle();
+
+    // Logs the statistics every 60 frames (the blending's alone: every 600).
     void report(uint64_t frame);
 
 private:
@@ -59,6 +121,8 @@ private:
     static void vblank_hook(void* self, bool flushed);
     void on_command(uint8_t op, uint32_t param);
     void on_vblank(bool flushed);
+    static void render_hook(void* self);
+    void before_render();
 
     void add_probe(const Scene& prev, const Scene& scene);
     void dump(const Scene& prev, const Scene& scene);
@@ -98,6 +162,8 @@ private:
     std::vector<melonDS::Polygon> build_polygons_;
     uint32_t build_bank_ = 0;
     bool restore_pending_ = false;
+    std::unique_ptr<Worker> worker_;
+    bool install_pending_ = false;  // the worker's scene goes in before the next 3D is drawn
 
     // Statistics since the last report.
     std::string pattern_;
@@ -109,7 +175,8 @@ private:
     uint64_t chunk_entries_ = 0, chunk_matched_ = 0;                // in the other pairs
     int checked_ = 0, check_failed_ = 0;
     int interpolated_ = 0, not_interpolated_ = 0, cuts_ = 0, snapped_ = 0, held_ = 0;
-    double replay_ms_ = 0;
+    double replay_ms_ = 0, waited_ms_ = 0, waited_worst_ = 0;
+    int threaded_ = 0;
 };
 
 }  // namespace ntr::gx

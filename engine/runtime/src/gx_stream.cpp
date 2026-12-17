@@ -4,6 +4,7 @@
 #include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <system_error>
 #include <utility>
 
 #include "GPU.h"
@@ -48,6 +49,27 @@ void load_state(GPU3D& g, const std::vector<uint8_t>& in) {
 template <typename T, melonDS::u32 N>
 T fifo_entry_type(const melonDS::FIFO<T, N>&);
 using CmdEntry = decltype(fifo_entry_type(std::declval<GPU3D&>().CmdPIPE));
+
+// Runs a scene's commands in `g`, which is in the state they started in, without the console seeing any of it, and swaps
+// the result in as the VBlank after a flush does.
+void run_commands(GPU3D& g, const std::vector<Entry>& entries) {
+    g.CmdFIFO.Clear();
+    g.CmdPIPE.Clear();
+    g.CmdStallQueue.Clear();
+    g.ExecParamCount = 0;
+    for (const Entry& e : entries) {
+        CmdEntry c{};
+        c.Command = e.op;
+        c.Param = e.param;
+        g.CmdPIPE.Write(c);
+        g.ExecuteCommand();
+    }
+    g.VBlank();
+}
+
+double ms_since(std::chrono::steady_clock::time_point t) {
+    return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t).count();
+}
 
 // A hash of the render list: everything the renderers read from the polygons and their vertices.
 uint64_t hash_render_list(const GPU3D& g) {
@@ -95,12 +117,14 @@ Streams::Streams(melonDS::GPU3D& gpu3d) : g_(gpu3d) {
     melonDS::FfccGxCommandHookContext = this;
     melonDS::FfccGxCommandHook = &Streams::command_hook;
     melonDS::FfccGxVBlankHook = &Streams::vblank_hook;
+    melonDS::FfccGxRenderHook = &Streams::render_hook;
 }
 
 Streams::~Streams() {
     if (restore_pending_) restore_real();
     melonDS::FfccGxCommandHook = nullptr;
     melonDS::FfccGxVBlankHook = nullptr;
+    melonDS::FfccGxRenderHook = nullptr;
     melonDS::FfccGxCommandHookContext = nullptr;
 }
 
@@ -108,15 +132,59 @@ void Streams::command_hook(void* self, uint8_t op, uint32_t param) { static_cast
 void Streams::vblank_hook(void* self, bool flushed) { static_cast<Streams*>(self)->on_vblank(flushed); }
 
 void Streams::on_command(uint8_t op, uint32_t param) {
-    if (current_.entries.empty() && (check || interpolate || display_rate)) save_state(g_, current_.start);
-    current_.entries.push_back({op, param});
+    Recording& rec = *current_.rec;
+    if (rec.entries.empty() && (check || interpolate || display_rate)) save_state(g_, rec.start);
+    rec.entries.push_back({op, param});
     if (op != 0x50) return;
     // (The flush itself has not run yet; everything before it has.)
     current_.num_vertices = g_.NumVertices;
     current_.num_polygons = g_.NumPolygons;
     done_.push_back(std::move(current_));
     current_ = {};
-    current_.entries.reserve(done_.back().entries.size());
+    const Scene& scene = done_.back();
+    current_.rec->entries.reserve(scene.entries().size());
+    // The next VBlank swaps it in: blend it meanwhile (interpolate_scene asks for the same).
+    const int gap = int(vblanks_ + 1 - prev_.vblank);
+    if (interpolate && worker && !check && have_prev_ && !scene.start().empty() && gap >= 2 && gap <= 4) {
+        if (!worker_) worker_ = std::make_unique<Worker>(g_);
+        worker_->start(prev_.rec, scene.rec, gap - 1, gap);
+    }
+}
+
+void Streams::render_hook(void* self) { static_cast<Streams*>(self)->before_render(); }
+
+void Streams::before_render() {
+    if (!install_pending_) return;
+    install_pending_ = false;
+    const Worker::Result& r = worker_->finish();
+    waited_ms_ += r.waited_ms;
+    waited_worst_ = std::max(waited_worst_, r.waited_ms);
+    cuts_ += r.blend.cut;
+    snapped_ += int(r.blend.snapped);
+    if (!r.ok) {
+        ++not_interpolated_;
+        return;
+    }
+    // (the list alone changes: its polygons are in the worker's own memory)
+    real_vertices_.clear();
+    real_polygons_.clear();
+    build_vertices_.clear();
+    build_polygons_.clear();
+    real_list_ = g_.RenderPolygonRAM;
+    real_count_ = g_.RenderNumPolygons;
+    g_.RenderPolygonRAM = *r.list;
+    g_.RenderNumPolygons = r.count;
+    g_.RenderFrameIdentical = false;
+    restore_pending_ = true;
+    replay_ms_ += r.ms;
+    ++interpolated_;
+    ++threaded_;
+}
+
+void Streams::settle() {
+    install_pending_ = false;
+    if (restore_pending_) restore_real();
+    restore_pending_ = false;
 }
 
 void Streams::reset() {
@@ -127,6 +195,7 @@ void Streams::reset() {
     done_.clear();
     have_prev_ = prev_flushed_ = have_older_ = have_oldest_ = false;
     capture_seen_ = false;
+    install_pending_ = false;
     restore_pending_ = false;  // (not restore_real(): the loaded state has its own vertex and polygon RAM)
     real_vertices_.clear();
     real_polygons_.clear();
@@ -138,6 +207,7 @@ void Streams::reset() {
 
 void Streams::on_vblank(bool flushed) {
     ++vblanks_;
+    install_pending_ = false;
     // The frame after an interpolated one shows the real scene, unless a new scene replaced it already.
     if (restore_pending_) {
         if (!flushed) restore_real();
@@ -159,8 +229,8 @@ void Streams::on_vblank(bool flushed) {
             dump(prev_, scene);
             dump_at_vblank = 0;
         }
-        if (flushed && check && !scene.start.empty()) check_replay(scene);
-        else if (flushed && interpolate && !scene.start.empty()) interpolate_scene(prev_, scene);
+        if (flushed && check && !scene.start().empty()) check_replay(scene);
+        else if (flushed && interpolate && !scene.start().empty()) interpolate_scene(prev_, scene);
     }
     if (display_rate) {
         oldest_ = std::move(older_);
@@ -178,6 +248,7 @@ void Streams::on_vblank(bool flushed) {
 // Replay
 
 void Streams::replay(const Scene& scene, const std::vector<Entry>& entries, const Scene& real) {
+    if (worker_) worker_->finish();  // (one replay at a time)
     const auto t0 = std::chrono::steady_clock::now();
     // Keep what the replay overwrites: the engine state, and the real scene in vertex/polygon RAM (it was built in
     // the bank the engine is no longer building in).
@@ -191,9 +262,8 @@ void Streams::replay(const Scene& scene, const std::vector<Entry>& entries, cons
     real_count_ = g_.RenderNumPolygons;
     const uint32_t build_bank = g_.CurRAMBank, build_nv = g_.NumVertices, build_np = g_.NumPolygons;
 
-    // Run the commands from the scene's start, without the console seeing any of it, and swap the result in as the
-    // VBlank after a flush does.
-    load_state(g_, scene.start);
+    // Run the commands from the scene's start.
+    load_state(g_, scene.start());
     // An older scene than the real one builds in the bank the game is building its next scene in: keep that too.
     build_vertices_.clear();
     build_polygons_.clear();
@@ -204,19 +274,8 @@ void Streams::replay(const Scene& scene, const std::vector<Entry>& entries, cons
         build_vertices_.assign(bv, bv + std::min<uint32_t>(build_nv, 6144));
         build_polygons_.assign(bp, bp + std::min<uint32_t>(build_np, 2048));
     }
-    g_.CmdFIFO.Clear();
-    g_.CmdPIPE.Clear();
-    g_.CmdStallQueue.Clear();
-    g_.ExecParamCount = 0;
     melonDS::FfccGxReplaying = true;
-    for (const Entry& e : entries) {
-        CmdEntry c{};
-        c.Command = e.op;
-        c.Param = e.param;
-        g_.CmdPIPE.Write(c);
-        g_.ExecuteCommand();
-    }
-    g_.VBlank();
+    run_commands(g_, entries);
     melonDS::FfccGxReplaying = false;
     const std::array<melonDS::Polygon*, 2048> list = g_.RenderPolygonRAM;
     const uint32_t count = g_.RenderNumPolygons;
@@ -226,7 +285,7 @@ void Streams::replay(const Scene& scene, const std::vector<Entry>& entries, cons
     g_.RenderNumPolygons = count;
     g_.RenderFrameIdentical = false;
     restore_pending_ = true;
-    replay_ms_ += std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - t0).count();
+    replay_ms_ += ms_since(t0);
 }
 
 void Streams::restore_real() {
@@ -244,7 +303,7 @@ void Streams::restore_real() {
 void Streams::check_replay(const Scene& scene) {
     const uint64_t real = hash_render_list(g_);
     const bool identical = g_.RenderFrameIdentical;
-    replay(scene, scene.entries, scene);
+    replay(scene, scene.entries(), scene);
     const uint64_t replayed = hash_render_list(g_);
     restore_real();
     restore_pending_ = false;
@@ -278,8 +337,12 @@ void Streams::interpolate_scene(const Scene& prev, const Scene& scene) {
         ++held_;
         return;
     }
-    std::vector<Entry> entries = scene.entries;
-    const Blend b = blend(prev.entries, scene.entries, entries, gap - 1, gap);
+    if (worker_ && worker_->has(scene, gap - 1, gap)) {  // (begun at its last command: before_render() puts it in)
+        install_pending_ = true;
+        return;
+    }
+    std::vector<Entry> entries = scene.entries();
+    const Blend b = blend(prev.entries(), scene.entries(), entries, gap - 1, gap);
     cuts_ += b.cut;
     snapped_ += int(b.snapped);
     if (b.blended == 0) {
@@ -291,7 +354,7 @@ void Streams::interpolate_scene(const Scene& prev, const Scene& scene) {
 }
 
 bool Streams::pair_ok(const Scene& a, bool have_a, const Scene& b) const {
-    if (!have_a || a.start.empty() || b.start.empty() || a.serial + 1 != b.serial) return false;
+    if (!have_a || a.start().empty() || b.start().empty() || a.serial + 1 != b.serial) return false;
     const uint64_t gap = b.vblank - a.vblank;  // (one after the other: a long gap is loading or a pause)
     return b.vblank > a.vblank && gap <= 4 && blendable(a, b);
 }
@@ -299,8 +362,8 @@ bool Streams::pair_ok(const Scene& a, bool have_a, const Scene& b) const {
 uint32_t Streams::render_pair(const Scene& a, const Scene& b, double t, const Scene& real,
                               const std::function<uint32_t()>& render) {
     constexpr int kDen = 1 << 12;
-    std::vector<Entry> entries = b.entries;
-    const Blend bl = blend(a.entries, b.entries, entries, int(std::clamp(t, 0.0, 1.0) * kDen), kDen);
+    std::vector<Entry> entries = b.entries();
+    const Blend bl = blend(a.entries(), b.entries(), entries, int(std::clamp(t, 0.0, 1.0) * kDen), kDen);
     if (bl.cut || !bl.changed()) return 0;
     const bool identical = g_.RenderFrameIdentical;
     replay(b, entries, real);
@@ -339,18 +402,105 @@ uint32_t Streams::render_between(double x, const std::function<uint32_t()>& rend
 }
 
 // ---------------------------------------------------------------------------------------------------------------
+// The thread
+
+Worker::~Worker() {
+    finish();
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        quit_ = true;
+    }
+    cv_.notify_all();
+    if (thread_.joinable()) thread_.join();
+    melonDS::FfccGxShadow = nullptr;
+}
+
+void Worker::start(std::shared_ptr<const Recording> prev, std::shared_ptr<const Recording> scene, int num, int den) {
+    finish();
+    engine_ ^= 1;  // (the other one's list may be on the screen)
+    if (!engines_[engine_]) engines_[engine_] = std::make_unique<melonDS::GPU3D>(g_.GPU);
+    melonDS::FfccGxShadow = engines_[engine_].get();
+    prev_ = std::move(prev), scene_ = std::move(scene);
+    num_ = num, den_ = den;
+    result_ = {};
+    if (!thread_.joinable()) {
+        try {
+            thread_ = std::thread([this] { run(); });
+        } catch (const std::system_error&) {
+            // (no thread: finish() does the work)
+        }
+    }
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        state_ = State::Queued;
+    }
+    cv_.notify_all();
+}
+
+const Worker::Result& Worker::finish() {
+    const auto t0 = std::chrono::steady_clock::now();
+    std::unique_lock<std::mutex> lock(mutex_);
+    if (state_ == State::Idle) return result_;
+    if (state_ == State::Queued) {
+        state_ = State::Idle;
+        lock.unlock();
+        work();
+    } else {
+        cv_.wait(lock, [&] { return state_ == State::Idle; });
+    }
+    result_.waited_ms = ms_since(t0);
+    return result_;
+}
+
+void Worker::run() {
+    std::unique_lock<std::mutex> lock(mutex_);
+    for (;;) {
+        cv_.wait(lock, [&] { return quit_ || state_ == State::Queued; });
+        if (quit_) return;
+        state_ = State::Running;
+        lock.unlock();
+        work();
+        lock.lock();
+        state_ = State::Idle;
+        cv_.notify_all();
+    }
+}
+
+void Worker::work() {
+    const auto t0 = std::chrono::steady_clock::now();
+    GPU3D& g = *engines_[engine_];
+    std::vector<Entry> entries = scene_->entries;
+    result_.blend = blend(prev_->entries, scene_->entries, entries, num_, den_);
+    load_state(g, scene_->start);
+    // (the pointers in it are the console's: to this engine's own memory)
+    g.CurVertexRAM = &g.VertexRAM[g.CurRAMBank ? 6144 : 0];
+    g.CurPolygonRAM = &g.PolygonRAM[g.CurRAMBank ? 2048 : 0];
+    g.LastStripPolygon = nullptr;
+    g.RenderPolygonRAM.fill(nullptr);
+    // (polygons from before the first command are in the console's memory only)
+    result_.ran = g.NumPolygons == 0 && g.NumVertices == 0;
+    if (result_.ran && result_.blend.blended != 0) {
+        run_commands(g, entries);
+        result_.list = &g.RenderPolygonRAM;
+        result_.count = g.RenderNumPolygons;
+        result_.ok = true;
+    }
+    result_.ms = ms_since(t0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Statistics
 
 void Streams::add_probe(const Scene& a_scene, const Scene& scene) {
     ++scenes_;
-    entries_ += scene.entries.size();
-    for (const Entry& e : scene.entries) {
+    entries_ += scene.entries().size();
+    for (const Entry& e : scene.entries()) {
         matrix_params_ += is_matrix_param_op(e.op);
         vertex_params_ += is_vertex_op(e.op);
     }
-    const auto& a = a_scene.entries;
-    const auto& b = scene.entries;
-    if (same_opcodes(a_scene.entries, scene.entries)) {
+    const auto& a = a_scene.entries();
+    const auto& b = scene.entries();
+    if (same_opcodes(a_scene.entries(), scene.entries())) {
         ++identical_;
         pattern_ += '=';
         uint32_t mode = 0;
@@ -369,7 +519,7 @@ void Streams::add_probe(const Scene& a_scene, const Scene& scene) {
             }
         }
     } else {
-        const std::vector<Chunk> ca = chunks(a_scene.entries), cb = chunks(scene.entries);
+        const std::vector<Chunk> ca = chunks(a_scene.entries()), cb = chunks(scene.entries());
         size_t matched = 0;
         for (const auto& [i, j] : align(ca, cb)) matched += cb[j].entries;
         chunk_entries_ += b.size();
@@ -383,19 +533,19 @@ void Streams::add_probe(const Scene& a_scene, const Scene& scene) {
 void Streams::dump(const Scene& prev, const Scene& scene) {
     FILE* f = std::fopen("gx_scene.txt", "w");
     if (!f) return;
-    const bool same = same_opcodes(prev.entries, scene.entries);
+    const bool same = same_opcodes(prev.entries(), scene.entries());
     std::fprintf(f, "# scene at VBlank %llu (previous at %llu), %zu entries, %s opcodes as the previous\n",
-                 (unsigned long long)scene.vblank, (unsigned long long)prev.vblank, scene.entries.size(),
+                 (unsigned long long)scene.vblank, (unsigned long long)prev.vblank, scene.entries().size(),
                  same ? "same" : "different");
     uint32_t mode = 0;
-    for (size_t i = 0; i < scene.entries.size();) {
-        const uint8_t op = scene.entries[i].op;
-        if (op == 0x10) mode = scene.entries[i].param & 3;
-        const size_t n = std::min<size_t>(entry_count(op), scene.entries.size() - i);
+    for (size_t i = 0; i < scene.entries().size();) {
+        const uint8_t op = scene.entries()[i].op;
+        if (op == 0x10) mode = scene.entries()[i].param & 3;
+        const size_t n = std::min<size_t>(entry_count(op), scene.entries().size() - i);
         std::fprintf(f, "%6zu m%u %02x", i, mode, op);
         for (size_t k = 0; k < n; k++) {
-            const uint32_t p = scene.entries[i + k].param;
-            const bool changed = same && prev.entries[i + k].param != p;
+            const uint32_t p = scene.entries()[i + k].param;
+            const bool changed = same && prev.entries()[i + k].param != p;
             std::fprintf(f, " %s%08x", changed ? "*" : "", p);
         }
         std::fprintf(f, "\n");
@@ -406,7 +556,7 @@ void Streams::dump(const Scene& prev, const Scene& scene) {
 }
 
 void Streams::report(uint64_t frame) {
-    if (frame % 60) return;
+    if (frame % (probe || check ? 60 : 600)) return;
     const auto pct = [](uint64_t a, uint64_t b) { return b ? 100.0 * double(a) / double(b) : 0.0; };
     if (probe) {
         const double s = scenes_ ? double(scenes_) : 1.0;
@@ -421,16 +571,19 @@ void Streams::report(uint64_t frame) {
     if (check)
         log("gx-check: frame %llu: replayed %d scenes, %d differ from the real polygon list, %.2f ms per replay\n",
             (unsigned long long)frame, checked_, check_failed_, checked_ ? replay_ms_ / checked_ : 0.0);
-    if (interpolate && probe)
+    if (interpolate)
         log("gx-interp: frame %llu: interpolated %d scenes, %d not (%d camera or projection cuts, %d held for a display "
-            "capture or a screen swap), %d matrices snapped, %.2f ms per replay\n",
+            "capture or a screen swap), %d matrices snapped, %.2f ms per replay; %d on their own thread, the game waited "
+            "%.2f ms for one (worst %.2f)\n",
             (unsigned long long)frame, interpolated_, not_interpolated_, cuts_, held_, snapped_,
-            interpolated_ ? replay_ms_ / interpolated_ : 0.0);
+            interpolated_ ? replay_ms_ / interpolated_ : 0.0, threaded_, threaded_ ? waited_ms_ / threaded_ : 0.0,
+            waited_worst_);
     pattern_.clear();
     scenes_ = identical_ = checked_ = check_failed_ = interpolated_ = not_interpolated_ = cuts_ = snapped_ = held_ = 0;
     entries_ = matrix_params_ = vertex_params_ = diff_matrix_ = diff_vertex_ = diff_other_ = diff_projection_ = 0;
     chunk_entries_ = chunk_matched_ = same_matrix_ = same_vertex_ = 0;
-    replay_ms_ = 0;
+    replay_ms_ = waited_ms_ = waited_worst_ = 0;
+    threaded_ = 0;
 }
 
 }  // namespace ntr::gx

@@ -35,6 +35,7 @@ enum class Renderer {
     Software,  // melonDS's software renderer: exact, native 256x192 only
     OpenGL,    // classic OpenGL renderer: 2D and 3D at `scale` x the native resolution (GL 3.2)
     Compute,   // compute-shader renderer: more accurate than OpenGL when upscaled, also at `scale` x (GL 4.3)
+    Deko,      // deko3d renderer (Switch): 2D and 3D on the GPU at `scale` x (1-4), texture smoothing as OpenGL
 };
 
 const char* renderer_name(Renderer r);
@@ -83,6 +84,9 @@ struct VideoSettings {
     HudProfile hud_profile;          // with hud_sides: where the game has its HUD (the game sets it)
     bool wide_follow_scene = false;  // widescreen: a full-screen viewport is set again each frame from the scene's
                                      // wide state (a game that sets its viewport once per scene: Spirit Tracks)
+    bool deko_diag = false;          // deko3d (Switch): the bring-up [diag] log lines and frame dumps (testing only)
+    bool present_thread = true;      // deko3d (Switch): the frontend presents on its own thread (opt12, default on since opt13): GetFramebuffers
+                                     // does not wait the frame's fence; the presenter waits it via wait_frame_fence
 };
 
 // A layer job (GL renderers): a picture of chosen 2D layers of one engine, made with the frame beside the screens
@@ -106,13 +110,18 @@ constexpr int kMaxLayerJobs = 16;
 
 // One finished frame of both screens.
 struct Frame {
-    // Software renderer: the two 256x192 screens (0xAARRGGBB); null for the GL renderers.
+    // Software renderer: the two 256x192 screens (0xAARRGGBB); deko3d (Switch): the same, (256 x 192) * scale each.
+    // Null for the GL renderers.
     const uint32_t* top = nullptr;
     const uint32_t* bottom = nullptr;
     // GL renderers: a GL_TEXTURE_2D_ARRAY of (256 x 192) * scale texels (wider with widescreen), layer 0 the top screen,
     // layer 1 the bottom.
     unsigned gl_texture = 0;
     int scale = 1;
+    // VideoSettings::present_thread with the deko3d renderer: the staging slot (0 or 1) top/bottom point into.
+    // The presenter thread calls Runtime::wait_frame_fence(fb_slot) before reading them. -1: no fence to wait
+    // (the software renderer's buffers, or the setting off: GetFramebuffers already waited).
+    int fb_slot = -1;
     // Widescreen: the array texture is (256 + 2 * wide_extra) * scale texels wide (0: 256 * scale). The screen that
     // shows engine A (the 3D one), layer `wide_layer`, fills it; the other screen's 256 pixels are in the middle.
     int wide_extra = 0;
@@ -161,6 +170,10 @@ public:
     virtual ~Host() = default;
     // Called once per emulated frame. Return false to quit.
     virtual bool on_frame(const Frame& frame) = 0;
+    // Host time spent presenting the last frame, in ms (Host::draw: the framebuffer copy plus the presenter,
+    // including the swap); 0 when the host draws elsewhere (the phone's fallback draws on the main thread).
+    // The runtime reads it after on_frame returns, for the frame-time probe (RuntimeOptions::frame_time).
+    virtual double last_present_ms() const { return 0; }
     // Interleaved stereo samples at 48000 Hz produced during the last frame.
     virtual void on_audio(const int16_t* samples, size_t frames) {}
     virtual void on_save(const uint8_t* data, size_t size) {}
@@ -170,6 +183,9 @@ public:
     // The state given to Runtime::request_load_state was loaded, or not (`error` says why; the game then goes on as
     // it was). Called on the game thread.
     virtual void on_state_loaded(bool ok, const std::string& error) {}
+    // The renderer is about to be changed or made again (set_video, a loaded state): the last frame's pictures go with
+    // the old one, so whoever still reads them on another thread must be done when this returns. On the game thread.
+    virtual void on_video_change() {}
 };
 
 struct RuntimeOptions {
@@ -178,13 +194,21 @@ struct RuntimeOptions {
     bool trace_threads = false;
     bool perf = false;         // log emulation cost and interpreter use every 60 frames
     bool fps_probe = false;    // log how often the game makes a new 3D frame, display capture and 3D screen use
+    bool frame_time = false;   // log a per-frame time split (ARM9 / 3D / system / present / audio) every 60 frames
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
+    bool arm7_pc = false;      // log where the ARM7 executes (per region) and ARM9 bypass stores into ARM7 code
+                               // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
+    bool arm7_hot = false;     // log where the interpreted ARM7 spends its time (sampled PCs) every 600 frames
+                               // (arm7_hot_probe.hpp)
+    bool arm7_idle = false;    // skip proven ARM7 polling loops to the end of their slice (arm7_idle.hpp)
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
     bool frame_hash = false;   // Frame::state_hash (a few hundred microseconds a frame)
     bool trace_files = false;  // log which ROM file each cartridge read hits (with the frame number)
     // Speed-ups (set_fast_cart, set_cpu_speed) at start.
     bool fast_cart = true;
+    bool gx_worker = true;     // 3D at 60 fps: the blended scenes are made on a thread of their own
+    bool cart_batch = true;  // (with fast_cart) a block's words without an event each
     int cpu_speed = 4;
     uint8_t language = 1;      // the firmware's language, which the game plays in: 0 Japanese, 1 English, 2 French, 3 German, 4 Italian, 5 Spanish
     std::string console_name;  // the console's name (its firmware nickname, up to 10 characters, UTF-8; empty: melonDS's)
@@ -269,6 +293,12 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+
+    // VideoSettings::present_thread (opt12): wait until the deko3d frame in staging `slot` (Frame::fb_slot)
+    // is complete and its CPU cache is flushed, so the calling (presenter) thread may read Frame::top/bottom.
+    // A no-op for other renderers and slots. Thread-safe: the slot's fence lives in stable storage in the
+    // renderer, and the game thread does not wait it in this mode.
+    virtual void wait_frame_fence(int slot) {}
     // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
     // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
     // From Host::on_frame.

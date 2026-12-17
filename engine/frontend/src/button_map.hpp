@@ -45,8 +45,8 @@ struct ButtonMap {
 // Z = B, S = X, A = Y, Q = L, W = R, Enter = Start, Right Shift or Backspace = Select.
 ButtonMap default_button_map();
 // By label, as printed on an Xbox-style pad (the DS's A is the bottom face button); the keyboard as the default.
-ButtonMap xbox_button_map();      // = the default
-ButtonMap nintendo_button_map();  // by position, as on a Nintendo pad (the DS's A is the right face button)
+ButtonMap xbox_button_map();      // = the default on PC and phones
+ButtonMap nintendo_button_map();  // by position, as on a Nintendo pad (the DS's A is the right face button); the Switch's default
 enum class PadLayout { Nintendo, Xbox, Custom };
 PadLayout pad_layout(const ButtonMap& m);
 enum class KeyLayout { Default, Wasd, Custom };

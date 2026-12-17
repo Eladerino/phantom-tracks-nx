@@ -9,9 +9,15 @@ namespace melonDS {
 extern void (*FfccGxCommandHook)(void* context, u8 command, u32 param);
 // Called at the end of every VBlank; `flushed` when it swapped in a new polygon list (not while replaying).
 extern void (*FfccGxVBlankHook)(void* context, bool flushed);
-extern void* FfccGxCommandHookContext;  // passed to both hooks
+// Called just before a frame's 3D is drawn (scanline 215).
+extern void (*FfccGxRenderHook)(void* context);
+extern void* FfccGxCommandHookContext;  // passed to the hooks
 // While set, the geometry engine raises no GX FIFO interrupts or DMA requests (commands fed to it by the runtime).
 extern bool FfccGxReplaying;
+// A second geometry engine, only ever fed by the runtime (always as while FfccGxReplaying), which may run on another
+// thread than the console's.
+class GPU3D;
+extern GPU3D* FfccGxShadow;
 // Widescreen: extra pixels on each side of the top screen's picture, at 1x (0 = 4:3). The geometry engine widens a
 // full-screen viewport by it, and the OpenGL renderer's 3D texture, engine A's 2D (sprites, composite) and the final
 // output follow (with the 256 DS pixels in the middle). Set before the renderer is made.
@@ -48,6 +54,7 @@ extern int FfccStableUV;
 extern int FfccTexFilter;
 // NDSCart.cpp: cartridge transfers without gaps, at 4 cycles a word.
 extern bool FfccFastCart;
+extern bool FfccCartBatch;
 // GPU.cpp: the renderers' CPU time (ns) since last taken, measured while FfccRenderTiming is set (frame timing log).
 extern long long FfccRenderNs;
 extern int FfccRenderTiming;
