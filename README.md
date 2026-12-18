@@ -11,11 +11,33 @@ Phantom Tracks - Discord - https://discord.gg/DAjg98HDd
 > only the program. If you build a game yourself, please don't share what you make: that game folder and APK contain
 > the game.
 
-## Nintendo Switch fork
+## Nintendo Switch
 
-This fork adds the Nintendo Switch port: a deko3d renderer, Switch input and presentation, and a gateway that picks
-between the two games. `main` is development source, not a release. Building from a fresh clone, the card layout, and
-what must stay private are in [docs/SWITCH.md](docs/SWITCH.md). The rest of this README is the upstream project.
+This fork adds the Nintendo Switch port: a deko3d renderer, Switch input and presentation, and one combined gateway that picks between the two games. Switch releases are combined only, with no standalone Switch programs.
+
+A fan-made port. You need your own copy of the game, dumped from a cartridge you own. No game files are included or provided.
+
+### Install and update
+
+Extract a release zip at the root of the microSD card, merging folders. The gateway is `switch/phantom-tracks.nro`; dumps go in `switch/ph-recomp/rom/` and `switch/st-recomp/rom/`. The two game folders hold data only: dumps, saves, states, settings, and caches. Updating means replacing the NRO and merging folders, never deleting a game folder first.
+
+### Controls and layouts
+
+The Switch build's content matches upstream Phantom Tracks through `2be3451` (the merges right after the upstream 0.1.0 release), plus proven #230 not yet merged upstream, and the Switch layer.
+
+Hold L3 toggles the minimap (#259); tap L3 keeps the screen swap and map peek, and R3 pressed while L3 is held down cancels the wait. [HARDWARE CHECK OF THE L3 TAP, HOLD, AND CANCEL STILL OWED.]
+
+The #260 launcher fix covers duplicate pads in the PC launcher's control remapping. The Switch gateway has no remapping and a fixed Nintendo layout, so that bug cannot happen there, and the only #260 piece running on Switch is the bug report listing every connected pad.
+
+Touch, Top, and Both layouts are selectable. [BOTH HARDWARE CHECK STILL OWED. DO NOT PUBLISH AN UNQUALIFIED SUPPORTED CLAIM UNTIL IT PASSES.]
+
+Single, One camera, and widescreen are not available in the Switch build yet. Saved Single, One camera, or widescreen settings are kept but ignored on Switch, so a copied settings file still boots to a working picture. Some PC and Android enhancements are inactive on Switch, including Single minimap, widescreen, veil, and iris effects, so #247 and #230 bring no claimable Single, widescreen, veil, or iris benefit here yet.
+
+### Trophies
+
+Spirit Tracks trophies are not in yet. Optional Phantom Hourglass trophy icons can be supplied by the player: https://eladerino.github.io/phantom-tracks-nx/trophy-icons/
+
+`main` is development source. Building from a fresh clone, the card layout, and what must stay private are in [docs/SWITCH.md](docs/SWITCH.md). The rest of this README is the upstream project.
 
 ## The games
 
