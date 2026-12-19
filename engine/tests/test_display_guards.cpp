@@ -80,6 +80,26 @@ int main() {
     CHECK(tab_screen_layout(Layout::Top, false) == Layout::Bottom && tab_screen_layout(Layout::Both, false) == Layout::Bottom);
     CHECK(both_screen_layout(Layout::Both, false) == Layout::Bottom && both_screen_layout(Layout::Top, false) == Layout::Both);
 
+    // Fix K: a menu save writes the display settings back through the same choices the menu makes.
+    // On Switch a saved Single shows in the menu state as its effective layout (Bottom, running as
+    // Touch) and a saved One camera shows as off; writing those shown values straight back would
+    // clobber the saved settings on any unrelated menu edit. Routed through choose_*, the write-back
+    // keeps both, and a real pick still lands.
+    {
+        Layout saved_layout = Layout::Single;
+        bool saved_one_camera = true;
+        const Layout shown_layout = effective_layout(saved_layout, true);
+        const bool shown_one_camera = effective_one_camera(saved_one_camera, true);
+        CHECK(shown_layout == Layout::Bottom && !shown_one_camera);
+        if (const auto c = choose_screen_layout(saved_layout, int(shown_layout), true)) saved_layout = *c;
+        if (const auto c = choose_one_camera(shown_one_camera ? 1 : 0, true)) saved_one_camera = *c;
+        CHECK(saved_layout == Layout::Single && saved_one_camera);
+        if (const auto c = choose_screen_layout(saved_layout, 1, true)) saved_layout = *c;  // (a real pick: Top)
+        CHECK(saved_layout == Layout::Top);
+        if (const auto c = choose_one_camera(1, false)) saved_one_camera = *c;  // (off Switch the choice lands)
+        CHECK(saved_one_camera);
+    }
+
     if (failures) std::fprintf(stderr, "%d failures\n", failures);
     return failures ? 1 : 0;
 }

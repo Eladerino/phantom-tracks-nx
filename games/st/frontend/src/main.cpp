@@ -4640,7 +4640,13 @@ int main(int argc, char** argv) {
                            ;
         const bool lang_changed = ms.language != settings.language;
         if (r == ntr::MenuResult::Quit) request_quit();
-        settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
+        // (Fix K: the layout is written back through the same choice the menu itself makes, not the menu
+        // state's value as built: on Switch a saved Single runs as Touch, and writing the shown value
+        // back would save Bottom over the player's Single on any unrelated menu edit. Routed through
+        // choose_screen_layout, the write-back keeps the saved layout unless a supported layout was
+        // actually picked; off Switch the choice is the value, as before.)
+        if (const auto chosen = ntr::choose_screen_layout(settings.layout, int(ms.layout))) settings.layout = *chosen;
+        settings.gpu = ms.gpu, settings.scale = ms.scale;
         settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
         settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
@@ -4663,8 +4669,14 @@ int main(int argc, char** argv) {
         settings.aim_mode = ms.aim_mode;
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
+#ifdef __SWITCH__
+        // (Fix K: the Switch menu's Widescreen row offers only 4:3 and cannot change the setting
+        // (menu_model.cpp returns no change for the row there), so a menu save leaves the saved wide
+        // and wide_mode exactly as they were rather than writing the row's state back.)
+#else
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
+#endif
         settings.tex_filter = std::clamp(ms.textures, 0, 7);
         settings.fixes = ms.fixes;
         settings.frame_rate = std::clamp(ms.frame_rate, 0, 5);
@@ -4679,7 +4691,10 @@ int main(int argc, char** argv) {
         }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
-        settings.one_camera = ms.one_camera;
+        // (Fix K: as the layout. On Switch neither Two-screen choice touches the saved setting
+        // (choose_one_camera returns nothing there), so the write-back keeps it; elsewhere the
+        // choice is the setting, as before.)
+        if (const auto chosen = ntr::choose_one_camera(ms.one_camera ? 1 : 0)) settings.one_camera = *chosen;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
         settings.action_prompt = ms.action_prompt;
@@ -4702,6 +4717,10 @@ int main(int argc, char** argv) {
         if (ms.fullscreen != settings.fullscreen) set_fullscreen(ms.fullscreen);
         ntr::pad::fps = settings.fps;
         ntr::pad::fps_corner = settings.fps_corner;
+        // Write-through (PH's menu commit has always saved here; ST saved only at menu close, quit
+        // and terminate): the save carries the settings as committed at this point, so a later crash
+        // cannot lose the menu's changes, and what reaches the file is this committed state.
+        if (!testing) save_settings(settings_path, settings);
         if (lang_changed) {
             if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
