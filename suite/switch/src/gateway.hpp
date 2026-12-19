@@ -44,6 +44,11 @@ Status look(const Places& at, const Game& g);
 // The DS ROM for the game: its usual name first, then any .nds in <game dir>/rom whose header has the game's code.
 std::filesystem::path find_rom(const Places& at, const Game& g);
 
+// SHA-256 (FIPS 180-4), the check the stamps are packed with (pack.cmake): of a file, or of bytes in memory.
+// "" when the file cannot be read.
+std::string sha256_file_hex(const std::filesystem::path& p);
+std::string sha256_hex(const std::string& data);
+
 // Unpacks the game's program next to its stamp. The copy goes to a .part file, checked by its size, and the stamp is
 // written last: an unpacking cut short is done again the next time. progress: 0..1; false from it cancels.
 bool install(const Places& at, const Game& g, const std::function<bool(float)>& progress, std::string& error);
