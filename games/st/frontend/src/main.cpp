@@ -5020,7 +5020,16 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
-                case SDL_EVENT_TERMINATING: shared.quit = true; break;  // (no time left for anything)
+                case SDL_EVENT_TERMINATING:
+#ifdef __SWITCH__
+                    // (the applet is being closed from outside: Android flushes the save when it goes to the
+                    // background (above); do the same here, and the settings too, while there is still time -
+                    // the post-loop flush below is not promised to run on this path)
+                    flush_save();
+                    if (!testing) save_settings(settings_path, settings);
+#endif
+                    shared.quit = true;
+                    break;  // (no time left for anything else)
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_MOTION:
                 case SDL_EVENT_FINGER_UP:
