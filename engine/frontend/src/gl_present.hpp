@@ -190,7 +190,7 @@ private:
     std::unordered_map<uint16_t, HdAtlasGlyph> hd_glyphs_;
     // The menu's text atlas (ui_text): glyphs by (size, codepoint), packed as they are first drawn; full, it starts
     // again. Its pictures: a texture each.
-    static constexpr int kUiAtlasSize = 1024, kUiImages = 9;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee)
+    static constexpr int kUiAtlasSize = 1024, kUiImages = 10;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee, the menu's pieces)
     unsigned ui_font_tex_ = 0;
     int ui_pen_x_ = 1, ui_pen_y_ = 1, ui_row_h_ = 0;
     std::unordered_map<uint64_t, HdAtlasGlyph> ui_glyphs_;

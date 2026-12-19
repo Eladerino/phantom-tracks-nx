@@ -363,7 +363,158 @@ bool green_rupee(const RomPicture& p) {
     return shown > 0 && green * 4 >= shown;
 }
 
+// ---- the game's menu pieces (MenuPiece) -----------------------------------------------------------------------------
+// Each piece is a cell of one of the game's own screens, and the numbers beside it say which part of it is used and how
+// it stretches. They were read off the cells by eye, so a release whose cells differ draws the menu's own look.
+
+enum PieceFix { kFixNone, kFixCloseTail, kFixTakeWordOut };
+struct PieceRecipe {
+    MenuPiece piece;
+    const char* files;  // where it may be, '|' between the places tried (only some are known for certain)
+    const char* stem;
+    int cell;
+    uint32_t pieces;
+    int x0, y0, x1, y1;  // the part of the cell used (all 0: all of it; x1 / y1 0: to its edge)
+    int l, r, m0, m1;
+    bool mirror_left;
+    PieceFix fix;
+    int arg;  // (kFixCloseTail: the rows above the tail)
+};
+
+// Phantom Hourglass: the pause screen's gold plaque under the row chosen, the menu's green scrolls for the tabs and the
+// section heads, the orange scroll and its rod for the open tab, the item screen's gold panel, brown slot and banner,
+// and Ciela's speech bubble. The plaque's word ("Continue") is in its middle, which is never drawn: only its ends and
+// a plain column beside them. (Where the pause screen's pictures are is a guess, so several places are tried.)
+#define PH_UIM "English/Menu/UI_main/UIM.bin"
+#define PH_CLTU "English/Menu/UI_main/cltItemU.bin"
+#define PH_CLTD "English/Menu/UI_sub/cltItemD.bin"
+#define PH_PAUSE "English/Menu/UI_main/pauseM.bin|English/Menu/UI_sub/pauseM.bin|Menu/UI_main/pauseM.bin|Menu/UI_sub/pauseM.bin"
+constexpr PieceRecipe kPhPieces[] = {
+    {kPieceRowLit, PH_PAUSE, "pausem", 0, 0, 0, 0, 0, 0, 14, 14, 16, 24, false, kFixNone, 0},
+    {kPieceHead, PH_UIM, "uim", 27, 0, 0, 0, 0, 0, 14, 10, 30, 110, false, kFixNone, 0},
+    {kPieceTab, PH_UIM, "uim", 4, 0, 0, 0, 0, 0, 14, 10, 40, 200, false, kFixNone, 0},
+    {kPieceTabOn, PH_UIM, "uim", 8, 0, 0, 0, 0, 0, 2, 14, 20, 150, false, kFixNone, 0},
+    {kPieceTabRod, PH_UIM, "uim", 10, 0, 0, 0, 11, 0, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPiecePanel, PH_CLTD, "cltitemd", 39, 0, 0, 0, 0, 0, 7, 7, 20, 18, false, kFixNone, 0},
+    {kPieceRowsPane, PH_CLTU, "cltitemu", 16, 0, 0, 0, 0, 0, 6, 6, 6, 6, false, kFixNone, 0},
+    {kPieceBubble, PH_UIM, "uim", 31, 0, 0, 0, 0, 0, 8, 8, 8, 8, false, kFixCloseTail, 26},
+    {kPieceTitle, PH_CLTU, "cltitemu", 58, 0, 0, 0, 0, 0, 40, 40, 44, 64, false, kFixNone, 0},
+    {kPieceArrowL, PH_UIM, "uim", 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPieceArrowR, PH_UIM, "uim", 9, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPieceOn, PH_UIM, "uim", 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPieceDim, PH_PAUSE, "pausem", 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+};
+// Spirit Tracks: the letter list's bars (teal, the chosen one yellow, a lime one for a section head), the menu's tab
+// pill with its word taken out, the options board's wood and its dark slots and arrows, the depot's name plate and the
+// speech bubble. A list bar's left end shows a letter, so it is cut off and the right end, turned around, put there.
+#define ST_LETTER "English/Screen/Layout/LetterM.bin"
+#define ST_CMN "English/Screen/Layout/CmnM.bin"
+#define ST_SELECT "English/Screen/Layout/SelectM.bin"
+constexpr PieceRecipe kStPieces[] = {
+    {kPieceRowLit, ST_LETTER, "letterm", 13, 0, 40, 0, 0, 0, 2, 12, 4, 120, true, kFixNone, 0},
+    {kPieceRow, ST_LETTER, "letterm", 10, 0, 40, 0, 0, 0, 2, 12, 4, 120, true, kFixNone, 0},
+    {kPieceHead, ST_LETTER, "letterm", 12, 0, 40, 0, 0, 0, 2, 12, 4, 120, true, kFixNone, 0},
+    {kPieceTab, ST_CMN, "tab", 0, 0, 0, 0, 0, 0, 14, 14, 26, 28, false, kFixTakeWordOut, 0},
+    {kPiecePanel, ST_SELECT, "option", 1, 0, 14, 137, 238, 152, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPieceBubble, ST_CMN, "cmnm", 39, 0, 0, 0, 0, 0, 8, 8, 8, 8, false, kFixCloseTail, 24},
+    {kPieceTitle, "Screen/Layout/FactoryS.bin", "factorys", 0, 0, 60, 0, 0, 0, 10, 12, 30, 60, false, kFixNone, 0},
+    {kPieceValue, ST_SELECT, "option", 0, 0, 0, 0, 0, 0, 22, 22, 60, 120, false, kFixNone, 0},
+    {kPieceArrowL, ST_SELECT, "option", 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+    {kPieceArrowR, ST_SELECT, "option", 5, 0, 0, 0, 0, 0, 0, 0, 0, 0, false, kFixNone, 0},
+};
+
+RomPicture crop(const RomPicture& p, int x0, int y0, int x1, int y1) {
+    x1 = x1 > 0 ? std::min(x1, p.w) : p.w, y1 = y1 > 0 ? std::min(y1, p.h) : p.h;
+    RomPicture out;
+    if (x0 >= x1 || y0 >= y1) return out;
+    out.w = x1 - x0, out.h = y1 - y0;
+    out.argb.resize(size_t(out.w) * size_t(out.h));
+    for (int y = 0; y < out.h; y++)
+        for (int x = 0; x < out.w; x++) out.argb[size_t(y) * size_t(out.w) + size_t(x)] = p.argb[size_t(y + y0) * size_t(p.w) + size_t(x + x0)];
+    return out;
+}
+
+// The speech bubble without its tail: the rows above it, the gap the tail leaves in its bottom edge filled from the
+// edge beside it (the help pane has nobody speaking).
+void close_tail(RomPicture& p, int rows) {
+    p = crop(p, 0, 0, 0, rows);
+    for (int y = std::max(0, p.h - 2); y < p.h; y++)
+        for (int x = 9; x < std::min(23, p.w); x++) p.argb[size_t(y) * size_t(p.w) + size_t(x)] = p.argb[size_t(y) * size_t(p.w) + 6];
+}
+
+// The tab pill without its word ("Menu"): in its middle, what is neither the pill's green nor its wooden frame
+// becomes the pill's own light green.
+void take_word_out(RomPicture& p) {
+    auto rgb = [](uint32_t v, int& r, int& g, int& b) { r = int(v >> 16 & 255), g = int(v >> 8 & 255), b = int(v & 255); };
+    uint32_t inner = 0;
+    for (int y = 0; y < p.h && !inner; y++) {
+        int r, g, b;
+        const uint32_t v = p.argb[size_t(y) * size_t(p.w) + size_t(p.w / 2)];
+        rgb(v, r, g, b);
+        if (g > 180 && r < 200 && b < 120) inner = v;
+    }
+    if (!inner) return;
+    for (int y = 0; y < p.h; y++)
+        for (int x = 12; x < p.w - 12; x++) {
+            uint32_t& v = p.argb[size_t(y) * size_t(p.w) + size_t(x)];
+            int r, g, b;
+            rgb(v, r, g, b);
+            const bool green = g > r + 20 && g > b + 40, wood = r > g && r > 90 && b < 80;
+            if ((v >> 24) && !green && !wood) v = inner;
+        }
+}
+
+
 }  // namespace
+
+void menu_pieces(MenuPictures& out, MenuGame game, const CellReader& cell) {
+    const bool st = game == MenuGame::SpiritTracks;
+    const std::span<const PieceRecipe> recipes = st ? std::span<const PieceRecipe>(kStPieces) : std::span<const PieceRecipe>(kPhPieces);
+    std::array<RomPicture, kMenuPieces> got{};
+    int found = 0;
+    for (const PieceRecipe& r : recipes) {
+        RomPicture p;
+        for (std::string places = r.files; p.empty() && !places.empty();) {
+            const size_t bar = places.find('|');
+            p = cell(places.substr(0, bar), r.stem, r.cell, r.pieces);
+            places = bar == std::string::npos ? std::string() : places.substr(bar + 1);
+        }
+        if (p.empty()) continue;
+        if (r.piece == kPiecePanel && !st) out.panel_fill = p.argb[size_t(std::min(6, p.h - 1)) * size_t(p.w) + size_t(std::min(60, p.w - 1))];
+        if (r.x0 || r.y0 || r.x1 || r.y1) p = crop(p, r.x0, r.y0, r.x1, r.y1);
+        if (r.fix == kFixCloseTail) close_tail(p, r.arg);
+        else if (r.fix == kFixTakeWordOut) take_word_out(p);
+        // (a stretch that does not fit the piece: a cell other than the one read off; no piece rather than a wrong one)
+        if (p.empty() || (r.m1 > 0 && r.piece != kPiecePanel && r.piece != kPieceRowsPane && r.piece != kPieceBubble &&
+                          (r.l + r.r > p.w || r.m1 > p.w))) continue;
+        got[size_t(r.piece)] = std::move(p);
+        MenuPieceBox& b = out.piece_box[size_t(r.piece)];
+        b.l = r.l, b.r = r.r, b.m0 = r.m0, b.m1 = r.m1, b.mirror_left = r.mirror_left;
+        found++;
+    }
+    // One sheet, the pieces in rows, a clear pixel between them (nothing of one bleeds into the next).
+    constexpr int kSheetW = 512;
+    int x = 1, y = 1, row_h = 0;
+    for (int i = 0; i < kMenuPieces; i++) {
+        const RomPicture& p = got[size_t(i)];
+        if (p.empty()) continue;
+        if (x + p.w + 1 > kSheetW) x = 1, y += row_h + 1, row_h = 0;
+        MenuPieceBox& b = out.piece_box[size_t(i)];
+        b.x = x, b.y = y, b.w = p.w, b.h = p.h;
+        x += p.w + 1, row_h = std::max(row_h, p.h);
+    }
+    if (!found) return;
+    out.pieces.w = kSheetW, out.pieces.h = y + row_h + 1;
+    out.pieces.argb.assign(size_t(out.pieces.w) * size_t(out.pieces.h), 0);
+    for (int i = 0; i < kMenuPieces; i++) {
+        const RomPicture& p = got[size_t(i)];
+        const MenuPieceBox& b = out.piece_box[size_t(i)];
+        for (int py = 0; py < p.h; py++)
+            std::copy_n(p.argb.begin() + std::ptrdiff_t(size_t(py) * size_t(p.w)), p.w,
+                        out.pieces.argb.begin() + std::ptrdiff_t(size_t(b.y + py) * size_t(out.pieces.w) + size_t(b.x)));
+    }
+    std::fprintf(stderr, "menu: %d of %d menu pieces from the ROM\n", found, int(recipes.size()));
+}
 
 MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
     MenuPictures out;
@@ -394,6 +545,15 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
         if (green_rupee(p)) out.rupee = std::move(p);
     }
     std::fprintf(stderr, "menu: %d of %d pictures from the ROM\n", found, int(recipes.size()));
+#ifdef __SWITCH__
+    // The menu in the game's own style is the Switch's for now (the PC's and the phone's keep their look).
+    std::string piece_file;
+    std::vector<rom_art::NarcFile> piece_files;
+    menu_pieces(out, game, [&](const std::string& file, const std::string& stem, int c, uint32_t pieces) {
+        if (piece_file != file) piece_file = file, piece_files = rom_art::narc(rom_art::nds_file(rom, file));
+        return rom_art::cell(piece_files, stem, c, pieces);
+    });
+#endif
     return out;
 }
 

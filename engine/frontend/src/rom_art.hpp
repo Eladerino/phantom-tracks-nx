@@ -8,6 +8,7 @@
 
 #include <array>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <string>
 #include <vector>
@@ -28,7 +29,17 @@ struct MenuPictures {
     RomPicture bubble;                       // the game's speech bubble, the action prompt's box (action_prompt.hpp)
     RomPicture rupee;                        // the green rupee beside a price (Phantom Hourglass's shop, single_draw.hpp;
                                              // empty for Spirit Tracks, which has no Single shop page yet)
+    // The game's own menu pieces (MenuPiece) on one sheet, for the menu in the game's style (MenuArt::kArtPieces),
+    // where each is on it, and the backdrop's fill colour. Empty: the menu's own look.
+    RomPicture pieces;
+    std::array<MenuPieceBox, kMenuPieces> piece_box{};
+    uint32_t panel_fill = 0;
 };
+
+// The menu pieces' sheet for `game`, each piece drawn by `cell` (a file of the ROM, a sprite layout in it, a cell, its
+// pieces; an empty picture: not there). menu_pictures gives it the ROM; the tests their own pictures.
+using CellReader = std::function<RomPicture(const std::string& file, const std::string& stem, int cell, uint32_t pieces)>;
+void menu_pieces(MenuPictures& out, MenuGame game, const CellReader& cell);
 
 // The menu's pictures for `game` from its ROM (the whole .nds file).
 MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game);
