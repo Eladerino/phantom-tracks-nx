@@ -106,6 +106,9 @@ public:
     // The aiming handed back to the pointer (no item, a screen, the setting): the pen up at once, all forgotten.
     void reset();
     AimProfile profile() const { return profile_; }
+    // Frames a dropped input may last before it counts as a let-go: a Path stroke's end is debounced
+    // over it (path()), and the games hold the pen through an aiming gap of the same span.
+    static constexpr int kDipFrames = 3;
 
 private:
     // One frame's input, read once (the edges against the last frame).
@@ -139,6 +142,7 @@ private:
     // Path, Reticle, Brush
     float want_x_ = 128, want_y_ = 96;
     bool drawing_ = false, walking_back_ = false;
+    int use_drop_ = 0;  // frames the use input has been dropped mid-stroke (the dip debounce)
     float ret_dx_ = 0, ret_dy_ = -24;  // the reticle, from Link
     bool ret_set_ = false;              // (placed in front of Link when the item comes out)
     int held_frames_ = 0;               // frames RT has been held this time

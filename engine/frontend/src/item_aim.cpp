@@ -194,10 +194,17 @@ void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& ou
         if (in.cancel) walking_back_ = true;
         if (walking_back_) {  // (one frame wanting the start, then let go: the pen gets there first)
             want_x_ = pen_.start_x(), want_y_ = pen_.start_y();
-            want = true, drawing_ = false;
+            want = true, drawing_ = false, use_drop_ = 0;
         } else if (!in.use) {
-            drawing_ = false;
+            // A let-go counts only once it has lasted kDipFrames: a flicker of the use input (a trigger
+            // chattering at its hysteresis edge) ending the stroke restarts the pen at the anchor after
+            // the emitter's lift-and-press dead time, and a flicker every few frames caps the draw at
+            // that cycle's few frames of travel - a stub around Link however long the draw is held.
+            // While the drop is young the pen stays down where it is.
+            if (++use_drop_ >= kDipFrames) drawing_ = false, use_drop_ = 0;
+            else want = true;
         } else {
+            use_drop_ = 0;
             float vx = 0, vy = 0;
             if (in.mouse) {
                 want_x_ = in.mx, want_y_ = in.my;
@@ -222,7 +229,7 @@ void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& ou
             want = true;
         }
     } else if (in.use_pressed) {
-        drawing_ = true, walking_back_ = false;
+        drawing_ = true, walking_back_ = false, use_drop_ = 0;
         want_x_ = clamp_x(c.anchor_x), want_y_ = clamp_y(c.anchor_y);
         want = true;
         trail_n_ = 0;

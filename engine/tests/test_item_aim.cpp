@@ -291,6 +291,42 @@ void test_path_draws_from_link() {
     CHECK(!f.back().touch.on && !f.back().suppress_move);
 }
 
+// A flicker of the use input mid-draw (a trigger chattering at its hysteresis edge): a drop of a
+// frame or two must not lift the pen or restart the stroke at the anchor - that cycle, repeated,
+// capped the boomerang's draw at a stub around Link. A let-go that lasts ends it, as before.
+void test_path_use_flicker_survives() {
+    Rig r;
+    r.ctx = path_ctx();
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f, raw.rx = 1.0f;
+    const auto f = r.run(raw, 10);
+    CHECK(f.back().touch.on && f.back().touch.x > 110);  // (drawn well away from Link)
+    const TouchPoint at_dip = f.back().touch;
+    raw.rt = 0.0f;  // one frame dropped
+    const AimOut dip = r.run(raw);
+    CHECK(dip.touch == at_dip);  // (the pen down, where it was: no lift, no move)
+    raw.rt = 1.0f;
+    const auto g = r.run(raw, 10);
+    for (const AimOut& o : g) CHECK(o.touch.on);
+    CHECK(g.back().touch.x > at_dip.x + 20);  // (it drew on from where it was, not back at the anchor)
+    raw.rt = 0.0f;                            // a drop just inside the window: still the same stroke
+    const auto d2 = r.run(raw, ItemAim::kDipFrames - 1);
+    for (const AimOut& o : d2) CHECK(o.touch.on);
+    raw.rt = 1.0f;
+    const AimOut back = r.run(raw);
+    CHECK(back.touch.on);
+    const TouchPoint end = back.touch;
+    raw.rt = 0.0f, raw.rx = 0.0f;  // a genuine let-go: ends where it was drawn, held, then up
+    const auto h = r.run(raw, 24);
+    const int l = last_on(h);
+    CHECK(l >= 0 && h[l].touch == end);
+    CHECK(!h.back().touch.on && !h.back().suppress_move);
+    // and a fresh press starts a fresh stroke at the anchor, as ever
+    raw.rt = 1.0f;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 100, 120}));
+}
+
 void test_path_mouse_whip_unbroken() {
     Rig r;
     r.ctx = path_ctx();
@@ -591,6 +627,7 @@ int main() {
     test_radial_bombs_throw_and_drop();
     test_radial_b_cancels();
     test_path_draws_from_link();
+    test_path_use_flicker_survives();
     test_path_mouse_whip_unbroken();
     test_path_b_walks_back();
     test_path_snaps_to_target();
