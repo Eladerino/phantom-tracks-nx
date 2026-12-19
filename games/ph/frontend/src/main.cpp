@@ -78,6 +78,7 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "display_guard.hpp"
 #include "single_layers.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
@@ -722,6 +723,10 @@ ntr::VideoSettings video_for(const Settings& s) {
                        ? 0
                        : dual ? (s.wide_mode == 2 ? kBothUltraWideExtra : s.wide_mode == 3 ? kBothWide1610Extra : kBothWideExtra)
                               : (s.wide_mode == 2 ? kUltraWideExtra : s.wide_mode == 3 ? kWide1610Extra : kWideExtra);
+    // (What may run, not what was asked for: on Switch no renderer makes the wide picture, a --renderer compute
+    // run included, so the game's wide hook and the HUD edges below never see a copied or command-line wide. The
+    // setting itself is kept.)
+    v.wide_extra = ntr::effective_wide_extra(v.renderer, v.wide_extra);
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (the rupee count with its icon, the menu bar with the Menu button)
     v.hud_profile.hearts_top_left = true;  // (the Menu button at the left)
@@ -2039,6 +2044,10 @@ private:
             video_dirty = s_.video_dirty;
             s_.video_dirty = false;
         }
+        // What runs, from what was asked for (display_guard.hpp): on Switch a saved Single is Touch and a saved
+        // One camera is the two halves. `view` keeps the asked-for settings, for the menu and the file.
+        const Layout shown_layout = ntr::effective_layout(view.layout);
+        const bool one_camera = ntr::effective_one_camera(view.one_camera);
         {  // The frame timing log's context: what draws, and whether a cutscene plays (perf_log.hpp).
             std::string r = rt_->video().renderer == ntr::Renderer::Deko
                                 ? "deko3d " + std::to_string(frame.scale) + "x" + (view.frame_rate > 0 ? " 60fps-3D" : "")
@@ -2137,7 +2146,7 @@ private:
         }
         const bool in_shop = in_shop_.on(30);
         prep.in_shop = in_shop;
-        ph::set_hd_text_paused(in_shop && ((view.layout == Layout::Single && !two_displays) || !view.hd_text));
+        ph::set_hd_text_paused(in_shop && ((shown_layout == Layout::Single && !two_displays) || !view.hd_text));
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_ph: not Crayk's lair) in play (gGame.mModeId 2, DTCM
         // 0x027E0618, both releases), with a GPU renderer (layer renders), whatever the Screen setting but Both: the
@@ -2157,10 +2166,11 @@ private:
             union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
             if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
             const bool wide_view = extra > 0 || (h > 0 && float(w) * 3.0f > float(h) * 4.0f + 0.5f);
-            want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                               view.layout == Layout::Both, two_displays, false, wide_view);
+            want_boss_cam = ntr::one_camera_on(one_camera, boss, dual_3d_, frame.gl_texture,
+                                               shown_layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
-            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            // (On Switch the one camera never runs, so its extra can never latch nonzero here either.)
+            const int want_cam_extra = ntr::kSwitchBuild ? 0 : boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
             if (want_cam_extra != boss_cam_extra_) {
                 boss_cam_extra_ = want_cam_extra;
                 auto vs = video_for(view);
@@ -2170,7 +2180,7 @@ private:
             }
             // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
-                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
+                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (one_camera ? 64 : 0);
             // (and every 2 seconds while the union is on: the fit, the map it took, the polygons it added)
             const bool tick = boss_cam && ffcc_seam_union && frames_ - one_cam_logged_ >= 120;
             if (boss && (why != one_cam_why_ || tick)) {
@@ -2179,14 +2189,14 @@ private:
                              "one camera: %s course %s play %d dual_3d %d gpu %d setting %d layout %d union_off %d "
                              "(fit good %d model %d bad %d matched %d inliers %d added %d kept %d) frame %llu\n",
                              boss_cam ? "on" : "off", course ? course : "-", play, int(dual_3d_),
-                             int(frame.gl_texture != 0), int(view.one_camera), int(view.layout), int(union_off_),
+                             int(frame.gl_texture != 0), int(one_camera), int(shown_layout), int(union_off_),
                              ffcc_union_good, ffcc_union_model, ffcc_union_bad, ffcc_union_matched,
                              ffcc_union_inliers, ffcc_union_added, ffcc_union_have_good,
                              (unsigned long long)frames_);
             }
             one_cam_why_ = boss ? why : 0;
         }
-        if (!two_displays && (view.layout == Layout::Single || boss_cam)) {
+        if (!two_displays && (shown_layout == Layout::Single || boss_cam)) {
             // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design): the scene from the
             // frame and the game's mode (gGame.mModeId 2: Adventure; DTCM 0x027E0618, the same in USA and Europe).
             layer_want_.clear();
@@ -2342,13 +2352,13 @@ private:
             v = single_.views;
             story = scene == ntr::SingleScene::Story;
         } else {
-            const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
+            const Layout shown = shown_layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : shown_layout;
             story = shown != Layout::Both && !dual_3d_ && story_now();
             v = story ? ntr::compute_story_views(float(w), float(h))
                       : ntr::compute_views(float(w), float(h), shown, kStretch, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         s_.story_view = story;
-        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays;
+        const bool single = (shown_layout == Layout::Single || boss_cam) && !two_displays;
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
@@ -2827,7 +2837,7 @@ private:
 #endif
             ms.rom_name = s_.rom_name;
             ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
-            const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
+            const int layer = ntr::effective_layout(view.layout) == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
         } else {
@@ -4799,7 +4809,7 @@ int main(int argc, char** argv) {
             menu.open = false;
             ntr::pulse_lid_close();
         }
-        if (r == ntr::MenuResult::MinimapEdit && settings.minimap && settings.layout != Layout::Both) {
+        if (r == ntr::MenuResult::MinimapEdit && settings.minimap && ntr::effective_layout(settings.layout) != Layout::Both) {
             menu.open = false;  // (back to the game, held, the minimap lit: minimap_draw.hpp)
             map_before = settings.map_place;
             map_edit = true;
@@ -4982,7 +4992,7 @@ int main(int argc, char** argv) {
         publish(false);
     };
     auto map_swap = [&] {  // a click on the minimap: the screens swap, as L3 and Tab do (it never shows in Both)
-        settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+        settings.layout = ntr::swap_screen_layout(settings.layout);  // (from the layout running: a saved Single taps to Top)
         publish(false);
     };
 #endif
@@ -5062,7 +5072,7 @@ int main(int argc, char** argv) {
         int boot_w = 1, boot_h = 1;
         SDL_GetWindowSizeInPixels(window, &boot_w, &boot_h);
         const int boot_wide_extra = settings.wide ? shared.wide_extra.load() : 0;
-        phasej_log_views("boot", boot_w, boot_h, settings.layout, kStretch, boot_wide_extra,
+        phasej_log_views("boot", boot_w, boot_h, ntr::effective_layout(settings.layout), kStretch, boot_wide_extra,
                          shared.wide_layer.load());
     }
 #endif
@@ -5433,14 +5443,14 @@ int main(int argc, char** argv) {
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
                         if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
-                    } else if (k == SDL_SCANCODE_TAB && settings.layout == Layout::Single) {  // Single: the map peek
+                    } else if (k == SDL_SCANCODE_TAB && ntr::effective_layout(settings.layout) == Layout::Single) {  // Single: the map peek
                         shared.single_peek = !shared.single_peek.load();
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
-                        const bool was_both = settings.layout == Layout::Both;
-                        settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
+                        const bool was_both = ntr::effective_layout(settings.layout) == Layout::Both;
+                        settings.layout = ntr::tab_screen_layout(settings.layout);
                         layout_video = settings.wide && was_both;
                     } else if (k == SDL_SCANCODE_F2) {  // both screens, stacked
-                        settings.layout = settings.layout == Layout::Both ? Layout::Bottom : Layout::Both;
+                        settings.layout = ntr::both_screen_layout(settings.layout);
                         layout_video = settings.wide;
                     } else if (k == SDL_SCANCODE_F3) {  // sharp pixels / smooth
                         settings.smooth = !settings.smooth;
@@ -5972,7 +5982,8 @@ int main(int argc, char** argv) {
         // game thread, which draws it (ntr::pad::map_*, as the phone's pad does). The mouse moves it (a drag), sizes it
         // (a corner, the wheel) and swaps the screens (a click); the edit mode moves it with a controller or the keys.
         {
-            const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
+            const Layout shown_layout = ntr::effective_layout(settings.layout);
+            const Layout shown = shown_layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : shown_layout;
             const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single && !ntr::second::active();
             const int hidden = shown == Layout::Top ? 1 : 0;
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
@@ -6075,7 +6086,8 @@ int main(int argc, char** argv) {
             views = ntr::compute_single_views(float(win_pw), float(win_ph), ntr::SingleScene(shared.single_scene.load()),
                                               wide_extra, wide_layer).views;
         } else {
-            const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
+            const Layout shown_layout = ntr::effective_layout(settings.layout);
+            const Layout shown = shown_layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : shown_layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, kStretch, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};

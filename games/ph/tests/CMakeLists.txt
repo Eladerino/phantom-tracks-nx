@@ -216,6 +216,8 @@ add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME rub COMMAND test_rub)
 
+# The runtime's own tests, where the runtime is built (the ROM-free tools-check has no runtime or melonDS).
+if(TARGET ntr_runtime)
 # Cartridge blocks without an event for every word (third_party/CMakeLists.txt, cart_batch), by the CPU and by a DMA.
 add_executable(test_cart_batch ${NTR_ENGINE_DIR}/tests/test_cart_batch.cpp ${NTR_ENGINE_DIR}/runtime/src/melon_platform.cpp)
 target_link_libraries(test_cart_batch PRIVATE ntr_runtime)
@@ -226,8 +228,14 @@ add_executable(test_gx_worker ${NTR_ENGINE_DIR}/tests/test_gx_worker.cpp ${NTR_E
 target_include_directories(test_gx_worker PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 target_link_libraries(test_gx_worker PRIVATE ntr_runtime)
 add_test(NAME gx_worker COMMAND test_gx_worker)
+endif()
 
 # The deko3d renderer's seam fixes (runtime/src/seam_lines.hpp).
 add_executable(test_seam_lines ${NTR_ENGINE_DIR}/tests/test_seam_lines.cpp)
 target_include_directories(test_seam_lines PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME seam_lines COMMAND test_seam_lines)
+
+# The Switch display guards (effective widescreen, layout and one camera), both platforms' tables on the host.
+add_executable(test_display_guards ${NTR_ENGINE_DIR}/tests/test_display_guards.cpp)
+target_include_directories(test_display_guards PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME display_guards COMMAND test_display_guards)

@@ -1,6 +1,8 @@
 // The in-game menu's rows (menu_model.hpp).
 #include "menu_model.hpp"
 
+#include "display_guard.hpp"
+
 #include <algorithm>
 #include <cstdio>
 #include <iterator>
@@ -206,19 +208,33 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
 }
 
 void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
-    MenuRow r = choice(kRowScreen, "display.screen", "Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout),
-                       "Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
-                       "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                       "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.");
+    // (On Switch Single and One camera cannot run yet, display_guard.hpp: their choices are greyed one by one,
+    // the row stays usable, and the saved settings are kept. The state here is always the asked-for one.)
+    const auto screen_enabled = screen_row_enabled();
+    MenuRow r = choice(kRowScreen, "display.screen", "Screen", {"Touch", "Top", "Both", "Single"},
+                       screen_row_chosen(s.layout),
+                       kSwitchBuild ? "Which DS screen fills the picture: the touch screen, the top screen, or both, one "
+                                      "over the other. Single is not on Switch yet: a saved Single setting is kept, but "
+                                      "runs as Touch. With one screen the other shows as the minimap. L3 swaps them "
+                                      "while you play."
+                                    : "Which DS screen fills the window: the touch screen, the top screen, both, one over "
+                                      "the other, or Single: both made into one picture, scene by scene. With one "
+                                      "screen the other shows as the minimap. L3 swaps them while you play.",
+                       std::vector<bool>(screen_enabled.begin(), screen_enabled.end()));
     r.section = "SCREENS";
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
     // taking in both, in any layout but Both: single_screen.hpp's one_camera_on, ntr/seam_camera.h. One camera needs a
     // GPU renderer.)
+    const auto two_enabled = two_screen_row_enabled();
     out.push_back(choice(kRowTwoScreen, "display.two_screen", "Two-screen scenes", {"Two halves", "One camera"},
-                         s.one_camera ? 1 : 0,
-                         "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
-                         "one camera, the HUD at its edges, whatever the Screen setting but Both (needs OpenGL)."));
+                         two_screen_row_chosen(s.one_camera),
+                         kSwitchBuild ? "A boss fight on both screens, as the Screen setting shows it. One camera is "
+                                        "not on Switch yet: a saved One camera setting is kept, but the two halves run."
+                                      : "A boss fight on both screens: as the Screen setting shows it, or as one wide "
+                                        "picture from one camera, the HUD at its edges, whatever the Screen setting "
+                                        "but Both (needs OpenGL).",
+                         std::vector<bool>(two_enabled.begin(), two_enabled.end())));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", "Fullscreen", s.fullscreen,
                "The game fills the whole display. F11 or Alt+Enter does it too.");
@@ -250,7 +266,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
 #ifdef __SWITCH__
                "The screen not shown, small in a corner: drag it with a finger to move it, pinch it to size it, tap it to "
-               "swap the screens (in Single, to look at the map). Not with both screens shown.");
+               "swap the screens. Not with both screens shown.");
 #else
                "The screen not shown, small in a corner: drag it to move it, click it to swap the screens (in Single, to "
                "look at the map). Not with both screens shown. F6 turns it on and off.");
@@ -261,8 +277,8 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                "Closes this menu and lets you place the minimap: stick or D-pad moves it, L and R size it, A keeps it, "
                "B puts it back, Y resets it.");
     if (!s.minimap) r.reason = "Turn the Minimap on first.";
-    else if (s.layout == ntr::Layout::Both) r.reason = "No minimap while both screens are shown.";
-    else if (s.layout == ntr::Layout::Single) r.reason = "In Single, drag the minimap itself.";
+    else if (effective_layout(s.layout) == ntr::Layout::Both) r.reason = "No minimap while both screens are shown.";
+    else if (effective_layout(s.layout) == ntr::Layout::Single) r.reason = "In Single, drag the minimap itself.";
     out.push_back(std::move(r));
     r = choice(kRowFps, "display.fps", "FPS counter", {"Off", "Top left", "Top right", "Bottom left", "Bottom right"},
                s.fps ? s.fps_corner + 1 : 0, "The game's frames a second, in a corner of the picture. F4 shows and hides it.");
@@ -734,10 +750,12 @@ MenuResult choose_row(int id, int c, MenuState& s) {
                 break;
             }
             return c == 3 ? MenuResult::FluteSong : MenuResult::None;  // (Play only, not the name)
-        case kRowScreen:
-            if (c < 0 || c > 3) return MenuResult::None;
-            s.layout = ntr::Layout(c);
+        case kRowScreen: {  // (display_guard.hpp: on Switch no Single, and Touch keeps a saved Single)
+            const auto chosen = choose_screen_layout(s.layout, c);
+            if (!chosen) return MenuResult::None;
+            s.layout = *chosen;
             break;
+        }
         case kRowFullscreen: s.fullscreen = c == 1; break;
         case kRowPicture: s.smooth = c == 1; break;
         case kRowHdText: s.hd_text = c == 1; break;
@@ -745,7 +763,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowMinimap: s.minimap = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
-            if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single) return MenuResult::None;
+            if (!minimap_edit_available(s.minimap, s.layout)) return MenuResult::None;
             return MenuResult::MinimapEdit;
         case kRowFps:
             if (c < 0 || c > 4) return MenuResult::None;
@@ -842,7 +860,12 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPromptStyle: s.prompt_style = std::clamp(c, 0, 3); break;
         case kRowButtonText: s.button_text = c == 1; break;
         case kRowButtonIcons: s.button_icons = c == 1; break;
-        case kRowTwoScreen: s.one_camera = c == 1; break;
+        case kRowTwoScreen: {  // (on Switch neither choice changes the saved setting)
+            const auto chosen = choose_one_camera(c);
+            if (!chosen) return MenuResult::None;
+            s.one_camera = *chosen;
+            break;
+        }
         case kRowZeldaMove:
             if (!s.zelda_ok) return MenuResult::None;
             s.zelda_move = c == 1 ? 1 : 0;

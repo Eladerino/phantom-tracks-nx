@@ -7,7 +7,7 @@
 # A game left out is shown as not in the build. Without the Switch toolchain this builds the PC tests and a picture of
 # each screen (tests/).
 cmake_minimum_required(VERSION 3.24)
-project(PhantomTracksGateway VERSION 0.3.0 LANGUAGES CXX)
+project(PhantomTracksGateway VERSION 0.1.0 LANGUAGES CXX)
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 if(NOT CMAKE_BUILD_TYPE)

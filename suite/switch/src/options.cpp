@@ -26,8 +26,10 @@ struct Setting {
 };
 const std::vector<Setting>& settings_list() {
     static const std::vector<Setting> list = {
-        {"Screen", "layout", {{"Touch", "bottom"}, {"Top", "top"}, {"Both", "both"}, {"Single", "single"}}, 0,
-         "Which DS screen fills the picture. Single makes both into one."},
+        // (Single is not on Switch yet: a saved Single is kept in the file, shows and runs as Touch, and only a
+        // change here replaces it, as in the games' own menu.)
+        {"Screen", "layout", {{"Touch", "bottom"}, {"Top", "top"}, {"Both", "both"}}, 0,
+         "Which DS screen fills the picture. Single is not on Switch yet."},
         {"3D resolution", "deko_scale", {{"1x", "1"}, {"2x", "2"}, {"3x", "3"}, {"4x", "4"}}, 1, "Higher is sharper and slower."},
         {"3D textures", "tex_filter", {{"Pixels", "0"}, {"Smooth", "1"}, {"Sharp", "2"}, {"xBR", "3"}}, 1,
          "How textures are drawn larger."},
