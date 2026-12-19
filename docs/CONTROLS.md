@@ -39,7 +39,7 @@ Fixed gamepad inputs, never remapped:
 | Left stick | Move, pointer, selectors, cannon sight |
 | Right stick | Summon and move the pointer, aim items, vehicle camera |
 | LT / RT | Item actions, vehicle speed steps |
-| L3 | Swap screens (map peek in Single layout) |
+| L3 | Swap screens (map peek in Single layout); hold to show or hide the minimap |
 | R3 (hold) | Blow |
 | L3 + R3 (hold) | Shout |
 | Select + Start, or Guide | Program menu |

@@ -198,6 +198,8 @@ public:
     int active_category() const { return category_; }
     void hide();
     void show();
+    // Back from a game: the controllers again from scratch (see the .cpp).
+    void reopen_pads();
     // Headless screenshots (dummy video + software renderer): one composed
     // frame of a synthetic view to a PNG, splash time injected, no GUI.
     bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280, int controls_mode = -1);
@@ -301,6 +303,8 @@ private:
     size_t font_size_ = 0;
     float w_ = 960, h_ = 600;
     std::vector<SDL_Gamepad*> pads_;
+    launcher_ux::PadEcho pad_echo_;  // one press, one action: a controller Windows shows twice (launcher_ux_logic.hpp)
+    void open_pad(SDL_JoystickID id);
     int page_ = 0;       // 0 = Hero, 1 = Settings, 2 = About, 3 = Controller Mapping
     int category_ = 0;   // Category 0..6
     float scroll_y_ = 0; // the Settings or About card scroll offset

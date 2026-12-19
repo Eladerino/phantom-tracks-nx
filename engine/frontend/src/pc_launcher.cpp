@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdio>
 #include <initializer_list>
 
 #include "stb_truetype.h"
@@ -305,10 +306,22 @@ Window::Window(const char* title, const unsigned char* font, size_t font_size) :
 
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
-        for (int i = 0; i < count; i++)
-            if (SDL_Gamepad* pad = SDL_OpenGamepad(ids[i])) pads_.push_back(pad);
+        for (int i = 0; i < count; i++) open_pad(ids[i]);
         SDL_free(ids);
     }
+}
+
+// Opens a gamepad once (SDL also sends "added" for the ones open at the start) and names it in the log, so a bug
+// report shows every controller the launcher saw: one PlayStation controller listed twice is a virtual copy.
+void Window::open_pad(SDL_JoystickID id) {
+    for (SDL_Gamepad* p : pads_)
+        if (SDL_GetGamepadID(p) == id) return;
+    SDL_Gamepad* pad = SDL_OpenGamepad(id);
+    if (!pad) return;
+    pads_.push_back(pad);
+    const char* name = SDL_GetGamepadName(pad);
+    std::fprintf(stderr, "launcher: controller %u: %s (vendor %04x, product %04x)\n", unsigned(id), name ? name : "?",
+                 unsigned(SDL_GetGamepadVendor(pad)), unsigned(SDL_GetGamepadProduct(pad)));
 }
 
 Window::~Window() {
@@ -320,6 +333,27 @@ Window::~Window() {
     if (soft_) SDL_DestroyTexture(soft_);
     if (renderer_) SDL_DestroyRenderer(renderer_);
     if (window_) SDL_DestroyWindow(window_);
+}
+
+// Back from a game. The launcher waited without reading its controllers the whole time the game ran, and on Windows
+// it heard nothing from them after (remapping did nothing until it was restarted). So close them, restart SDL's
+// controller support, drop what piled up meanwhile (the game's presses, its hidden window's keys), and open every
+// controller again, as at the start.
+void Window::reopen_pads() {
+    for (SDL_Gamepad* pad : pads_) SDL_CloseGamepad(pad);
+    pads_.clear();
+    SDL_QuitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+    SDL_PumpEvents();
+    SDL_FlushEvents(SDL_EVENT_KEY_DOWN, SDL_EVENT_KEY_UP);
+    SDL_FlushEvents(SDL_EVENT_JOYSTICK_AXIS_MOTION, SDL_EVENT_GAMEPAD_STEAM_HANDLE_UPDATED);
+    listening_ds_ = listening_extra_ = listening_action_ = -1;
+    pad_echo_ = {};
+    int count = 0;
+    if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
+        for (int i = 0; i < count; i++) open_pad(ids[i]);
+        SDL_free(ids);
+    }
 }
 
 void Window::hide() {
@@ -2096,7 +2130,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
     }
 
     // Legend & Presets at bottom of left card
-    const char* stick_note = !vehicle ? "L3: Swap screens  ·  R3: Blow  ·  L3 + R3: Shout"
+    const char* stick_note = !vehicle ? "L3: Swap screens (hold: minimap)  ·  R3: Blow  ·  L3 + R3: Shout"
                              : vset == ntr::VehicleSet::Train ? "LT / RT: Lever   ·   R stick / RMB: Look   ·   A: Tap"
                                                               : "LT / RT: Go / Stop   ·   R stick / RMB: Look   ·   A: Cannon";
     text(px + (left_w - text_width(stick_note, kSmall)) * 0.5f, card_y + card_h - 76.0f, stick_note, kSmall, kDim);
@@ -2206,7 +2240,9 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
             const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
             round_rect(s.at, 6, listening ? accent : (hot ? kCardHover : kBg), listening ? 40 : 255);
             round_border(s.at, 6, listening ? accent : kBorder, 255);
-            const std::string lbl = listening ? "Press key..." : key_label(extra_vals[ex]);
+            // (keyboard only: a controller's blow is R3; a controller press here only cancels or says so)
+            const std::string lbl = listening ? (listen_note_.empty() ? std::string("Press a key (keyboard)") : listen_note_)
+                                              : key_label(extra_vals[ex]);
             const float tw = text_width(lbl, kNote);
             text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + (s.at.h - 14.0f) * 0.5f, lbl, kNote,
                  listening ? accent : kText);
@@ -2561,7 +2597,7 @@ void Window::draw_about(const View& view, const std::vector<Stop>& stops, uint32
     entry("zeldaret/ph and zeldaret/st", "The decompilation projects, for names and other facts.");
     entry("melonDS", "For the parts of the DS that are not recompiled.");
     heading("Open source parts");
-    wrapped("TinyCC, LLVM clang and lld, SDL, stb, font8x8, hqx, Hyllian's xBR work, the Inter font, "
+    wrapped("TinyCC, LLVM clang and lld, SDL, stb, font8x8, hqx, Hyllian's xBR work, the Inter and RocknRoll One fonts, "
             "and Kenney's Input Prompts. Android and Windows compiler builds also use work from Termux "
             "and llvm-mingw, with libxml2, zlib, Zstandard, libffi and GNU libiconv.",
             kNote, kMuted, 18.0f);
@@ -2912,6 +2948,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
     }
     if (s.control_extra >= 0) {
         listening_extra_ = s.control_extra;
+        listen_note_.clear();
         listening_ds_ = -1;
         return Action::None;
     }
@@ -3034,7 +3071,7 @@ Action Window::run(View& view) {
                 return Action::Install;
             }
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
-                if (SDL_Gamepad* p = SDL_OpenGamepad(e.gdevice.which)) pads_.push_back(p);
+                open_pad(e.gdevice.which);
                 continue;
             }
             if (e.type == SDL_EVENT_MOUSE_WHEEL && (page_ == 1 || page_ == 2)) {
@@ -3144,8 +3181,20 @@ Action Window::run(View& view) {
                     if (a != Action::None) return a;
                 }
             } else if (e.type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
+                // (the same button from a second gamepad at once: the same press, from a controller shown twice)
+                if (!pad_echo_.accept(e.gbutton.button, uint32_t(e.gbutton.which), SDL_GetTicks())) continue;
+                const bool from_mouse = !keys_;
                 keys_ = true;
                 const int pad_b = map_sdl_pad(static_cast<SDL_GamepadButton>(e.gbutton.button));
+                // From the mouse to the controller: the controller's selection picks up where the mouse is, so A
+                // presses what looks selected (it used to press the page's first control: Back on Controller
+                // Mapping). With the mouse over nothing, the first press only shows the selection. (Home, a game's
+                // page and Launcher options keep their own selection: suite_key.)
+                if (from_mouse && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 &&
+                    !(suite(view) && (page_ == 0 || page_ == 4 || page_ == 5))) {
+                    if (hover_ >= 0 && size_t(hover_) < stops.size()) focus_ = hover_;
+                    else continue;
+                }
                 if (listening_action_ >= 0 && pad_b != ntr::kPadNone) {
                     if (bind_action_pad(view, pad_b)) {
                         listening_action_ = -1;
@@ -3159,6 +3208,13 @@ Action Window::run(View& view) {
                         return Action::ControlsChanged;
                     }
                     listening_ds_ = -1;
+                    continue;
+                }
+                // A keyboard-only row waiting (Mic blow, Lid close, Phantom Zelda): a controller press never navigates
+                // (B used to leave the page). B cancels, as in the in-game menu's key rows; anything else says so.
+                if (listening_extra_ >= 0) {
+                    if (pad_b == ntr::kPadEast) listening_extra_ = -1, listen_note_.clear();
+                    else listen_note_ = "Keyboard key only - B cancels";
                     continue;
                 }
                 if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) {

@@ -96,6 +96,36 @@ VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const R
     return l;
 }
 
+Rect minimap_clear_of_controls(const Rect& mini, const VehicleLayout& l, const Rect& picture) {
+    const auto drawn = [](const Zone& z) {
+        return z.kind != ZoneKind::None && z.kind != ZoneKind::Viewport && z.kind != ZoneKind::DsPassthrough;
+    };
+    const auto touches = [](const Rect& a, const Rect& b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    };
+    if (mini.w <= 0 || mini.h <= 0 || picture.w <= 0 || picture.h <= 0) return mini;
+    bool over = false;
+    for (int i = 0; i < l.count; i++) over |= drawn(l.zones[size_t(i)]) && touches(mini, l.zones[size_t(i)].rect);
+    if (!over) return mini;
+    // The control columns either side of the picture's middle; the minimap goes between them, on its own side.
+    float left_end = picture.x, right_start = picture.x + picture.w;
+    for (int i = 0; i < l.count; i++) {
+        const Zone& z = l.zones[size_t(i)];
+        if (!drawn(z)) continue;
+        if (z.rect.x + z.rect.w / 2 < picture.x + picture.w / 2) left_end = std::max(left_end, z.rect.x + z.rect.w);
+        else right_start = std::min(right_start, z.rect.x);
+    }
+    const float m = picture.h * 0.025f;  // (the minimap's own margin, single_screen.hpp)
+    const float room = right_start - left_end - 2 * m;
+    if (room <= 0) return {};
+    Rect r = mini;
+    if (r.w > room) r.h *= room / r.w, r.w = room;
+    r.x = left_end + m;
+    r.y = std::clamp(r.y, picture.y, std::max(picture.y, picture.y + picture.h - r.h));
+    return r;
+}
+
+
 // ---- TouchZones ----------------------------------------------------------------------------------------------------
 
 TouchZones::Finger* TouchZones::find(uint64_t id) {
