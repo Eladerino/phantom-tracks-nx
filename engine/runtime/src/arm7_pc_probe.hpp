@@ -133,7 +133,7 @@ public:
                          (unsigned long long)frame, 0x02000000u | hw_addr, o, n, size);
                 }
             } else if (const uint32_t d = exec_before(h)) {
-                w_.near++;
+                w_.near_hits++;
                 set(dirty_near_, h);
                 if (logged_near_ < kMaxHitLogs) {
                     logged_near_++;
@@ -159,7 +159,7 @@ public:
         c_.a9w += w_.a9w;
         c_.a9w_same += w_.a9w_same;
         c_.data += w_.data;
-        c_.near += w_.near;
+        c_.near_hits += w_.near_hits;
         c_.exact += w_.exact;
         c_.stale_near += w_.stale_near;
         c_.stale_exact += w_.stale_exact;
@@ -175,8 +175,8 @@ public:
              U(w_.ins[kBios]), U(w_.ins[kMain]), U(w_.ins[kSwram]), U(w_.ins[kWram7]), U(w_.ins[kIo]),
              U(w_.ins[kVwram]), U(w_.ins[kOther]), U(w_.ent[kBios]), U(w_.ent[kMain]), U(w_.ent[kSwram]),
              U(w_.ent[kWram7]), U(w_.ent[kIo]), U(w_.ent[kVwram]), U(w_.ent[kOther]), U(w_.jumps), U(w_.anom),
-             watched_now, U(w_.a9w), U(w_.a9w_same), U(w_.data), U(w_.near), U(w_.exact), U(w_.stale_near),
-             U(w_.stale_exact), U(c_.ins[kMain]), U(c_.exact), U(c_.near), U(c_.stale_near), U(c_.stale_exact),
+             watched_now, U(w_.a9w), U(w_.a9w_same), U(w_.data), U(w_.near_hits), U(w_.exact), U(w_.stale_near),
+             U(w_.stale_exact), U(c_.ins[kMain]), U(c_.exact), U(c_.near_hits), U(c_.stale_near), U(c_.stale_exact),
              U(c_.anom), U(loads_), verdict());
         w_ = Counts{};
         // Every 30 windows (~30 s), the per-page totals since boot for each page the ARM7 has run code in.
@@ -192,7 +192,7 @@ public:
     // was not re-run. PASS-B: the ARM7 runs main RAM code, the ARM9 never changed it. PASS-A: no main RAM execution.
     const char* verdict() const {
         if (c_.stale_exact + c_.stale_near + w_.stale_exact + w_.stale_near) return "FAIL";
-        if (c_.exact + c_.near + w_.exact + w_.near) return "WARN";
+        if (c_.exact + c_.near_hits + w_.exact + w_.near_hits) return "WARN";
         if (c_.ins[kMain] + w_.ins[kMain] + c_.ent[kMain] + w_.ent[kMain]) return "PASS-B";
         return "PASS-A";
     }
@@ -209,7 +209,7 @@ private:
 
     struct Counts {
         uint64_t ins[kRegions] = {}, ent[kRegions] = {};
-        uint64_t jumps = 0, anom = 0, a9w = 0, a9w_same = 0, data = 0, near = 0, exact = 0, stale_near = 0,
+        uint64_t jumps = 0, anom = 0, a9w = 0, a9w_same = 0, data = 0, near_hits = 0, exact = 0, stale_near = 0,
                  stale_exact = 0;
     };
 
