@@ -1535,9 +1535,14 @@ public final class DsPad extends View {
         invalidate();
     }
 
-    /** A controller's L3: the other screen, as the TOP button (landscape; portrait shows both). */
+    /** A controller's L3 tapped: the other screen, as the TOP button (landscape; portrait shows both). */
     public void swapScreens() {
         if (!portrait()) setScreen(otherScreen());
+    }
+
+    /** A controller's L3 held: the minimap on / off, as the MAP button and the menu's "Minimap". */
+    public void toggleMinimap() {
+        setGroup("map", !groupOn("map"));
     }
 
     /** The Controls setting: 0 Auto (the touch controls step aside while a controller is used), 1 Controller (always

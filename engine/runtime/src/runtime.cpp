@@ -281,6 +281,10 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 }
 
 RuntimeImpl::~RuntimeImpl() {
+#ifndef __SWITCH__  // (the hook lives in GPU3D_OpenGL.cpp, not built on Switch)
+    melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
+    melonDS::FfccPost3DContext = nullptr;
+#endif
     if (!options.profile_path.empty()) {
         if (FILE* f = std::fopen(options.profile_path.c_str(), "w")) {
             std::fprintf(f, "# address first_frame last_frame calls cycles (%llu frames)\n", (unsigned long long)frames_);
@@ -773,6 +777,8 @@ void RuntimeImpl::end_frame() {
         frame.wide_layer = drawn_swap ? 0 : 1;
         // (FfccHudSeen and the HUD moves live in GPU2D_OpenGL.cpp, not built on Switch)
         frame.hud_absent = melonDS::FfccHudSeen;
+        // (Bars and blur coming in or going out: the 3D is drawn again with them even if the scene did not change.)
+        if (cinema_ && cinema_->frame(melonDS::FfccHudSeen > 20)) n.GPU.GPU3D.RenderFrameIdentical = false;
         if (melonDS::FfccHudEdges) {
             frame.hud_moves = std::clamp(melonDS::FfccHudMovedCount, 0, 32);
             for (int i = 0; i < frame.hud_moves; i++) {
@@ -1821,11 +1827,31 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #endif
     video_ = s;
     video_applied_ = true;
+#ifndef __SWITCH__
+    if (cinema_) cinema_->forget();
+#endif
     log("video: %s renderer, %dx (%dx%d per screen)%s\n", renderer_name(s.renderer), s.scale,
         (256 + 2 * s.wide_extra) * s.scale, 192 * s.scale,
         s.display_rate  ? ", 3D interpolated to the display's refresh rate"
         : s.interpolate ? ", 3D interpolated to 60 fps"
                         : "");
+}
+
+void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
+#ifdef __SWITCH__
+    (void)bars, (void)depth_of_field;  // (bars and depth of field are drawn by the GL renderer, not built on Switch)
+#else
+    if (!cinema_) {
+        if (!bars && !depth_of_field) return;
+        cinema_ = std::make_unique<GlCinema>();
+        melonDS::FfccPost3DContext = cinema_.get();
+        melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
+            static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
+        };
+    }
+    cinema_->bars_mode = bars;
+    cinema_->dof_mode = depth_of_field;
+#endif
 }
 
 unsigned RuntimeImpl::render_between(double x) {

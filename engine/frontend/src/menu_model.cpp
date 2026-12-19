@@ -209,7 +209,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     MenuRow r = choice(kRowScreen, "display.screen", "Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout),
                        "Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
                        "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                       "minimap. L3 swaps them while you play.");
+                       "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.");
     r.section = "SCREENS";
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
@@ -362,6 +362,22 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
 #endif
+    {
+        r = choice(kRowCinemaBars, "graphics.cinema_bars", "Cinema bars", {"Off", "Cutscenes", "Always"},
+                   s.gpu ? std::clamp(s.cinema_bars, 0, 2) : 0,
+                   "Black bars above and below the 3D picture (down to 2.39:1), behind dialogue text and the HUD.",
+                   {true, s.gpu, s.gpu});
+        r.section = "CINEMA";
+        if (!s.gpu) r.reason = "Needs a GPU renderer.";
+        out.push_back(std::move(r));
+        const bool dof_ok = s.gpu && !s.compute;
+        r = choice(kRowCinemaDof, "graphics.cinema_dof", "Depth of field", {"Off", "Cutscenes", "Always"},
+                   dof_ok ? std::clamp(s.cinema_dof, 0, 2) : 0,
+                   "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
+                   {true, dof_ok, dof_ok});
+        if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+        out.push_back(std::move(r));
+    }
 }
 
 void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
@@ -593,9 +609,9 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
     }
     r = info(kRowInfoButtons, "info.buttons", "Buttons outside this menu",
              s.game == MenuGame::PhantomHourglass
-                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues."
-                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.");
     r.section = "CONTROLS";
     out.push_back(std::move(r));
@@ -798,6 +814,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             if (s.wide) s.wide_mode = kWideModes[c];
             break;
 #endif
+        case kRowCinemaBars:
+            if (c != 0 && !s.gpu) return MenuResult::None;
+            s.cinema_bars = std::clamp(c, 0, 2);
+            break;
+        case kRowCinemaDof:
+            if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.cinema_dof = std::clamp(c, 0, 2);
+            break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:
             if (c == 1 && s.rom_patched) return MenuResult::None;
