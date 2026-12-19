@@ -665,10 +665,56 @@ Settings load_settings(const fs::path& p) {
     return s;
 }
 
-void save_settings(const fs::path& p, const Settings& s) {
+// The keys save_settings writes (this platform's set). A line of the file as it stands whose key is not
+// among them - a key from another build or platform (a PC file's scale= on Switch), or one a future build
+// writes - is kept across the rewrite instead of being silently dropped (audit D-4).
+bool settings_key_written(const std::string& k) {
+    static const char* const kKeys[] = {
+        "action_prompt", "aim_mode", "aim_speed", "arm7_hot", "arm7_idle", "arm7_pc", "blow_key", "boat_map",
+        "button_icons", "button_text", "cart_batch", "choice_select", "deko_diag", "dev", "fixes", "fps",
+        "fps_corner", "frame_rate", "frame_time", "free_cam", "fullscreen", "gx_probe", "gx_worker", "gyro",
+        "hd_text", "item_hold", "join_screens", "key_map", "language", "layout", "lid_key", "menu_pause",
+        "mic_fast", "minimap", "minimap_place", "one_camera", "pad_map", "pad_mode", "pad_play", "perf_log",
+        "pointer_speed", "present_thread", "prompt_style", "renderer", "rtc_batch", "rumble", "sail_speed",
+#ifdef __SWITCH__
+        "deko_scale",
+#else
+        "scale",
+#endif
+        "sea_cam_invert", "ship_controls", "single_minimap_place", "slot", "smooth", "spi_instant", "spu_batch",
+        "stick", "subtitles", "sync_after_frame", "sync_cycles", "tex_filter", "trace_files", "wide", "wide_mode",
+    };
+    for (const char* key : kKeys)
+        if (k == key) return true;
+    return false;
+}
+
+// Written to a .part file and renamed over the old one, with the write checked (the launcher's pattern for
+// its own file, suite/switch/src/options.cpp): a failed write - a full or read-only card - leaves the old
+// settings.ini whole instead of truncated away (audit D-3), and the result says whether it landed.
+bool save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    std::vector<std::string> kept;  // (the lines of the file as it stands that this build does not write)
+    {
+        std::ifstream old(p);
+        std::string line;
+        while (std::getline(old, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const auto eq = line.find('=');
+            if (eq == std::string::npos) {
+                if (!line.empty() && line.front() != '#') kept.push_back(line);  // (a note of the player's own)
+                continue;
+            }
+            if (!settings_key_written(line.substr(0, eq))) kept.push_back(line);
+        }
+    }
+    const fs::path part = p.string() + ".part";
+    std::ofstream f(part, std::ios::trunc);
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        return false;
+    }
     f << "# Phantom Hourglass recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -739,6 +785,20 @@ void save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
+    for (const std::string& line : kept) f << line << "\n";  // (what this build does not write, kept as it was)
+    f.close();
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        fs::remove(part, ec);
+        return false;
+    }
+    fs::remove(p, ec);  // (Horizon does not rename over a file)
+    fs::rename(part, p, ec);
+    if (ec) {
+        std::fprintf(stderr, "settings: cannot put %s in place: %s\n", p.string().c_str(), ec.message().c_str());
+        return false;
+    }
+    return true;
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
