@@ -302,7 +302,9 @@ std::vector<uint8_t> read_file(const fs::path& p) {
     return out;
 }
 
-// Writes through a temporary file, so a crash mid-write never leaves a half-written save.
+// Writes through a temporary file, so a crash mid-write never leaves a half-written save. The old file is
+// renamed aside (to .bak, never deleted) until the new one is in place, so at no point is there no file at
+// all; a write cut short between the renames is recovered at load (recover_save_file below).
 bool write_file_atomic(const fs::path& p, const std::vector<uint8_t>& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
@@ -311,15 +313,49 @@ bool write_file_atomic(const fs::path& p, const std::vector<uint8_t>& data) {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return false;
         f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        f.flush();
         if (!f) return false;
     }
-    // Horizon refuses to rename over an existing file, so the first save (no destination yet) worked and every
-    // later save failed. Remove the old file only after the new one is fully written and closed, so a crash
-    // before this point still leaves the old save intact. (The destination may not exist yet: ignore that.)
+#ifdef __SWITCH__
+    fsdevCommitDevice("sdmc");  // (the .tmp's bytes on the card before anything is renamed)
+#endif
+    // Horizon refuses to rename over an existing file, so the old file moves aside first - and is dropped
+    // only once the new file sits at p. (The destination may not exist yet: ignore that.)
+    const fs::path bak = p.string() + ".bak";
     std::error_code rec;
-    fs::remove(p, rec);
+    fs::remove(bak, rec);  // (a stale one, from a write cut short and since recovered or superseded)
+    const bool had_old = fs::exists(p, rec) && !rec;
+    if (had_old) fs::rename(p, bak, rec);
     fs::rename(tmp, p, ec);
-    return !ec;
+    if (ec) {
+        if (had_old) {  // (put the old file back: a failed write changes nothing)
+            std::error_code uec;
+            fs::rename(bak, p, uec);
+        }
+        return false;
+    }
+#ifdef __SWITCH__
+    fsdevCommitDevice("sdmc");
+#endif
+    if (had_old) fs::remove(bak, rec);
+    return true;
+}
+
+// A write cut short between the renames above leaves the save only in its .tmp (fully written and
+// committed, never renamed in - the renames start only after it is complete) or, one step later, with the
+// previous save in its .bak: put whichever is there back before the game reads the file.
+void recover_save_file(const fs::path& p) {
+    std::error_code ec;
+    if (fs::exists(p, ec) && !ec) return;
+    for (const char* suffix : {".tmp", ".bak"}) {
+        const fs::path left = p.string() + suffix;
+        if (fs::exists(left, ec) && !ec) {
+            fs::rename(left, p, ec);
+            if (!ec) std::fprintf(stderr, "save: recovered %s from %s\n", p.string().c_str(), left.string().c_str());
+            return;
+        }
+        ec.clear();
+    }
 }
 
 // ---- firmware language (DS UserData.Settings bits 0..2): -1 auto (system locale, else English) ---------------------
@@ -4271,6 +4307,7 @@ int main(int argc, char** argv) {
     GameThreadArgs args{&shared, window, &host, std::move(rom), code, {}};
     args.keep_rom = dev || !script_path.empty();  // (developers and test scripts: the dev sandbox)
     shared.can_restart = args.keep_rom;
+    recover_save_file(save_path);  // (a save write cut short last run may have left the save as .tmp/.bak)
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
     args.options.language = resolve_language(settings.language, is_europe);
