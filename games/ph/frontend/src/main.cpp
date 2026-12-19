@@ -548,9 +548,16 @@ Settings load_settings(const fs::path& p) {
     bool has_frame_rate = false, has_legacy_interp = false;
     bool legacy_interp = false;
     while (std::getline(f, line)) {
+        // (a file copied from a PC ends its lines CRLF, and a hand edit may pad the key or the value: neither
+        // may change what a line means - the launcher's reader trims its lines the same way, options.cpp)
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
-        const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+        size_t v0 = 0;
+        while (v0 < v.size() && (v[v0] == ' ' || v[v0] == '\t')) v0++;
+        v.erase(0, v0);
         if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : Layout::Bottom;
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
@@ -579,7 +586,7 @@ Settings load_settings(const fs::path& p) {
             has_legacy_textures = true;
         }
         else if (k == "fixes") s.fixes = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "menu_pause") s.menu_pause = v != "0";
+        else if (k == "menu_pause") s.menu_pause = v == "1";
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -599,7 +606,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "button_text") s.button_text = v == "1";
-        else if (k == "button_icons") s.button_icons = v != "0";
+        else if (k == "button_icons") s.button_icons = v == "1";
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "join_screens") s.join_screens = v == "1";
@@ -631,7 +638,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "ship_controls") s.boat = (s.boat & ~1) | (v == "1" ? 1 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
-        else if (k == "choice_select") s.choice_select = v != "0";
+        else if (k == "choice_select") s.choice_select = v == "1";
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
