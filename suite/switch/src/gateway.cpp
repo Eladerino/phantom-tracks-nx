@@ -1,5 +1,7 @@
 #include "gateway.hpp"
 
+#include "ntr/game_registry.hpp"  // the games' ROM tables and the shared lookup (engine/common)
+
 #include <algorithm>
 #include <cstdint>
 #include <cstdio>
@@ -14,8 +16,8 @@ namespace fs = std::filesystem;
 namespace gateway {
 
 const Game kGames[2] = {
-    {"ph", "Phantom Hourglass", {"AZEE", "AZEP"}, "azee.nds", "azee.sav"},
-    {"st", "Spirit Tracks", {"BKIE", "BKIP"}, "bkie.nds", "bkie.sav"},
+    {"ph", "Phantom Hourglass", {"AZEE", "AZEP"}, "azee.nds", "azee.sav", "AZEE", -1},
+    {"st", "Spirit Tracks", {"BKIE", "BKIP"}, "bkie.nds", "bkie.sav", "BKIE", 0},
 };
 
 namespace {
@@ -112,6 +114,84 @@ private:
     uint64_t len_ = 0;
 };
 
+// ---- the ROM check: the one the games run at boot, run here so the refusal happens at the picker ----
+
+// The pairing, as the games state it: PH's module check is the game code alone (its main.cpp), ST's is
+// the game code and the revision together (its main.cpp, over the same table).
+bool pairs_with_module(const Game& g, const char* code, int revision) {
+    return code && std::string(code) == g.module_code && (g.module_revision < 0 || revision == g.module_revision);
+}
+
+std::string region_base(const char* region) {  // "USA (D-pad patch)" -> "USA"
+    std::string r = region ? region : "";
+    if (const size_t p = r.find(" ("); p != std::string::npos) r.erase(p);
+    return r;
+}
+
+// What the check found, named as the picker names it: the variant, with its revision where that is the
+// point. `code` is the dump's game code (the table entry's, or the header's for an unlisted dump).
+std::string found_name(const Game& g, const char* code, int revision, const ntr::KnownRom* k) {
+    if (code && std::string(code) == g.codes[1])  // the Europe code
+        return "Europe" + (revision > 0 ? " (Rev " + std::to_string(revision) + ")" : "");
+    if (revision > 0) return "Rev " + std::to_string(revision);
+    return k ? region_base(k->region) : "USA";
+}
+
+// The dump this build takes, from the module's own entry in the game's table (never a second list).
+std::string supported_name(const Game& g, std::span<const ntr::KnownRom> table) {
+    for (const ntr::KnownRom& r : table)
+        if (r.supported && pairs_with_module(g, r.game_code, r.revision)) {
+            std::string s = region_base(r.region);
+            if (g.module_revision >= 0) s += " (Rev " + std::to_string(g.module_revision) + ")";
+            return s;
+        }
+    return g.module_revision >= 0 ? "USA (Rev " + std::to_string(g.module_revision) + ")" : "USA";
+}
+
+void check_rom(Status& s, const Game& g) {
+    const ntr::GameDescriptor* d = ntr::game::find_game(g.id);
+    const std::span<const ntr::KnownRom> table = d ? d->known_roms : std::span<const ntr::KnownRom>{};
+    s.rom_supported = supported_name(g, table);
+    const auto not_recognised = [&] {
+        s.rom_state = Rom::Unknown;
+        s.rom_note = "This dump is not recognised. The supported dump is " + s.rom_supported + ".";
+    };
+    // The header: the game code (find_rom has matched it to this game) and the ROM version byte (0x1E).
+    char header[0x20] = {};
+    {
+        File f(std::fopen(s.rom.string().c_str(), "rb"));
+        if (!f || std::fread(header, 1, sizeof header, f.get()) != sizeof header) return not_recognised();
+    }
+    const std::string code(header + 12, 4);
+    const int revision = uint8_t(header[0x1E]);
+    // The whole dump, looked up exactly as the game looks it up at boot: engine/common's shared lookup
+    // over this game's own table (by SHA-1, else by CRC-32 and size for the entries without a SHA-1).
+    std::vector<uint8_t> bytes;
+    {
+        std::ifstream f(s.rom, std::ios::binary | std::ios::ate);
+        const std::streamoff size = f ? static_cast<std::streamoff>(f.tellg()) : std::streamoff(-1);
+        if (size > 0) {
+            bytes.resize(size_t(size));
+            f.seekg(0);
+            if (!f.read(reinterpret_cast<char*>(bytes.data()), size)) bytes.clear();
+        }
+    }
+    const ntr::KnownRom* k = bytes.empty() ? nullptr : ntr::game::find_known_rom_in(table, bytes);
+    if (k && k->supported && pairs_with_module(g, k->game_code, k->revision)) {
+        s.rom_state = Rom::Ok;  // a supported dump: the picker shows exactly what it showed before
+        return;
+    }
+    if (k || !pairs_with_module(g, code.c_str(), revision)) {
+        // Listed but not this build's release, or unlisted but its header names a release this build
+        // does not take: the game refuses either at boot, so the picker refuses here, once, in words.
+        s.rom_state = Rom::Refused;
+        s.rom_found = k ? found_name(g, k->game_code, k->revision, k) : found_name(g, code.c_str(), revision, nullptr);
+        s.rom_note = s.rom_found + " dump, not supported yet. The supported dump is " + s.rom_supported + ".";
+        return;
+    }
+    not_recognised();
+}
+
 }  // namespace
 
 std::string sha256_hex(const std::string& data) {
@@ -168,6 +248,7 @@ Status look(const Places& at, const Game& g) {
             s.program = Program::Ready;
     }
     s.rom = find_rom(at, g);
+    if (!s.rom.empty()) check_rom(s, g);
     std::error_code ec;
     for (const char* code : g.codes) {
         std::string name = code;

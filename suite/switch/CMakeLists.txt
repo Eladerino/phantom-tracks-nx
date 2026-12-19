@@ -22,6 +22,19 @@ file(GLOB art CONFIGURE_DEPENDS ${scenes}/*.qoi)
 add_library(gateway_core STATIC src/gateway.cpp src/canvas.cpp src/screens.cpp src/title_music.cpp src/jukebox.cpp src/options.cpp src/launcher_ux.cpp)
 target_include_directories(gateway_core PUBLIC src PRIVATE ${NTR_REPO_DIR}/engine/third_party/stb)
 
+# The games' own ROM tables and the shared lookup, through the engine's common path (engine/common in its
+# suite configuration: both games' tables), so the picker runs the same SHA-1 check the games run at boot
+# instead of trusting the header alone. Only the identification sources are taken (not rom.cpp/blz.cpp:
+# nothing here opens a ROM as a Rom). The definition is the common library's own suite switch.
+target_sources(gateway_core PRIVATE
+  ${NTR_REPO_DIR}/engine/common/src/sha1.cpp
+  ${NTR_REPO_DIR}/engine/common/src/known_roms.cpp
+  ${NTR_REPO_DIR}/engine/common/src/game_registry.cpp
+  ${NTR_REPO_DIR}/games/ph/game/known_roms.cpp
+  ${NTR_REPO_DIR}/games/st/game/known_roms.cpp)
+target_compile_definitions(gateway_core PRIVATE NTR_SUITE_BUILD=1)
+target_include_directories(gateway_core PUBLIC ${NTR_REPO_DIR}/engine/common/include)
+
 if(NOT CMAKE_SYSTEM_NAME STREQUAL "NintendoSwitch")
   enable_testing()
   add_executable(test_gateway tests/test_gateway.cpp)

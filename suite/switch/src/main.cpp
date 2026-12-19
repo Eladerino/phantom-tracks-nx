@@ -298,6 +298,10 @@ int main(int argc, char** argv) {
             v.page = true;
             return say("No ROM: put your own dump on the card first", true), false;
         }
+        if (v.status[v.game].rom_state == Rom::Refused || v.status[v.game].rom_state == Rom::Unknown) {
+            v.page = true;  // the refusal is the picker's, with the one message: the game never starts
+            return say(v.status[v.game].rom_note, true), false;
+        }
         if (!envHasNextLoad()) return say("This launcher cannot start another program: open the NRO from hbmenu", true), false;
         if (continue_game && !v.status[v.game].resume) return say("Nothing to continue from", true), false;
         music.puzzle(v.game);  // accepted, once, as the transition begins; it never delays the load
