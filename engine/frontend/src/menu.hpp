@@ -16,6 +16,7 @@
 #include <vector>
 
 #include "menu_model.hpp"
+#include "pad_icons.hpp"
 
 namespace ntr {
 
@@ -35,9 +36,11 @@ struct MenuRepeat {
 // (Inline: the menu's tests link no SDL.)
 inline std::array<int, 4> menu_pad_face(SDL_Gamepad* pad) {
     std::array<int, 4> face{1, 2, 3, 4};  // (no controller: the Xbox letters, as the bindings start)
+#ifndef __SWITCH__
     if (!pad) return face;
+#endif
     for (int i = 0; i < 4; i++)
-        face[size_t(i)] = int(SDL_GetGamepadButtonLabel(pad, SDL_GamepadButton(SDL_GAMEPAD_BUTTON_SOUTH + i)));
+        face[size_t(i)] = int(icons::face_label(pad, SDL_GamepadButton(SDL_GAMEPAD_BUTTON_SOUTH + i)));
     return face;
 }
 
@@ -76,8 +79,8 @@ public:
     // wheel, keys and buttons do). -1: none, the list follows the row chosen. pin_where: the tab and page it is for.
     int scroll_pin = -1, ach_scroll_pin = -1, pin_where = -1;
     bool pad_hints = false;          // the footer names the gamepad's buttons (else the keyboard's keys)
-    icons::Family pad_family = icons::Family::Xbox;  // the controller last pressed: whose icons it has (pad_icons.hpp)
-    std::array<int, 4> pad_face{1, 2, 3, 4};  // the controller last pressed: its face buttons' letters (menu_pad_face)
+    icons::Family pad_family = icons::pad_family(nullptr);  // the controller last pressed: whose icons it has (pad_icons.hpp)
+    std::array<int, 4> pad_face = menu_pad_face(nullptr);  // the controller last pressed: its face buttons' letters (menu_pad_face)
 
     static constexpr int kPopupSlot = 1 << 20;        // States: a slot's Load / Save here
     static constexpr int kPopupTrophies = kPopupSlot + 1;  // Trophies: the icons' download, their key, Reset
@@ -89,6 +92,10 @@ public:
     bool on_tab(MenuTab t) const { return tab == int(t); }
     // Opened (or closed): back to the first level, nothing waiting (the tab stays).
     void reset();
+    // The startup Continue offer: show the Game tab with Continue chosen, if there is a resume state.
+    // False, changing nothing, when there is none. The chord that opens the menu stays the menu's bind;
+    // this only decides where that first opening lands.
+    bool focus_continue(const MenuState& s);
 
     MenuResult key(SDL_Scancode key, MenuState& s);
     // While `capture` waits: the gamepad button (or -1) or key (or 0) pressed. Esc cancels; a reserved pad button

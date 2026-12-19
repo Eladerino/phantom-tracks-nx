@@ -194,6 +194,7 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
     save_requested_ = false;
     save_wait_frames_ = 0;
     nds->ARM9Timestamp = u64(cpu.cycles);
+    if (gx_) gx_->settle();  // (not a blended scene's polygon list)
     melonDS::Savestate st(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for all of it)
     if (!nds->DoSavestate(&st) || st.Error) {
         log("state: melonDS could not save its state\n");
@@ -274,6 +275,7 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     };
 
     const u32 shift_now = nds->ARM9ClockShift;
+    if (gx_) gx_->settle();
     melonDS::Savestate backup(24u << 20);
     if (!nds->DoSavestate(&backup) || backup.Error) return error = "the console's state could not be kept", false;
     loading_state = true;  // (melonDS writes the state's save memory out as it loads: not to the player's file)
@@ -315,6 +317,7 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     cpu.cycles = int64_t(nds->ARM9Timestamp);
     cpu.next_event = 0;
     map_pages();
+    if (arm7pc_) arm7pc_->invalidate_run();  // (--arm7-pc: the ARM7's PC moved without a JumpTo)
     for (const auto& [ctx, slot_value] : fixups) {
         ntr_wr32(&cpu, ctx + kCtxPcPlus4, slot_value);
         resume_pcs_.insert(slot_value - 4);

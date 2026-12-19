@@ -27,6 +27,8 @@ public:
     std::string version() const { return version_; }
     // The runtime's GPU renderer can run on this context (on a phone: OpenGL ES 3.2, see gles_compat.hpp).
     bool gpu_ok() const { return gpu_ok_; }
+    // Set whether a GPU renderer can run (Switch: the deko3d backend reports its apply_video outcome here).
+    void set_gpu_ok(bool ok) { gpu_ok_ = ok; }
     // The phone in the background: its window's surface goes, so the context is let go meanwhile.
     void release();
     bool acquire();
@@ -107,6 +109,11 @@ public:
     void end();
     // How long the last end()'s swap took (ms): long when the GPU is behind (the frame timing log, perf_log.hpp).
     double last_swap_ms() const { return swap_ms_; }
+    // How many draw calls the last frame took, its wait for a free window buffer and its screens' upload (ms): the
+    // presenter's log.
+    int last_draws() const { return frame_draws_; }
+    double last_acquire_ms() const { return acquire_ms_; }
+    double last_upload_ms() const { return double(upload_ns_) / 1e6; }
 
     // Save state pictures: both screens (256 x 384, 0xAARRGGBB, top then bottom) of slot 0-11, kept in a texture;
     // thumbnail() draws one screen of one (layer 0 top, 1 bottom).
@@ -130,7 +137,30 @@ private:
         int w = 0, h = 0, xoff = 0, yoff = 0;
         bool empty = true;
     };
+    // The vertices of a draw. Every draw is in triangles of these, `color` red first.
+    struct Vertex {
+        float x, y, u, v;
+        uint32_t color;
+    };
+    // A quad in color_, drawn at once, or with the others of a Batch: a text's letters in one draw, not one each (a
+    // page of HD text was hundreds of draws, each with its own buffer write). A batch keeps one mode, texture and
+    // scissor: flush() before those change.
     void quad(const Rect& r, float u0, float v0, float u1, float v1);
+    void set_color(uint32_t argb);
+    void flush();
+    struct Batch {
+        explicit Batch(GlPresenter& p) : p_(p), outer_(p.batching_) { p.batching_ = true; }
+        ~Batch() {
+            p_.flush();  // (an inner batch too: the outer one binds its own texture again after it)
+            p_.batching_ = outer_;
+        }
+        Batch(const Batch&) = delete;
+        Batch& operator=(const Batch&) = delete;
+
+    private:
+        GlPresenter& p_;
+        bool outer_;
+    };
     void reset_hd_atlas(float px_height);
     const HdAtlasGlyph* get_hd_glyph(uint16_t codepoint);
     const HdAtlasGlyph* ui_glyph(uint32_t codepoint, int px);  // (the menu's atlas: each size its own glyphs)
@@ -147,6 +177,8 @@ private:
     static constexpr int kThumbLayers = 24;
     static constexpr int kHdAtlasSize = 1024;
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
+    std::vector<uint32_t> soft_last_[2];  // Switch unchanged-screen upload skip
+    int soft_scale_ = 1;  // (Switch: soft_tex_'s size is (256 x 192) * this, the frames' Frame::scale (deko3d upscaled))
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
@@ -177,7 +209,15 @@ private:
     std::vector<HdGlyph> hd_scratch_;
     mutable unsigned checked_frame_texture_ = 0;
     mutable bool checked_frame_texture_valid_ = true;
-    int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_color_ = -1, u_tex_ = -1, u_font_ = -1;
+    static constexpr size_t kVertexRoom = 6 * 2048;
+    std::vector<Vertex> vertices_;  // (waiting for flush())
+    size_t vbo_used_ = 0;
+    uint32_t color_ = 0xFFFFFFFFu;
+    bool batching_ = false;
+    int draws_ = 0, frame_draws_ = 0;
+    double acquire_ms_ = 0;
+    uint64_t upload_ns_ = 0;
+    int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_tex_ = -1, u_font_ = -1;
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
     float shift_ = 0;  // (ui_layer's dy)
     int width_ = 1, height_ = 1;

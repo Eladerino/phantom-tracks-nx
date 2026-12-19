@@ -49,13 +49,16 @@ endif()
 ntr_validate_rom("${${ntr_rom_var}}" ${NTR_GAME_PREFIX_UPPER}_ROM_CODE ${NTR_GAME_PREFIX_UPPER}_ROM_SHA1)
 ntr_rom_config("${${NTR_GAME_PREFIX_UPPER}_ROM_SHA1}" "${${NTR_GAME_PREFIX_UPPER}_ROM_CODE}"
                ${NTR_GAME_PREFIX_UPPER}_CONFIG_CODE)
+if(PH_SWITCH)  # (each game's own folder on the card: settings, saves, ROM, logs, deko3d's shader cache)
+  add_compile_definitions("NTR_SWITCH_DIR=\"sdmc:/switch/${NTR_GAME_PREFIX}-recomp\"")
+endif()
 include(${NTR_ENGINE_DIR}/cmake/BuildMetadata.cmake)
 include(${NTR_ENGINE_DIR}/cmake/DevSave.cmake)
 
 add_subdirectory(${NTR_ENGINE_DIR}/common common)
 option(${NTR_GAME_PREFIX_UPPER}_SHELL
        "Android: a shell APK that builds the game on the phone (recompiler + TinyCC inside, no game)" OFF)
-if(NOT ANDROID)  # (the phone build takes the game's C from a PC build: no recompiler or tools there)
+if(NOT ANDROID AND NOT PH_SWITCH)  # (the phone and the Switch take the game's C from a PC build: no recompiler or tools there)
   add_subdirectory(${NTR_ENGINE_DIR}/recompiler recompiler)
   add_subdirectory(${NTR_ENGINE_DIR}/tools tools)
 elseif(${NTR_GAME_PREFIX_UPPER}_SHELL)  # (the shell APK recompiles on the phone)

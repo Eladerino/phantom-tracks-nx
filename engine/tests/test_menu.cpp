@@ -1057,6 +1057,27 @@ void button_words() {
     CHECK(key_word("A", true, s) == "Bottom" && pad_value("bind.pad.a") == "Bottom");
 }
 
+// The startup Continue offer: the overlay chord still opens the menu, but that opening lands on Continue.
+void continue_offer() {
+    for (const MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState s = full_state(game);
+        Menu m;
+        m.tab = int(MenuTab::Graphics), m.focus = 5, m.page = MenuPage::Main;
+        CHECK(m.focus_continue(s));
+        CHECK(m.on_tab(MenuTab::Game) && m.page == MenuPage::Main);
+        const std::vector<MenuRow> r = m.rows(s);
+        CHECK(m.focus >= 0 && m.focus < int(r.size()) && r[size_t(m.focus)].id == kRowContinue);
+        m.open = true;
+        CHECK(m.key(SDL_SCANCODE_RETURN, s) == MenuResult::Continue);
+        // No resume state: nothing moves, so an ordinary chord keeps the menu as it was left.
+        s.resume_time.clear();
+        Menu left;
+        left.tab = int(MenuTab::Graphics), left.focus = 5;
+        CHECK(!left.focus_continue(s));
+        CHECK(left.on_tab(MenuTab::Graphics) && left.focus == 5);
+    }
+}
+
 }  // namespace
 
 // The action prompt's small letters (crisp_bitmap): a stem is solid from edge to edge, with nothing half covered beside it.
@@ -1104,6 +1125,7 @@ int main(int argc, char** argv) {
     MenuLayoutTest::run();
     fuzz();
     button_words();
+    continue_offer();
     crisp_letters();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

@@ -248,8 +248,13 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
+#ifdef __SWITCH__
+               "The screen not shown, small in a corner: drag it with a finger to move it, pinch it to size it, tap it to "
+               "swap the screens (in Single, to look at the map). Not with both screens shown.");
+#else
                "The screen not shown, small in a corner: drag it to move it, click it to swap the screens (in Single, to "
                "look at the map). Not with both screens shown. F6 turns it on and off.");
+#endif
     r.section = "MINIMAP";
     out.push_back(std::move(r));
     r = action(kRowMinimapEdit, "display.minimap_edit", "Move and resize minimap", "Open",
@@ -328,10 +333,18 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                {true, s.gpu, true, s.gpu});
     r.section = "3D";
     out.push_back(std::move(r));
+#ifdef __SWITCH__
+    // (the console's screen is 60 Hz, and deko3d draws no picture between frames)
+    r = choice(kRowFrameRate, "graphics.frame_rate", "3D frame rate", {"Off", "60"},
+               s.frame_rate > 0 || s.interp ? 1 : 0,
+               "Smoother 3D motion: each new 3D scene is blended with the one before. One frame more lag, and more "
+               "work: the game can run slower.");
+#else
     r = choice(kRowFrameRate, "graphics.frame_rate", "3D frame rate", {"Off", "60", "120", "144", "165", "240"},
                s.frame_rate > 0 ? std::clamp(s.frame_rate, 0, 5) : (s.interp ? 1 : 0),
                "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                "faster. Off: as the game draws it. One frame more lag, and more work.");
+#endif
     out.push_back(std::move(r));
 #ifdef __SWITCH__
     r = choice(kRowWide, "graphics.wide", "Widescreen", {"4:3"}, 0, "The DS's own shape.");

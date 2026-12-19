@@ -12,8 +12,16 @@
 
 #include "Args.h"
 #include "GPU.h"
+#ifndef __SWITCH__  // (Switch: GPU_OpenGL.h pulls in PlatformOGL.h, whose MELONDS_GL_HEADER fallback is
+                     // "frontend/glad/glad.h" — devkitA64 GCC keeps the escaped quotes as literal filename
+                     // characters, so the include fails. The OpenGL renderers are not built on Switch and
+                     // every GLRenderer use in this file is already __SWITCH__-guarded.)
 #include "GPU_OpenGL.h"
+#endif
 #include "GPU_Soft.h"
+#ifdef __SWITCH__  // (DekoRenderer is Switch-only: it includes <deko3d.h>. Built always on Switch, Slice 0.)
+#include "deko_renderer.hpp"
+#endif
 #include "NDSCart.h"
 #include "SPU.h"
 #include "gx_hook.hpp"
@@ -22,13 +30,59 @@
 #include "runtime_internal.hpp"
 
 namespace melonDS {
+#ifdef __SWITCH__
+extern int FfccSmoothTex;  // deko_renderer3d.cpp: 0 off, 1 smooth, 2 sharp, 3 xBR
+#endif
 extern int FfccComputeOutputWidth;
+// (frame-time probe, sys split: third_party/CMakeLists.txt patches NDS.cpp to time each fired scheduler event
+// inside RunSystem into these arrays — raw clock ticks (ntr::ftclock::kHz per second) per event id since boot,
+// read-and-reset by report_frame_time(). The flag gates the clock reads, so the probe costs nothing when it is
+// off. The array was double seconds (FfccEventTime) before the probe moved to raw ticks; it is renamed with the
+// type change so a stale patched NDS.cpp fails to link instead of being read as the wrong type.)
+extern bool FfccFrameTimeEvents;
+extern u64 FfccEventTicks[];
+extern u64 FfccEventCalls[];
+extern u64 FfccEventFuncCalls[][MaxEventFunctions];  // (event split: firings per id and handler)
+// (--arm7-pc probe: third_party/CMakeLists.txt patches ARMv4::JumpTo to call this with R[15] before the jump and the
+// target, bit 0 = Thumb. Null = off: one load and compare per ARM7 jump.)
+extern void (*FfccArm7JumpHook)(void* context, u32 r15, u32 to);
+extern void* FfccArm7JumpHookContext;
+extern s32 FfccMaxIterationCycles;  // (sync interval: NDS.cpp NextTarget cap, settings sync_cycles)
+extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, settings rtc_batch)
+extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, settings spu_batch)
+extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, settings spi_instant)
+extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, settings mic_fast)
+
+// ARM7 idle-loop skip (arm7_idle.hpp): called by the patched ARMv4::Execute at every instruction boundary while
+// FfccArm7IdleN > 0. True = the ARM7 sits in a proven fixed point: jump to the slice target.
+bool FfccArm7IdleCheck(ARMv4* a) {
+    auto& st = ntr::arm7idle::state;
+    const u32 pc = a->R[15];
+    for (int i = 0; i < FfccArm7IdleN; i++) {
+        ntr::arm7idle::Cand& c = st.cands[i];
+        if (c.r15 != pc) continue;
+        st.arrivals++;
+        if (c.armed && c.slice == st.slice && c.touch != FfccArm7Touch) st.repeat_touch++;
+        else if (c.armed && c.slice == st.slice && (c.cpsr != a->CPSR || std::memcmp(c.regs, a->R, sizeof c.regs) != 0))
+            st.repeat_regs++;
+        if (c.armed && c.slice == st.slice && c.touch == FfccArm7Touch && c.cpsr == a->CPSR &&
+            std::memcmp(c.regs, a->R, sizeof c.regs) == 0) {
+            c.skips++;
+            st.skips++;
+            if (a->NDS.ARM7Target > a->NDS.ARM7Timestamp) st.skipped_cycles += a->NDS.ARM7Target - a->NDS.ARM7Timestamp;
+            c.armed = false;
+            return true;
+        }
+        c.armed = true;
+        c.slice = st.slice;
+        c.touch = FfccArm7Touch;
+        c.cpsr = a->CPSR;
+        std::memcpy(c.regs, a->R, sizeof c.regs);
+        return false;
+    }
+    return false;
+}
 extern int FfccDrawnScreenSwap;
-extern s32 FfccMaxIterationCycles;  // (NDS.cpp: the NextTarget cap, option sync_cycles)
-extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, option rtc_batch)
-extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, option spu_batch)
-extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, option spi_instant)
-extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, option mic_fast)
 }
 
 namespace ntr {
@@ -81,6 +135,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     }
 
     set_fast_cart(options.fast_cart);
+    melonDS::FfccCartBatch = options.cart_batch;
     // (sync_after_frame: melonDS's 64 through the boot handshakes — in PH they livelock at 256, the ARM7
     // spinning in the BIOS with the ARM9 waiting on it — then the setting from that frame on, in end_frame)
     melonDS::FfccMaxIterationCycles = options.sync_after_frame ? 64 : std::clamp(options.sync_cycles, 16, 4096);
@@ -96,7 +151,10 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
     melonDS::NDSArgs args;
+#ifndef JIT_ENABLED
+    // (JIT off: the ARM7 stays on the interpreter, exactly as before this spike.)
     args.JIT = std::nullopt;
+#endif
     args.OutputSampleRate = 48000.0;
     {
         // The language the game plays in: the firmware's setting, in both copies of the user data.
@@ -128,6 +186,23 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     }
     nds = std::make_unique<RecompNDS>(std::move(args), this);
 
+    // (ARM7 JIT spike: upstream sets NDS::Current in RunFrame, which the fork never calls, and the
+    // Switch fault handler routes through it — a null Current would deref null on the first fastmem
+    // fault. The NDS is advanced only on the game thread (game_thread -> run() -> poll/halt ->
+    // advance()), and Current is thread-local, so one assignment here covers the fault path. Setting
+    // it unconditionally is harmless when the JIT is off: nothing reads it then.)
+    melonDS::NDS::Current = nds.get();
+#ifdef JIT_ENABLED
+    // The JIT's code memory is mapped in the Compiler ctor; a null JitRWStart means the mapping
+    // failed and the JIT must never run — the advance loop falls back to the interpreter instead.
+    jit_ok_ = nds->JIT.JITCompiler.JitRWStart != nullptr;
+    if (!jit_ok_) log("JIT: code memory did not map, ARM7 stays on the interpreter\n");
+#endif
+
+    // --frame-time (sys split): melonDS times each fired scheduler event inside RunSystem only while this is set.
+    melonDS::FfccFrameTimeEvents = options.frame_time;
+    if (options.frame_time) calibrate_probe_clock();
+
     melonDS::NDSCart::NDSCartArgs cart_args;
     if (!options.save_data.empty()) {
         cart_args.SRAMLength = u32(options.save_data.size());
@@ -138,10 +213,39 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
     nds->Reset();
+    if (options.arm7_hot) {
+        arm7hot_ = std::make_unique<Arm7HotProbe>(&ntr::log);
+        log("arm7-hot: probe on (settings arm7_hot=1 or --arm7-hot; summary every %llu frames)\n",
+            (unsigned long long)Arm7HotProbe::kFrames);
+    }
+    if (options.arm7_pc) {
+        // --arm7-pc: after Reset (which sets MainRAMMask), before SetupDirectBoot (whose JumpTo to the ARM7 entry
+        // point opens the first run). write_pages_ does not exist yet: map_pages() applies the watch list below.
+        arm7pc_ = std::make_unique<Arm7PcProbe>(nds->MainRAMMask, &ntr::log);
+        melonDS::FfccArm7JumpHookContext = this;
+        melonDS::FfccArm7JumpHook = &RuntimeImpl::arm7pc_jump_hook;
+        const auto& h = nds->NDSCartSlot.GetCart()->GetHeader();
+        log("arm7-pc: hdr arm7.rom=%08x arm7.ram=%08x arm7.entry=%08x arm7.size=%08x mainmask=%08x jit=%d "
+            "near=%u (probe on: settings arm7_pc=1 or --arm7-pc; one win line every 60 frames)\n",
+            h.ARM7ROMOffset, h.ARM7RAMAddress, h.ARM7EntryAddress, h.ARM7Size, nds->MainRAMMask,
+#ifdef JIT_ENABLED
+            jit_ok_ ? 1 : 0,
+#else
+            0,
+#endif
+            Arm7PcProbe::kNearBytes);
+#ifdef JIT_ENABLED
+        if (jit_ok_)
+            log("arm7-pc: WARNING the ARM7 JIT is active: compiled blocks branch without JumpTo, the counts undercount "
+                "and the verdict is not valid. Fly this probe on the default (interpreter) build.\n");
+#endif
+    }
     apply_cpu_speed(options.cpu_speed);
     nds->SetupDirectBoot("game.nds");
     nds->Start();
+    log("[diag] Runtime: apply_video %s...\n", renderer_name(options.video.renderer));
     apply_video(options.video);
+    log("[diag] Runtime: apply_video done\n");
     if ((options.gx_probe || options.gx_check || options.gx_dump_at_frame) && !gx_) gx_ = std::make_unique<gx::Streams>(nds->GPU.GPU3D);
     if (gx_) {
         gx_->probe = options.gx_probe;
@@ -231,6 +335,32 @@ void RuntimeImpl::map_pages() {
     write_pages_ = read_pages_;
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
+    // --arm7-pc: the pages the ARM7 has run code in stay off the ARM9 store fast path (every remap rebuilds it).
+    if (arm7pc_) {
+        arm7pc_->for_each_watched([this](u32 p) { arm7pc_unmap(p); });
+        arm7pc_->new_watch.clear();
+    }
+}
+
+void RuntimeImpl::arm7pc_jump_hook(void* context, u32 r15, u32 to) {
+    RuntimeImpl* self = static_cast<RuntimeImpl*>(context);
+    self->arm7pc_->on_jump(r15, to);
+    if (!self->arm7pc_->new_watch.empty()) self->arm7pc_apply_watch();
+}
+
+void RuntimeImpl::arm7pc_apply_watch() {
+    if (write_pages_.size() == (1u << 20))  // (before the first map_pages, map_pages applies them)
+        for (u32 p : arm7pc_->new_watch) arm7pc_unmap(p);
+    arm7pc_->new_watch.clear();
+}
+
+// Every mirror of physical main RAM page `page` in 0x02000000-0x02FFFFFF whose store goes straight to that page (a
+// DTCM page over it keeps its own mapping: the ARM9's DTCM stores never reach main RAM).
+void RuntimeImpl::arm7pc_unmap(u32 page) {
+    melonDS::NDS& n = *nds;
+    u8* const host = n.MainRAM + (u32(page) << 12);
+    for (u32 a = 0x02000000u + (u32(page) << 12); a < 0x03000000u; a += n.MainRAMMask + 1)
+        if (write_pages_[a >> 12] == host) write_pages_[a >> 12] = nullptr;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -254,18 +384,21 @@ u32 RuntimeImpl::bus_read8(u32 a) {
 void RuntimeImpl::bus_write32(u32 a, u32 v) {
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 4);
     nds->ARM9Timestamp = u64(cpu.cycles);
+    if (arm7pc_ && arm7pc_->watched(a)) arm7pc_->on_a9_write(a, 4, v, nds->MainRAM);  // (--arm7-pc: before the store)
     nds->ARM9Write32(a, v);
     sync_after_io(a);
 }
 void RuntimeImpl::bus_write16(u32 a, u32 v) {
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 2);
     nds->ARM9Timestamp = u64(cpu.cycles);
+    if (arm7pc_ && arm7pc_->watched(a)) arm7pc_->on_a9_write(a, 2, v, nds->MainRAM);  // (--arm7-pc: before the store)
     nds->ARM9Write16(a, u16(v));
     sync_after_io(a);
 }
 void RuntimeImpl::bus_write8(u32 a, u32 v) {
     if (options.trace_files && (a & ~0xFu) == 0x040001A0u) trace_cart_write(a, v, 1);
     nds->ARM9Timestamp = u64(cpu.cycles);
+    if (arm7pc_ && arm7pc_->watched(a)) arm7pc_->on_a9_write(a, 1, v, nds->MainRAM);  // (--arm7-pc: before the store)
     nds->ARM9Write8(a, u8(v));
     sync_after_io(a);
 }
@@ -313,6 +446,24 @@ void RuntimeImpl::advance() {
     if (u64(cpu.cycles) > n.ARM9Timestamp) n.ARM9Timestamp = u64(cpu.cycles);
     // (Asleep, the ARM9 is stopped as well: time goes by a frame at a time until the DS wakes.)
     const u32 arm9_stall = melonDS::CPUStop_DMA9 | melonDS::CPUStop_GXStall | melonDS::CPUStop_Sleep;
+    // --frame-time (sys split): chain one clock through this call's sections, pausing around end_frame()
+    // below. Each boundary read ends one section and starts the next, so N sections cost N+1 reads instead
+    // of 2N; the delta also accumulates into advance, so advance stays the exact sum of its sections (the
+    // host callbacks and the pace wait inside end_frame are not emulation; counting them here would make
+    // ARM9 = emu - advance go negative by a whole wait). The sections: the DMA9 stall, RunTimers(0),
+    // GPU3D, the ARM7 loop (Execute / DMA7 / RunTimers(1) per iteration), RunSystem, and the tail (other).
+    // (ft_advance_calls_ counts timed segments: one per advance() call, plus one more per frame boundary
+    // inside it.)
+    // (raw clock ticks: ftclock::now() is one counter read, see ft_clock.hpp; converted to seconds per window)
+    u64 adv_t0 = 0;
+    auto ft_tick = [&](u64& acc) {
+        const u64 now = ftclock::now();
+        const u64 d = now - adv_t0;
+        acc += d;
+        ft_advance_t_ += d;
+        adv_t0 = now;
+    };
+    if (options.frame_time) adv_t0 = ftclock::now();
     while (n.ARM9Timestamp >= n.ARM9Target || (n.CPUStop & arm9_stall)) {
         if (n.CPUStop & melonDS::CPUStop_Sleep) {
             sleep_frame();
@@ -321,12 +472,29 @@ void RuntimeImpl::advance() {
         if (n.CPUStop & melonDS::CPUStop_GXStall) {
             int32_t cycles = n.GPU.GPU3D.CyclesToRunFor();
             n.ARM9Timestamp = std::min(n.ARM9Target, n.ARM9Timestamp + (u64(cycles) << n.ARM9ClockShift));
+            // (a few nanoseconds of bookkeeping, untimed: it lands in the RunTimers(0) section below)
         } else if (n.CPUStop & melonDS::CPUStop_DMA9) {
             for (int i = 0; i < 4; i++)
                 if (!(n.CPUStop & melonDS::CPUStop_GXStall)) r.dma(i).Run();
+            // --frame-time: the DMA9 stall, timed only when it happens (rare: only while the ARM9 waits on DMA).
+            if (options.frame_time) {
+                ft_tick(ft_dma_t_);
+                ft_dma_calls_++;
+            }
         }
         n.RunTimers(0);
-        n.GPU.GPU3D.Run();
+        if (options.frame_time) {
+            ft_tick(ft_tmr_t_);
+            ft_tmr_calls_++;
+        }
+        if (options.frame_time) {
+            // The 3D engine step: the GX FIFO plus the software rasterization when a frame completes.
+            n.GPU.GPU3D.Run();
+            ft_tick(ft_gpu3d_t_);
+            ft_gpu3d_calls_++;
+        } else {
+            n.GPU.GPU3D.Run();
+        }
 
         u64 target = n.ARM9Timestamp >> n.ARM9ClockShift;
         n.CurCPU = 1;
@@ -334,30 +502,110 @@ void RuntimeImpl::advance() {
             n.ARM7Target = target;
             if (n.CPUStop & melonDS::CPUStop_DMA7) {
                 for (int i = 4; i < 8; i++) r.dma(i).Run();
+                // --frame-time: the DMA7 stall, timed only when it happens.
+                if (options.frame_time) {
+                    ft_tick(ft_dma_t_);
+                    ft_dma_calls_++;
+                }
             } else {
+                // --arm7-hot: the slice's entry state, for the sampler after Execute.
+                const bool hot_halted_in = arm7hot_ && n.ARM7.Halted;
+                const u64 hot_t0 = n.ARM7Timestamp;
+                const bool idle_running_in = options.arm7_idle && !n.ARM7.Halted;
+                if (options.arm7_idle) arm7idle::state.slice++;  // (a new slice: every idle proof starts over)
+#ifdef JIT_ENABLED
+                // (ARM7 JIT spike: the JIT is usable only if its code memory mapped — checked once
+                // after NDS construction, in jit_ok_. A failed init falls back to the interpreter
+                // here, so a boot that cannot map code memory still plays. The fork-side gate is
+                // required: a no-op CompileBlock would infinite-loop, because ARMv4::Execute<JIT>
+                // calls CompileBlock when LookUpBlock returns null, then loops, and with no block
+                // ever created the ARM7 timestamp would never advance.)
+                if (jit_ok_) n.ARM7.Execute<CPUExecuteMode::JIT>();
+                else n.ARM7.Execute<CPUExecuteMode::Interpreter>();
+#else
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
+#endif
+                if (options.arm7_idle) {
+                    if (idle_running_in) arm7idle::state.run_cycles += n.ARM7Timestamp - hot_t0;
+                    if (!n.ARM7.Halted) arm7idle::state.sample(n.ARM7.R[15]);
+                }
+                if (arm7hot_)
+                    arm7hot_->slice(hot_halted_in, n.ARM7Timestamp - hot_t0, n.ARM7.R[15], n.ARM7.CPSR,
+                                    n.ARM7.Halted != 0);
+                // --frame-time: one ARM7 step (the JIT candidate when enabled: this is the arm7 bucket).
+                if (options.frame_time) {
+                    ft_tick(ft_arm7_t_);
+                    ft_arm7_calls_++;
+                }
             }
             n.RunTimers(1);
+            if (options.frame_time) {
+                ft_tick(ft_tmr_t_);
+                ft_tmr_calls_++;
+            }
             // The ARM7 put the DS to sleep (HALTCNT): it stops here. (Executing it again would wake it at once:
             // melonDS's ARM7 leaves its sleep halt on the next Execute, its RunFrame never calls it while asleep.)
             if (n.CPUStop & melonDS::CPUStop_Sleep) break;
         }
+        // --arm7-pc: the ARM9 runs next; watch the pages under the ARM7's open run first. (Untimed by
+        // --frame-time on purpose: it lands in runsys, a few nanoseconds when the probe is off.)
+        if (arm7pc_) {
+            arm7pc_->on_slice_end(n.ARM7.R[15]);
+            if (!arm7pc_->new_watch.empty()) arm7pc_apply_watch();
+        }
         r.run_system(target);
+        if (options.frame_time) {
+            ft_tick(ft_runsys_t_);
+            ft_runsys_calls_++;
+        }
         n.CurCPU = 0;
         if (n.GPU.CaptureEnable) probe_capture_ = true;  // cleared by the hardware when the capture ends
 
         if (n.GPU.TotalScanlines != 0) {
+            if (options.frame_time) {
+                // Pause the chain: end_frame runs the host (audio, present, pace wait), not the system.
+                // (the post-RunSystem tail lands in other; the resume read below restarts the chain)
+                ft_tick(ft_other_t_);
+                ft_advance_calls_++;
+            }
             end_frame();
             n.GPU.StartFrame();
+            if (options.frame_time) adv_t0 = ftclock::now();  // (resume)
         }
         n.ARM9Target = r.next_target() << n.ARM9ClockShift;
         // While stalled the ARM9 makes no progress, so time jumps to the next event.
         if ((n.CPUStop & arm9_stall) == 0) break;
     }
+    if (options.frame_time) {
+        // (the loop tail — NextTarget and the break check — lands in other)
+        ft_tick(ft_other_t_);
+        ft_advance_calls_++;
+    }
     cpu.cycles = int64_t(n.ARM9Timestamp);
     cpu.next_event = int64_t(n.ARM9Target);
 }
 
+// --arm7-idle: re-pick the candidates every 60 frames, log every 600 (arm7_idle.hpp).
+void RuntimeImpl::report_arm7_idle() {
+    auto& st = arm7idle::state;
+    if (frames_ % arm7idle::kLogFrames == 0) {
+        const double k = 1.0 / double(arm7idle::kLogFrames);
+        char buf[256];
+        int len = 0;
+        for (int i = 0; i < melonDS::FfccArm7IdleN && len < int(sizeof buf) - 32; i++)
+            len += std::snprintf(buf + len, sizeof buf - len, " %08x:%.1f", st.cands[i].r15, double(st.cands[i].skips) * k);
+        log("arm7-idle: frames %llu-%llu: skips %.1f/f, skipped %.0f cycles/f (%.1f%% of the ARM7's running time) | "
+            "candidates (R[15]:skips/f):%s | arrivals %.1f/f repeat-touch %.1f/f repeat-regs %.1f/f\n",
+            (unsigned long long)(frames_ - arm7idle::kLogFrames + 1), (unsigned long long)frames_, double(st.skips) * k,
+            double(st.skipped_cycles) * k,
+            st.run_cycles ? 100.0 * double(st.skipped_cycles) / double(st.run_cycles) : 0.0, len ? buf : " none",
+            double(st.arrivals) * k, double(st.repeat_touch) * k, double(st.repeat_regs) * k);
+        st.skips = st.skipped_cycles = st.run_cycles = 0;
+        st.arrivals = st.repeat_touch = st.repeat_regs = 0;
+        for (auto& c : st.cands) c.skips = 0;
+    }
+    if (frames_ % arm7idle::kPickFrames == 0) st.pick();
+}
 void RuntimeImpl::sleep_frame() {
     melonDS::NDS& n = *nds;
     // A frame asleep counts as halted (the busy probe), and ends like any frame: the frontend stays live, the lid's
@@ -456,13 +704,28 @@ void RuntimeImpl::end_frame() {
     frames_++;
     vblank_gate_.frame_end(vblank_count());
     const auto emulated_until = std::chrono::steady_clock::now();
+    if (arm7pc_) arm7pc_->frame = frames_;
+    if (arm7hot_) arm7hot_->end_frame(frames_);
+    if (options.arm7_idle) report_arm7_idle();
 
+    // --frame-time: the emulation interval ends here (the same interval --perf reports: the end of the last
+    // end_frame to now). The SPU read and on_audio below are audio time, not emulation.
+    if (options.frame_time && perf_mark_ != std::chrono::steady_clock::time_point{}) {
+        const double emu_s = std::chrono::duration<double>(emulated_until - perf_mark_).count();
+        ft_emu_s_ += emu_s;
+        ft_max_emu_s_ = std::max(ft_max_emu_s_, emu_s);
+        if (ft_window_start_ == std::chrono::steady_clock::time_point{}) ft_window_start_ = emulated_until;
+    }
+    const auto audio_t0 =
+        options.frame_time ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
     int avail = n.SPU.GetOutputSize();
     if (avail > 0) {
         audio_buf_.resize(size_t(avail) * 2);
         int got = n.SPU.ReadOutput(audio_buf_.data(), avail);
         if (got > 0) host.on_audio(audio_buf_.data(), size_t(got));
     }
+    if (options.frame_time)
+        ft_audio_s_ += std::chrono::duration<double>(std::chrono::steady_clock::now() - audio_t0).count();
 
     if (options.sync_after_frame && frames_ == options.sync_after_frame) {
         melonDS::FfccMaxIterationCycles = std::clamp(options.sync_cycles, 16, 4096);
@@ -488,13 +751,27 @@ void RuntimeImpl::end_frame() {
     if (n.GPU.GetFramebuffers(&top, &bottom)) {
         frame.top = static_cast<const uint32_t*>(top);
         frame.bottom = static_cast<const uint32_t*>(bottom);
-    } else {
+        // (deko3d hands its pixels over like the software renderer, at its internal resolution)
+        frame.scale = video_.renderer == Renderer::Deko ? video_.scale : 1;
+#ifdef __SWITCH__
+        // (opt12: with the presenter thread on, GetFramebuffers did not wait this frame's fence:
+        // hand the presenter the staging slot so it can wait the fence itself, on its own thread.)
+        if (video_.present_thread)
+            if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) frame.fb_slot = deko->last_slot_index();
+#endif
+    }
+#ifndef __SWITCH__  // (the GL renderers are not built on Switch: the software renderer's GetFramebuffers
+                     // always returns the two framebuffers, so this branch — the GL array texture and its
+                     // scale/wide fields — never runs. Gating it also keeps GLuint, undeclared since Phase D
+                     // gated the GPU_OpenGL.h include, out of the Switch build.)
+    else {
         frame.gl_texture = *static_cast<const GLuint*>(top);
         frame.scale = video_.scale;
         frame.wide_extra = video_.wide_extra;
         // (POWCNT1 bit 15: engine A on the top screen; as the frame was drawn, third_party/CMakeLists.txt)
         const bool drawn_swap = melonDS::FfccDrawnScreenSwap >= 0 ? melonDS::FfccDrawnScreenSwap != 0 : n.GPU.ScreenSwap;
         frame.wide_layer = drawn_swap ? 0 : 1;
+        // (FfccHudSeen and the HUD moves live in GPU2D_OpenGL.cpp, not built on Switch)
         frame.hud_absent = melonDS::FfccHudSeen;
         if (melonDS::FfccHudEdges) {
             frame.hud_moves = std::clamp(melonDS::FfccHudMovedCount, 0, 32);
@@ -504,6 +781,7 @@ void RuntimeImpl::end_frame() {
             }
         }
     }
+#endif
     // (the layer jobs this frame drew, and the read of their pixels; none with the software renderer)
     layer_jobs_.finish_frame(frame, !frame.top, video_.scale);
     for (int e = 0; e < 2; e++) {
@@ -538,6 +816,8 @@ void RuntimeImpl::end_frame() {
         quit_ = true;
         fiber_switch(fibers_[current_fiber_].fiber, root_fiber_);
     }
+    // --frame-time: the present time for this frame (Host::draw, measured by the host during on_frame).
+    if (options.frame_time) ft_present_s_ += host.last_present_ms() / 1000.0;
     // The input the host set during on_frame, which ends when the next frame is due: the freshest sample for the
     // frame about to run.
     // (Half a second without the game reading the keys counts as a read, so that no button can stay stuck.)
@@ -572,6 +852,9 @@ void RuntimeImpl::end_frame() {
         pending_cpu_speed_ = 0;
     }
     perf_mark_ = std::chrono::steady_clock::now();  // the frontend's frame pacing is not emulation time
+    if (options.frame_time) track_event_frame();  // (event split: before the 60-frame read-and-reset)
+    if (options.frame_time && frames_ % 60 == 0) report_frame_time();
+    if (arm7pc_ && frames_ % 60 == 0) arm7pc_->report(frames_ - 59, frames_);
     age_save_request();
     if (load_requested_) {
         // A save state replaces every guest thread's host stack, this one's too: run() loads it.
@@ -641,6 +924,255 @@ void RuntimeImpl::report_perf() {
     perf_max_s_ = 0;
     perf_calls_mark_ = interp_calls_;
     perf_steps_mark_ = interp_steps_;
+}
+
+// --frame-time event split. The 60-frame line's "ev" is every fired scheduler event; this names them. Expected
+// fixed rates per DS frame (560,190 system cycles = 263 lines x 2,130), from melonDS at the pin:
+//   LCD  526    = 263 StartHBlank + 262 StartScanline + 1 FinishFrame (line 0's StartScanline is a direct call
+//                 from StartFrame, not an event)                                             GPU.cpp:1180-1182, 1337
+//   SPU  547.06 = 560,190 / 1,024 (MixInterval 1,024 system cycles at 32 kHz output; Mix gets 512 SPU cycles,
+//                 the >>1 is the SPU's half-speed clock, not a second event)                 SPU.cpp:224, 307-311, 1022
+//   RTC  547.72 = 560,190 / (33,513,982 / 32,768) — a 32 kHz tick, always scheduled from reset  RTC.cpp:63, 513-544
+//   sum  1,620.78. Everything else is load-dependent: Wifi 2,089.4/f while powered (8 us ticks, Wifi.cpp:319-329),
+//   display FIFO 6,336/f while RunFIFO (33 per visible line, GPU.cpp:1105-1124), cart ROM 1 per 4-byte word
+//   (NDSCart.cpp:893, fast cart too), Div/Sqrt 1 per completed hardware divide/root (NDS.cpp:1869-1921), SPI 1 per byte.
+static const char* const kEventNames[] = {
+    "lcd", "spu", "wifi", "rtc", "dispfifo", "rom9", "cspi9", "rom7", "cspi7", "spi", "div", "sqrt",
+    "dsi_sdmmc", "dsi_sdio", "dsi_nwifi", "dsi_camirq", "dsi_camxfer", "dsi_dsp", "dsi_dsphle",
+    "dsi_rom9b", "dsi_cspi9b", "dsi_rom7b", "dsi_cspi7b", "dsi_c1pwr", "dsi_c2pwr"};
+static_assert(sizeof(kEventNames) / sizeof(kEventNames[0]) == melonDS::Event_MAX, "event names out of step with NDS.h");
+
+// Once per emulated frame (after FinishFrame's RunSystem, outside the emu interval): this frame's firings per id and
+// handler, as the difference from the last boundary. Tracks the window's busiest and quietest frame, and logs any
+// frame of 3,500+ events by name (a burst: the steady rate is ~2,130), at most 60 such lines per 60-frame window.
+void RuntimeImpl::track_event_frame() {
+    u64 cnt[melonDS::Event_MAX][melonDS::MaxEventFunctions];
+    u64 total = 0;
+    for (int i = 0; i < melonDS::Event_MAX; i++)
+        for (u32 f = 0; f < melonDS::MaxEventFunctions; f++) {
+            const u64 now = melonDS::FfccEventFuncCalls[i][f];
+            cnt[i][f] = now - evf_prev_[i][f];
+            evf_prev_[i][f] = now;
+            total += cnt[i][f];
+        }
+    evf_min_total_ = std::min(evf_min_total_, total);
+    if (total > evf_peak_total_) {
+        evf_peak_total_ = total;
+        evf_peak_frame_ = frames_;
+        std::memcpy(evf_peak_, cnt, sizeof cnt);
+    }
+    if (total < 3500 || evf_burst_lines_ >= 60) return;
+    evf_burst_lines_++;
+    char buf[512];
+    int len = 0;
+    for (int i = 0; i < melonDS::Event_MAX && len < int(sizeof buf) - 48; i++) {
+        const u64 c = cnt[i][0] + cnt[i][1] + cnt[i][2];
+        if (!c) continue;
+        len += std::snprintf(buf + len, sizeof buf - len, " %s %llu", kEventNames[i], (unsigned long long)c);
+        if (cnt[i][1] || cnt[i][2])  // (multi-handler ids: lcd hblank/scanline/finish, rom recv/send/end)
+            len += std::snprintf(buf + len, sizeof buf - len, " (%llu/%llu/%llu)", (unsigned long long)cnt[i][0],
+                                 (unsigned long long)cnt[i][1], (unsigned long long)cnt[i][2]);
+    }
+    log("event-burst: frame %llu: %llu events:%s\n", (unsigned long long)frames_, (unsigned long long)total, buf);
+}
+
+// --frame-time: one line every 60 frames splitting the frame's host time into ARM9 emulation, software 3D
+// rasterization, other system work, presenting, and audio. The split is exact by construction: emu is the
+// --perf interval (end of the last end_frame to this one), advance is the time inside advance() with end_frame()
+// paused out, gpu3d is the time inside GPU3D.Run(), so arm9 = emu - advance and sys = advance - gpu3d are
+// residuals. A residual a few microseconds negative is clock granularity, not a bug: the timer reads sit inside
+// both the outer and the inner interval, so their cost cancels in the subtraction.
+void RuntimeImpl::report_frame_time() {
+    constexpr u64 kFrames = 60;
+    const auto now = std::chrono::steady_clock::now();
+    const double window_s = ft_window_start_ == std::chrono::steady_clock::time_point{}
+                                ? 0
+                                : std::chrono::duration<double>(now - ft_window_start_).count();
+    // The first window starts at the second frame's end_frame (the first has no perf_mark_ yet), so its fps is
+    // ~one frame short; later windows run print to print, exactly 60 frames apart.
+    const double period_ms = window_s > 0 ? window_s * 1000.0 / double(kFrames) : 0;
+    const double fps = window_s > 0 ? double(kFrames) / window_s : 0;
+    const double emu = ft_emu_s_ * 1000.0 / double(kFrames);
+    // (ticks to ms/frame: the chain and event accumulators are raw clock ticks)
+    const auto tick_ms = [&](u64 t) { return ftclock::to_s(t) * 1000.0 / double(kFrames); };
+    const double advance_s = ftclock::to_s(ft_advance_t_);
+    const double gpu3d = tick_ms(ft_gpu3d_t_);
+    const double sys = tick_ms(ft_advance_t_ - ft_gpu3d_t_);
+    const double arm9 = (ft_emu_s_ - advance_s) * 1000.0 / double(kFrames);
+    const double present = ft_present_s_ * 1000.0 / double(kFrames);
+    const double audio = ft_audio_s_ * 1000.0 / double(kFrames);
+    // Whatever is left of the wall period is the pace wait (plus the unmeasured gaps: input handling in on_frame,
+    // the key latch and the video/cpu-speed application in end_frame's tail — all small).
+    const double wait = period_ms - (emu + present + audio);
+    // The sys split: read melonDS's per-event times (seconds since boot, accumulated inside RunSystem) and fold
+    // them into this window, resetting them so the next window starts clean. The events are single-threaded
+    // (game thread only), so the read-and-reset here — between advance() calls, inside end_frame — cannot lose
+    // a firing. gpu2d is Event_LCD (the 2D scanline stepping: StartHBlank's DrawScanline/DrawSprites,
+    // StartScanline, FinishFrame), spu is Event_SPU (SPU::Mix); evt is every other fired event (RTC, Wifi,
+    // display FIFO, cart transfers, SPI, Div, Sqrt, DSi). The scheduler-loop overhead inside RunSystem
+    // (run_system total minus the events it fired) joins tmr with the RunTimers calls.
+    u64 ev_spu = 0, ev_lcd = 0, ev_rest = 0;
+    u64 ev_calls = 0;
+    // Event split: the window's firings per id (per frame), the handlers of the multi-handler ids, and the busiest
+    // frame. Read before the reset below; the per-handler arrays reset with it, and so does the frame-boundary
+    // snapshot (both restart from zero together, so the next frame's difference stays exact).
+    {
+        const double k = 1.0 / double(kFrames);
+        u64 id_calls[melonDS::Event_MAX];
+        char buf[768];
+        int len = 0;
+        u64 rest = 0;
+        for (int i = 0; i < melonDS::Event_MAX; i++) {
+            const u64* fc = melonDS::FfccEventFuncCalls[i];
+            id_calls[i] = fc[0] + fc[1] + fc[2];
+            if (i > melonDS::Event_Sqrt) rest += id_calls[i];
+        }
+        const u64* lcd = melonDS::FfccEventFuncCalls[melonDS::Event_LCD];
+        const u64* rom9 = melonDS::FfccEventFuncCalls[melonDS::Event_CartROMTransfer9];
+        len += std::snprintf(buf + len, sizeof buf - len,
+                             "lcd %.1f (hblank %.1f scanline %.1f finish %.1f) spu %.1f rtc %.1f wifi %.1f dispfifo %.1f "
+                             "rom9 %.1f (recv %.1f send %.1f end %.1f) cspi9 %.1f rom7 %.1f cspi7 %.1f spi %.1f div %.1f "
+                             "sqrt %.1f dsi %.1f",
+                             id_calls[melonDS::Event_LCD] * k, lcd[0] * k, lcd[1] * k, lcd[2] * k,
+                             id_calls[melonDS::Event_SPU] * k, id_calls[melonDS::Event_RTC] * k,
+                             id_calls[melonDS::Event_Wifi] * k, id_calls[melonDS::Event_DisplayFIFO] * k,
+                             id_calls[melonDS::Event_CartROMTransfer9] * k, rom9[0] * k, rom9[1] * k, rom9[2] * k,
+                             id_calls[melonDS::Event_CartSPITransfer9] * k, id_calls[melonDS::Event_CartROMTransfer7] * k,
+                             id_calls[melonDS::Event_CartSPITransfer7] * k, id_calls[melonDS::Event_SPITransfer] * k,
+                             id_calls[melonDS::Event_Div] * k, id_calls[melonDS::Event_Sqrt] * k, rest * k);
+        len += std::snprintf(buf + len, sizeof buf - len, " | peak frame %llu: %llu (", (unsigned long long)evf_peak_frame_,
+                             (unsigned long long)evf_peak_total_);
+        // (the busiest frame's top three ids by count)
+        u64 pk[melonDS::Event_MAX];
+        for (int i = 0; i < melonDS::Event_MAX; i++) pk[i] = evf_peak_[i][0] + evf_peak_[i][1] + evf_peak_[i][2];
+        for (int n = 0; n < 3; n++) {
+            int best = -1;
+            for (int i = 0; i < melonDS::Event_MAX; i++)
+                if (pk[i] && (best < 0 || pk[i] > pk[best])) best = i;
+            if (best < 0) break;
+            len += std::snprintf(buf + len, sizeof buf - len, "%s%s %llu", n ? " " : "", kEventNames[best],
+                                 (unsigned long long)pk[best]);
+            pk[best] = 0;
+        }
+        std::snprintf(buf + len, sizeof buf - len, ") quietest %llu", (unsigned long long)evf_min_total_);
+        if (!ft_header_logged_)
+            log("frame-events: per-frame firings by scheduler event over the window; fixed rates: lcd 526, spu 547.06, "
+                "rtc 547.72 (sum 1,620.78); the rest is load: wifi 2,089.4 while powered, dispfifo 6,336 while on, "
+                "rom 1 per 4-byte cart word, div/sqrt 1 per hardware op, spi 1 per byte\n");
+        log("frame-events: frames %llu-%llu: %s\n", (unsigned long long)(frames_ - kFrames + 1),
+            (unsigned long long)frames_, buf);
+        std::memset(melonDS::FfccEventFuncCalls, 0, sizeof(u64) * melonDS::Event_MAX * melonDS::MaxEventFunctions);
+        std::memset(evf_prev_, 0, sizeof evf_prev_);
+        std::memset(evf_peak_, 0, sizeof evf_peak_);
+        evf_peak_total_ = evf_peak_frame_ = 0;
+        evf_min_total_ = ~u64(0);
+        evf_burst_lines_ = 0;
+    }
+    for (int i = 0; i < melonDS::Event_MAX; i++) {
+        const u64 t = melonDS::FfccEventTicks[i];
+        const u64 c = melonDS::FfccEventCalls[i];
+        melonDS::FfccEventTicks[i] = 0;
+        melonDS::FfccEventCalls[i] = 0;
+        ev_calls += c;
+        if (i == melonDS::Event_SPU) ev_spu += t;
+        else if (i == melonDS::Event_LCD) ev_lcd += t;
+        else ev_rest += t;
+    }
+    ft_spu_t_ += ev_spu;
+    ft_gpu2d_t_ += ev_lcd;
+    ft_evt_t_ += ev_rest;
+    ft_ev_calls_ += ev_calls;
+    // (sys = arm7 + dma + tmr + spu + gpu2d + evt + other, exactly, up to clock granularity: tmr is the
+    // RunTimers calls plus the RunSystem loop overhead, other is the post-RunSystem and loop tails.)
+    const double arm7 = tick_ms(ft_arm7_t_);
+    const double dma = tick_ms(ft_dma_t_);
+    // (signed: the RunSystem loop overhead is run_system minus its events, both measured, so clock granularity
+    // can push it a tick below zero — do the subtraction in double, not in u64)
+    const double tmr = (ftclock::to_s(ft_tmr_t_ + ft_runsys_t_) - ftclock::to_s(ft_spu_t_ + ft_gpu2d_t_ + ft_evt_t_)) *
+                       1000.0 / double(kFrames);
+    const double spu = tick_ms(ft_spu_t_);
+    const double gpu2d = tick_ms(ft_gpu2d_t_);
+    const double evt = tick_ms(ft_evt_t_);
+    const double other = tick_ms(ft_other_t_);
+    // Clock reads this window, per frame: the advance() chain reads once per segment start (ft_advance_calls_
+    // segments) and once per tick (every timed section, other included: one other tick per segment), and the
+    // event timers read twice per fired event. Times the boot-calibrated cost below, this is the probe's own
+    // overhead estimate for the window.
+    const u64 chain_reads = ft_advance_calls_ * 2 + ft_dma_calls_ + ft_tmr_calls_ + ft_gpu3d_calls_ +
+                            ft_arm7_calls_ + ft_runsys_calls_;
+    const double reads_pf = double(chain_reads + ft_ev_calls_ * 2) / double(kFrames);
+    if (!ft_header_logged_) {
+        ft_header_logged_ = true;
+        log("frame-time: emu=ARM9+3D+sys host time per emulated frame; present=copy+draw+swap; audio=SPU read+queue; "
+            "wait=pace wait + unmeasured gaps; budget 16.71 ms/frame at 59.83 Hz\n");
+        log("frame-time: sys=arm7+DMA+timers+SPU+2D+events+other (arm7=ARM7 interpreter, DMA=channel loops, "
+            "timers=RunTimers + RunSystem loop, SPU=SPU::Mix events, 2D=scanline events, events=other events, "
+            "other=stall bookkeeping + NextTarget + loop overhead)\n");
+    }
+    log("frame-time: frames %llu-%llu (%llu f, %.1f fps): emu %.2f ms/f (arm9 %.2f, gpu3d %.2f, sys %.2f) "
+        "present %.2f audio %.2f wait %.2f | sys: arm7 %.2f dma %.2f tmr %.2f spu %.2f gpu2d %.2f evt %.2f other %.2f "
+        "| slowest emu %.2f ms | timed adv %llu gpu3d %llu arm7 %llu dma %llu tmr %llu runsys %llu ev %llu "
+        "| probe reads/f %.0f ~%.2f ms/f\n",
+        (unsigned long long)(frames_ - kFrames + 1), (unsigned long long)frames_, kFrames, fps, emu, arm9, gpu3d, sys,
+        present, audio, wait, arm7, dma, tmr, spu, gpu2d, evt, other, ft_max_emu_s_ * 1000.0,
+        (unsigned long long)ft_advance_calls_, (unsigned long long)ft_gpu3d_calls_,
+        (unsigned long long)ft_arm7_calls_, (unsigned long long)ft_dma_calls_, (unsigned long long)ft_tmr_calls_,
+        (unsigned long long)ft_runsys_calls_, (unsigned long long)ft_ev_calls_, reads_pf,
+        reads_pf * ft_tick_ns_ * 1e-6);
+    ft_emu_s_ = ft_audio_s_ = ft_present_s_ = 0;
+    ft_advance_t_ = ft_gpu3d_t_ = 0;
+    ft_max_emu_s_ = 0;
+    ft_arm7_t_ = ft_dma_t_ = ft_tmr_t_ = ft_runsys_t_ = ft_spu_t_ = ft_gpu2d_t_ = ft_evt_t_ = ft_other_t_ = 0;
+    ft_advance_calls_ = ft_gpu3d_calls_ = 0;
+    ft_arm7_calls_ = ft_dma_calls_ = ft_tmr_calls_ = ft_runsys_calls_ = ft_ev_calls_ = 0;
+    ft_window_start_ = now;
+}
+
+// --frame-time: measure the probe clock's own cost once at boot, so the overhead is a logged number instead of
+// an assumption. Three back-to-back loops, each timed with the raw counter: (1) a bare
+// std::chrono::steady_clock::now() — the read the probe used through Phase O; (2) the Phase N ft_tick shape — that
+// read, the delta converted to double seconds (a divide by 1e9), and two double accumulates through memory;
+// (3) the ft_tick this probe uses now — one counter read and two integer accumulates through memory.
+// Back-to-back loops are a lower bound on the in-situ cost (warm caches and predictors, no surrounding work to
+// evict them), so the logged numbers are a floor for the overhead, not a ceiling. kReads reads each, a few tens of ms
+// at most, once, before the first frame.
+void RuntimeImpl::calibrate_probe_clock() {
+    constexpr int kReads = 100000;
+    const auto per_read_ns = [&](u64 t0, u64 t1) { return ftclock::to_s(t1 - t0) * 1e9 / double(kReads); };
+    volatile int64_t sink = 0;
+
+    u64 a0 = ftclock::now();
+    for (int i = 0; i < kReads; i++) sink = sink + std::chrono::steady_clock::now().time_since_epoch().count();
+    u64 a1 = ftclock::now();
+
+    volatile double acc_a = 0, acc_b = 0;
+    auto old_t0 = std::chrono::steady_clock::now();
+    u64 b0 = ftclock::now();
+    for (int i = 0; i < kReads; i++) {
+        const auto now = std::chrono::steady_clock::now();
+        const double d = std::chrono::duration<double>(now - old_t0).count();
+        acc_a = acc_a + d;
+        acc_b = acc_b + d;
+        old_t0 = now;
+    }
+    u64 b1 = ftclock::now();
+
+    volatile u64 acc_c = 0, acc_d = 0;
+    u64 new_t0 = ftclock::now();
+    u64 c0 = ftclock::now();
+    for (int i = 0; i < kReads; i++) {
+        const u64 now = ftclock::now();
+        const u64 d = now - new_t0;
+        acc_c = acc_c + d;
+        acc_d = acc_d + d;
+        new_t0 = now;
+    }
+    u64 c1 = ftclock::now();
+
+    ft_tick_ns_ = per_read_ns(c0, c1);
+    log("frame-time: probe clock cost (boot, %d back-to-back each, a floor): steady_clock::now %.1f ns, "
+        "old tick (now + double divide + 2 double adds) %.1f ns, raw tick (counter + 2 integer adds) %.1f ns\n",
+        kReads, per_read_ns(a0, a1), per_read_ns(b0, b1), ft_tick_ns_);
 }
 
 void RuntimeImpl::poll() {
@@ -940,8 +1472,12 @@ void RuntimeImpl::dump_state() {
 
 void RuntimeImpl::jump(u32 target, u32 from, u32 entry_lr) {
     if (options.trace_calls) log("jump %08x -> %08x\n", from, target);
-    if (lookup(target)) {
-        call(target);
+    // (one lookup: call() would repeat it — the interpreted-overlay scan, the hash lookup and the overlay residency
+    // probes — for every computed jump. call()'s token check and trace line are kept.)
+    if (const NtrFuncEntry* e = lookup(target)) {
+        if (is_token(target)) fatal("call to suspended-thread token %08x (lr %08x)", target, cpu.r[14]);
+        if (options.trace_calls) log("call %08x\n", target);
+        e->fn(&cpu);
         return;
     }
     if (!can_interpret(target)) {
@@ -1141,6 +1677,9 @@ void RuntimeImpl::apply_cpu_speed(int multiplier) {
 // Whether the compute renderer can run: desktop OpenGL 4.3, or on the phone OpenGL ES 3.1+ with its compute functions
 // (the shaders are made GLSL ES by third_party/gles_compute_fixes.cmake). Logged once.
 static bool compute_available() {
+#ifdef __SWITCH__
+    return false;  // (Switch: no OpenGL renderer — the software renderer only — so the compute renderer can never run)
+#else
 #ifdef __ANDROID__
     static int ok = -1;
     if (ok < 0) {
@@ -1155,13 +1694,36 @@ static bool compute_available() {
 #else
     return GLAD_GL_VERSION_4_3 != 0;
 #endif
+#endif
+}
+
+// opt12: the presenter thread waits the deko frame fence for the slot it was handed (Frame::fb_slot).
+void RuntimeImpl::wait_frame_fence(int slot) {
+    if (!nds || slot < 0) return;
+#ifdef __SWITCH__
+    melonDS::NDS& n = *nds;
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->WaitPresentSlot(slot);
+#else
+    (void)slot;
+#endif
 }
 
 // Switches melonDS's renderer (between frames). Falls back to OpenGL when the context lacks compute shaders or the
 // compute renderer does not start, and to Software when there is no usable context or the OpenGL one does not start.
 void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::NDS& n = *nds;
+    host.on_video_change();
     s.scale = std::clamp(s.scale, 1, 16);
+#ifdef __SWITCH__
+    // (Switch: the OpenGL renderers are not built — no dynamic loading under libnx — so the software renderer
+    // is the only one. Forcing it here keeps the GL paths below, and their glad/GLRenderer references, out of
+    // the Switch link entirely. Deko is the exception: the deko3d GPU-slot backend, which runs on its own
+    // device rather than the presenter's GL context.)
+    if (s.renderer != Renderer::Software && s.renderer != Renderer::Deko) {
+        log("video: Switch build: the software renderer only, using it\n");
+        s.renderer = Renderer::Software;
+    }
+#else
     if (s.renderer != Renderer::Software && !glEnable) {
         log("video: no OpenGL context, using the software renderer\n");
         s.renderer = Renderer::Software;
@@ -1170,22 +1732,43 @@ void RuntimeImpl::apply_video(VideoSettings s) {
         log("video: the compute renderer cannot run here (it needs OpenGL 4.3, or OpenGL ES 3.1), using OpenGL\n");
         s.renderer = Renderer::OpenGL;
     }
+#endif
     // (The widescreen picture is made by the OpenGL and compute renderers only.)
+#ifndef __SWITCH__  // (FfccComputeOutputWidth lives in GPU3D_Compute.cpp, not built on Switch)
     if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
-    if (s.renderer == Renderer::Software) s.wide_extra = 0;
+#endif
+    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;  // (deko3d has no widescreen yet)
     s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
+#ifdef __SWITCH__
+    // (deko3d smooths in its 3D shader, and the Switch's setting counts its own four: 0 Pixels, 1 Smooth, 2 Sharp,
+    // 3 xBR. The texture cache's CPU filters stay off there.)
+    melonDS::FfccSmoothTex = s.renderer == Renderer::Deko ? std::clamp(int(s.tex_filter), 0, 3) : 0;
+#endif
     // (a change empties the texture cache, which decodes and filters each texture again: GPU3D_Texcache.h's patch)
     melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
     s.hud_scale = std::clamp(s.hud_scale, 50, 200);
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;
+#ifndef __SWITCH__  // (FfccHudSides lives in GPU2D_OpenGL.cpp, not built on Switch; the software renderer has no HUD moves)
     melonDS::FfccHudSides = s.hud_sides && melonDS::FfccHudEdges;
     melonDS::FfccHudProfile = (s.hud_profile.menu_bar_right ? 1 : 0) | (s.hud_profile.hanging_from_top ? 2 : 0) |
                               (s.hud_profile.hearts_top_left ? 4 : 0);
+#endif
     melonDS::FfccWideFollowScene = s.wide_follow_scene;
     // (A new width needs the renderer's textures made again: a new renderer does that.)
+#ifdef __SWITCH__
+    // (deko3d: its targets are made at one scale, so a new scale is a new renderer, as a new width is.)
+    if (s.renderer == Renderer::Deko) s.scale = std::clamp(s.scale, 1, int(DekoRenderer::kMaxScale));
+    const bool deko_rescale = s.renderer == Renderer::Deko && video_applied_ && s.scale != video_.scale;
+    g_deko_diag = s.deko_diag;
+    if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra || deko_rescale) {
+        if (s.renderer == Renderer::Software)
+            n.SetRenderer(std::make_unique<melonDS::SoftRenderer>(n));
+        else
+            n.SetRenderer(std::make_unique<DekoRenderer>(n, s.scale));
+#else
     if (!video_applied_ || s.renderer != video_.renderer || s.wide_extra != video_.wide_extra) {
         // (the layer jobs' textures: deleted in the context they were made in while a GL renderer follows one; with
         // the software renderer next they are forgotten, as after Android's lost context)
@@ -1207,18 +1790,35 @@ void RuntimeImpl::apply_video(VideoSettings s) {
                 s.wide_extra = 0, melonDS::FfccWideExtra = 0, melonDS::FfccHudEdges = 0, melonDS::FfccHudSides = 0;
             melonDS::FfccTexFilter = s.renderer == Renderer::OpenGL ? std::clamp(int(s.tex_filter), 0, 7) : 0;
         }
+#endif
+#ifdef __SWITCH__
+        // (The core's SetRenderer falls back to SoftRenderer on its own if DekoRenderer::Init()
+        // fails (melonDS GPU.cpp SetRenderer), but it does not tell apply_video — the same check
+        // the GL path above already has, so the menu/settings never claim Deko while software runs.)
+        if (s.renderer == Renderer::Deko && dynamic_cast<DekoRenderer*>(&n.GetRenderer()) == nullptr) {
+            log("video: the deko3d renderer failed to start, using the software renderer\n");
+            s.renderer = Renderer::Software;
+        }
+#endif
     }
     melonDS::RendererSettings rs{s.scale, s.threaded, s.hires_coordinates, s.better_polygons};
     n.GetRenderer().SetRenderSettings(rs);
     int current = 0, count = 0;
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
-    if (s.renderer == Renderer::Software) s.scale = 1;
+    if (s.renderer == Renderer::Software) s.scale = 1;  // (deko3d keeps its scale: its frames are that size)
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
     if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
+        gx_->worker = options.gx_worker;
         gx_->interpolate = s.interpolate && !s.display_rate && !options.gx_check;
         gx_->display_rate = s.display_rate && !options.gx_check;
     }
+#ifdef __SWITCH__
+    // (opt12: the presenter-thread gate lives on the live deko renderer, whichever apply created it.)
+    if (auto* deko = dynamic_cast<DekoRenderer*>(&n.GetRenderer())) deko->set_present_thread(s.present_thread);
+    if (s.present_thread && s.renderer == Renderer::Deko)
+        log("video: presenter thread on: the deko fence wait moves to the presenter thread\n");
+#endif
     video_ = s;
     video_applied_ = true;
     log("video: %s renderer, %dx (%dx%d per screen)%s\n", renderer_name(s.renderer), s.scale,
@@ -1229,11 +1829,16 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 }
 
 unsigned RuntimeImpl::render_between(double x) {
+#ifdef __SWITCH__
+    (void)x;
+    return 0;  // (Switch: display_rate is always off with the software renderer, so this is never reached)
+#else
     if (!gx_ || !gx_->display_rate) return 0;
     auto* gl = dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer());
     if (!gl) return 0;
     if (!between_) between_ = std::make_unique<GlBetween>();
     return gx_->render_between(x, [&] { return between_->render(*gl); });
+#endif
 }
 
 const char* renderer_name(Renderer r) {
@@ -1241,6 +1846,7 @@ const char* renderer_name(Renderer r) {
     case Renderer::Software: return "software";
     case Renderer::OpenGL: return "OpenGL";
     case Renderer::Compute: return "compute";
+    case Renderer::Deko: return "deko3d";
     }
     return "?";
 }

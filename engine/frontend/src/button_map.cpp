@@ -74,7 +74,7 @@ const char* pad_short(int pad) {
     return pad >= 0 && pad < kPadCount ? kShort[pad] : "-";
 }
 
-ButtonMap default_button_map() {  // (the Xbox layout: most controllers on PC and phones are labelled that way)
+ButtonMap xbox_button_map() {
     ButtonMap m;
     m.pad = {kPadSouth, kPadEast, kPadWest, kPadNorth, kPadLeftShoulder, kPadRightShoulder,
              kPadStart, kPadBack, kPadUp, kPadDown, kPadLeft, kPadRight};
@@ -86,10 +86,16 @@ ButtonMap default_button_map() {  // (the Xbox layout: most controllers on PC an
     return m;
 }
 
-ButtonMap xbox_button_map() { return default_button_map(); }
+ButtonMap default_button_map() {  // (the Xbox layout: most controllers on PC and phones are labelled that way)
+#ifdef __SWITCH__
+    return nintendo_button_map();
+#else
+    return xbox_button_map();
+#endif
+}
 
 ButtonMap nintendo_button_map() {
-    ButtonMap m = default_button_map();
+    ButtonMap m = xbox_button_map();
     m.pad[kDsA] = kPadEast;
     m.pad[kDsB] = kPadSouth;
     m.pad[kDsX] = kPadNorth;

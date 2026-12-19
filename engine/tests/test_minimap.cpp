@@ -2,8 +2,11 @@
 // the settings text, the mouse's click / drag / corner resize, and the edit mode's steps.
 #include <cmath>
 #include <cstdio>
+#include <string>
+#include <vector>
 
 #include "minimap.hpp"
+#include "touch_poll.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -278,6 +281,63 @@ static void test_placed() {
     CHECK(PlacedMap::rect(PlacedMap::wheeled(own, c, 1.5f, kW, kH, a), own, kW, kH, a).h > own.h);
 }
 
+// A polled touch screen (touch_poll.hpp, the Switch): what it reports, and the minimap moved and pinched through it.
+static void test_touch_poll() {
+    TouchPoll poll;
+    std::string log;
+    MapPlace place;
+    MapFingers fingers;
+    MapAction last = MapAction::None;
+    const float w = 1280, h = 720;
+    const auto frame = [&](std::vector<PolledFinger> now) {
+        log.clear(), last = MapAction::None;
+        poll.frame(now.data(), int(now.size()), [&](TouchPoll::Event e, const PolledFinger& f) {
+            log += (e == TouchPoll::Event::Down ? "d" : e == TouchPoll::Event::Move ? "m" : "u") + std::to_string(f.id);
+            const Rect shown = minimap::rect(place, w, h, kAspect);
+            if (e == TouchPoll::Event::Down) fingers.down(f.id, f.x, f.y, shown, place, w, h, kAspect);
+            else if (e == TouchPoll::Event::Move) last = fingers.move(f.id, f.x, f.y, place, w, h, kAspect);
+            else last = fingers.up(f.id, place, w, h, kAspect);
+        });
+    };
+    const Rect d = minimap::rect(place, w, h, kAspect);
+    const float cx = d.x + d.w / 2, cy = d.y + d.h / 2;
+    frame({});
+    CHECK(log.empty());
+    frame({{1, cx, cy}});
+    CHECK(log == "d1" && fingers.active());
+    frame({{1, cx, cy}});  // (held still: nothing)
+    CHECK(log.empty());
+    frame({});  // a tap
+    CHECK(log == "u1" && last == MapAction::Swap && !fingers.active() && !place.custom);
+    // A drag, kept when the finger lifts.
+    frame({{1, cx, cy}});
+    frame({{1, cx + 300, cy - 200}});
+    CHECK(log == "m1" && last == MapAction::Changed);
+    frame({});
+    CHECK(last == MapAction::Commit);
+    Rect r = minimap::rect(place, w, h, kAspect);
+    CHECK(close_to(r.x, d.x + 300, 1) && close_to(r.y, d.y - 200, 1) && close_to(r.w, d.w, 1));
+    // A pinch: twice the distance, twice the size; the lifted finger leaves the other holding it.
+    const float mx = r.x + r.w / 2, my = r.y + r.h / 2;
+    frame({{1, mx - 40, my}});
+    frame({{1, mx - 40, my}, {2, mx + 40, my}});
+    CHECK(log == "d2");
+    frame({{2, mx + 80, my}, {1, mx - 80, my}});  // (in any order)
+    CHECK(log == "m2m1");
+    frame({{2, mx + 80, my}});
+    CHECK(log == "u1" && fingers.active());
+    frame({});
+    CHECK(last == MapAction::Commit && !fingers.active());
+    CHECK(close_to(minimap::rect(place, w, h, kAspect).h, r.h * 2, 1));
+    // One finger lifted and another down in the same frame: the first is let go before.
+    frame({{1, 900, 100}});
+    frame({{2, 900, 100}});
+    CHECK(log == "u1d2");
+    // More than the most: the rest are left out.
+    frame(std::vector<PolledFinger>(TouchPoll::kMax + 4));
+    CHECK(log.size() >= 2);
+}
+
 int main() {
     test_default();
     test_story_views();
@@ -290,6 +350,7 @@ int main() {
     test_fingers();
     test_nudged();
     test_placed();
+    test_touch_poll();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -358,6 +358,20 @@ void Menu::reset() {
     popup_pick = modal_pick = modal_arg = 0;
 }
 
+bool Menu::focus_continue(const MenuState& s) {
+    if (s.resume_time.empty()) return false;
+    const std::vector<MenuRow> r = build_rows(s, MenuTab::Game, MenuPage::Main);
+    for (size_t i = 0; i < r.size(); i++) {
+        if (r[i].id != kRowContinue || !r[i].focusable() || !r[i].usable()) continue;
+        reset();
+        tab = int(MenuTab::Game);
+        focus = int(i);
+        chip = 0;
+        return true;
+    }
+    return false;
+}
+
 MenuResult Menu::result(MenuResult r) {
     if (r == MenuResult::Close) {
         open = false;
