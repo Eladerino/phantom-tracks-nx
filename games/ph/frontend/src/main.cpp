@@ -5071,6 +5071,11 @@ int main(int argc, char** argv) {
             }).detach();
         }
         if (r == ntr::MenuResult::ReportBug) {
+#ifdef __SWITCH__
+            // SDL_OpenURL never returns under the hbmenu donor title, so the row does nothing but say so.
+            menu.open = false;
+            shared.say("Report a bug is not available on Switch", 5000);
+#else
             // The report file in the data folder, then the folder and GitHub's new-issue page (the browser over a
             // windowed game).
             if (!testing) save_settings(settings_path, settings);
@@ -5086,6 +5091,7 @@ int main(int argc, char** argv) {
             }
             if (!report_error.empty()) error_box(report_error, window);
             else shared.say("Bug report saved: attach " + report.filename().string() + " to the GitHub page", 8000);
+#endif
         }
         publish(video);
     };

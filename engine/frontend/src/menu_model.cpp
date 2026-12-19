@@ -115,8 +115,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     out.push_back(action(kRowReport, "game.report", "Report a bug", "Report",
+#ifdef __SWITCH__
+                         "Not available on Switch: the issue page cannot be opened here."));
+#else
                          "Saves the moment, writes a report with the log and opens the issue page, so you can say "
                          "what went wrong. Leaves full screen."));
+#endif
     {
         MenuRow r = action(kRowQuit, "game.quit", "Quit the game", "Quit",
                            "Closes the game. Where you are is kept: Continue (or F9) brings you back here.");
