@@ -5235,11 +5235,11 @@ int main(int argc, char** argv) {
                 publish(false);
             } else if (!held) {
                 l3_down_at = 0;
-                if (settings.layout == Layout::Single) {  // (Single: the map peek, as Tab)
+                if (ntr::effective_layout(settings.layout) == Layout::Single) {  // (Single: the map peek, as Tab)
                     shared.single_peek = !shared.single_peek.load();
                 } else {
-                    const bool was_both = settings.layout == Layout::Both;
-                    settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+                    const bool was_both = ntr::effective_layout(settings.layout) == Layout::Both;
+                    settings.layout = ntr::swap_screen_layout(settings.layout);
                     publish(settings.wide && was_both);
                 }
             }

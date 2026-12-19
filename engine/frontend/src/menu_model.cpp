@@ -216,10 +216,11 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        kSwitchBuild ? "Which DS screen fills the picture: the touch screen, the top screen, or both, one "
                                       "over the other. Single is not on Switch yet: a saved Single setting is kept, but "
                                       "runs as Touch. With one screen the other shows as the minimap. L3 swaps them "
-                                      "while you play."
+                                      "while you play; holding L3 shows or hides the minimap."
                                     : "Which DS screen fills the window: the touch screen, the top screen, both, one over "
                                       "the other, or Single: both made into one picture, scene by scene. With one "
-                                      "screen the other shows as the minimap. L3 swaps them while you play.",
+                                      "screen the other shows as the minimap. L3 swaps them while you play; "
+                                      "holding L3 shows or hides the minimap.",
                        std::vector<bool>(screen_enabled.begin(), screen_enabled.end()));
     r.section = "SCREENS";
     out.push_back(std::move(r));
