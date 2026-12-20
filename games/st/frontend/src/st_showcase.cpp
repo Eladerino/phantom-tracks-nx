@@ -341,4 +341,29 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
     return out;
 }
 
+void PendingSong::queue(int song, int max_wait_frames) {
+    if (song < 0 || song >= kTotalSongs || max_wait_frames <= 0) {
+        cancel();
+        return;
+    }
+    song_ = song;
+    wait_frames_ = max_wait_frames;
+}
+
+void PendingSong::cancel() {
+    song_ = -1;
+    wait_frames_ = 0;
+}
+
+int PendingSong::poll(bool flute_active) {
+    if (song_ < 0) return -1;
+    if (flute_active) {
+        const int s = song_;
+        cancel();
+        return s;
+    }
+    if (--wait_frames_ <= 0) cancel();
+    return -1;
+}
+
 }  // namespace st::showcase

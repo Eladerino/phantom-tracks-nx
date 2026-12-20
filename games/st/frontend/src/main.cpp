@@ -97,6 +97,7 @@
 #include "st_warp.hpp"
 #include "st_dialogue.hpp"
 #include "st_prompt.hpp"
+#include "st_showcase.hpp"
 #include "st_zelda.hpp"
 #include "continue_capture.hpp"
 #include "png.hpp"
@@ -1406,8 +1407,9 @@ public:
         st::set_flute_auto_blow(ntr::pad::flute_auto_blow.load());
         st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
+        if (req_song >= 0) pending_song_.queue(req_song);
         if (flute_active) {
-            if (req_song >= 0) flute_.start_song(req_song);
+            if (const int play = pending_song_.poll(true); play >= 0) flute_.start_song(play);
             if (touching) {
                 flute_.stop_song();
                 st::set_flute_override(-1, false);
@@ -1417,6 +1419,7 @@ public:
                 if (pr.blow) blow_sample = true;
             }
         } else {
+            pending_song_.poll(false);
             st::set_flute_override(-1, false);
             st::clear_duet_override();
             flute_.reset();
@@ -2632,6 +2635,7 @@ private:
         return t;
     }
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
+    st::showcase::PendingSong pending_song_;  // ...and a song queued before the flute opens
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
     // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/st): a cutscene scene (the scene

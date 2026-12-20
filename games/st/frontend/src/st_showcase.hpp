@@ -199,4 +199,22 @@ private:
     void move(int dir);
 };
 
+// Holds a song selected from the Showcase panel until the Spirit Flute becomes active,
+// firing it exactly once (or cancelling if it never opens within max_wait_frames).
+class PendingSong {
+public:
+    static constexpr int kDefaultWaitFrames = 300;  // ~5 s at 60 fps
+
+    void queue(int song, int max_wait_frames = kDefaultWaitFrames);
+    void cancel();
+    bool pending() const { return song_ >= 0; }
+    int song() const { return song_; }
+    // Call once per frame. Returns song index (0..4) when flute_active becomes true, else -1.
+    int poll(bool flute_active);
+
+private:
+    int song_ = -1;
+    int wait_frames_ = 0;
+};
+
 }  // namespace st::showcase

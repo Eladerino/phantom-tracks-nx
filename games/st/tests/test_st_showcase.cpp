@@ -282,6 +282,29 @@ void test_collection_song_selection() {
     CHECK(out.action == Action::PlaySong && out.song == 2);
 }
 
+void test_pending_song_queue() {
+    using namespace st::showcase;
+    PendingSong p;
+    CHECK(!p.pending());
+
+    // Queue song 3 (Light) with short timeout; holds while flute is inactive.
+    p.queue(3, 3);
+    CHECK(p.pending() && p.song() == 3);
+    CHECK(p.poll(false) == -1 && p.pending());
+    CHECK(p.poll(true) == 3 && !p.pending());
+    CHECK(p.poll(true) == -1);
+
+    // Timeout drops the song if the flute never opens.
+    p.queue(1, 2);
+    CHECK(p.poll(false) == -1 && p.pending());
+    CHECK(p.poll(false) == -1 && !p.pending());
+
+    // Invalid song index cancels immediately.
+    p.queue(4, 10);
+    p.queue(kTotalSongs, 10);
+    CHECK(!p.pending());
+}
+
 }  // namespace
 
 int main() {
@@ -291,6 +314,7 @@ int main() {
     test_layout_and_fit();
     test_menu_navigation_and_actions();
     test_collection_song_selection();
+    test_pending_song_queue();
     std::printf("test_st_showcase: %d checks passed\n", g_checks);
     return 0;
 }
