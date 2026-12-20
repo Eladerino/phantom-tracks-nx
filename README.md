@@ -29,7 +29,7 @@ Extract a release zip at the root of the microSD card, merging folders. The gate
 
 ### Controls and layouts
 
-The Switch build's content matches upstream Phantom Tracks through `2be3451` (the merges right after the upstream 0.1.0 release), plus proven #230 not yet merged upstream, and the Switch layer.
+The Switch build's content matches upstream Phantom Tracks through `810597e` (suite-v0.1.2), plus the Switch layer. Dan's cinema bars and depth of field (#276) need the PC renderer, so they are left out of the Switch build.
 
 Hold L3 toggles the minimap (#259); tap L3 keeps the screen swap and map peek, and R3 pressed while L3 is held down cancels the wait.
 
