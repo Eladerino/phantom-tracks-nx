@@ -421,4 +421,23 @@ inline PickerRail picker_rail(double canvas_w, bool music) {
 inline int launcher_section_row(int rows, int section) {
     return section == 0 ? 0 : section == 1 ? rows - 4 : rows - 2;
 }
+// ---- One press, one action, however many controllers report it --------------
+// Windows often shows one PlayStation controller twice (Steam or DS4Windows adds
+// a virtual Xbox pad beside it), so a single press arrives as two button-downs
+// from two gamepads. Remapping took the first as "start listening" and the echo
+// as the binding, then the real button as navigation. The same button from
+// another gamepad within kEchoMs of the one taken is that echo, and is dropped.
+// The same gamepad again is always a press: a quick double tap stays two.
+struct PadEcho {
+    static constexpr uint64_t kEchoMs = 120;
+    int button = -1;
+    uint32_t pad = 0;
+    uint64_t at = 0;
+    // True if this button-down is a press to act on, false if it is an echo.
+    bool accept(int b, uint32_t from, uint64_t now) {
+        if (b == button && from != pad && now - at < kEchoMs) return false;
+        button = b, pad = from, at = now;
+        return true;
+    }
+};
 }  // namespace ntr::launcher_ux

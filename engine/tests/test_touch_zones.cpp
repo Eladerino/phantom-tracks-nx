@@ -372,6 +372,51 @@ void test_draw() {
     }
 }
 
+void test_minimap_clear_of_controls() {
+    const auto touches = [](const Rect& a, const Rect& b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    };
+    const auto clear = [&](const Rect& r, const VehicleLayout& l) {
+        for (int i = 0; i < l.count; i++) {
+            const Zone& z = l.zones[size_t(i)];
+            if (z.kind == ZoneKind::Viewport || z.kind == ZoneKind::DsPassthrough) continue;
+            if (touches(r, z.rect)) return false;
+        }
+        return true;
+    };
+    // Single on a wide phone: the picture the whole window, the corner minimap left under the hearts
+    // (single_screen.hpp: 0.34 of the height, the map's shape, at 0.185) -- over WHISTLE by default.
+    const Rect picture{0, 0, 1920, 1080};
+    const Rect mini{27, 200, 527, 367};
+    for (const VehicleOverlay& o : {VehicleOverlay{}, [] { VehicleOverlay v; v.throttle_left = true; return v; }(),
+                                    [] { VehicleOverlay v; v.scale = 2.0f; return v; }()}) {
+        const VehicleLayout l = vehicle_layout(VehicleMode::Train, 1920, 1080, picture, o);
+        CHECK(!clear(mini, l));  // (the bug: a drawn control under the corner minimap)
+        const Rect r = minimap_clear_of_controls(mini, l, picture);
+        CHECK(r.w > 0 && clear(r, l));
+        CHECK(r.x >= picture.x && r.y >= picture.y && r.x + r.w <= picture.x + picture.w &&
+              r.y + r.h <= picture.y + picture.h);
+        CHECK(near(r.y, mini.y) && near(r.w / r.h, mini.w / mini.h, 0.01f));
+    }
+    // No drawn controls (the rail map: the stylus alone), and the controls under the picture (upright):
+    // the minimap keeps its corner exactly.
+    const Rect same = minimap_clear_of_controls(mini, vehicle_layout(VehicleMode::Map, 1920, 1080, picture, {}), picture);
+    CHECK(near(same.x, mini.x) && near(same.y, mini.y) && near(same.w, mini.w) && near(same.h, mini.h));
+    const Rect upright{0, 400, 1080, 810};
+    const Rect umini{20, 550, 395, 275};
+    const VehicleLayout u = vehicle_layout(VehicleMode::Train, 1080, 2400, upright, {});
+    const Rect ur = minimap_clear_of_controls(umini, u, upright);
+    CHECK(near(ur.x, umini.x) && near(ur.y, umini.y) && near(ur.w, umini.w));
+    // A route map's finger: Map is the stylus straight away, a drag and all (no tap, no camera).
+    TouchZones z;
+    z.set_layout(vehicle_layout(VehicleMode::Map, 1920, 1080, picture, {}));
+    z.down(1, 400, 500, 0);
+    z.move(1, 900, 500, 300);
+    const TouchOutput t = z.take();
+    CHECK(t.stylus && near(t.stylus_x, 900) && t.taps == 0 && t.cam_dx == 0 && t.buttons == 0);
+}
+
+
 }  // namespace
 
 int main() {
@@ -388,6 +433,7 @@ int main() {
     test_toggle();
     test_link();
     test_draw();
+    test_minimap_clear_of_controls();
     if (failures) std::fprintf(stderr, "%d check(s) failed\n", failures);
     else std::printf("touch_zones: all passed\n");
     return failures ? 1 : 0;

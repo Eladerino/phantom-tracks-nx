@@ -114,17 +114,12 @@ final class MenuRows {
         add("train.queue", GAME, MAIN, "", "Choose switch ahead", TOGGLE,
                 "Left or Right before a fork picks its branch: the switch is slid when it comes up (USA release; "
                         + "elsewhere at once).", false, ST, "");
-        add("train.touch", GAME, MAIN, "", "Train touch controls", TOGGLE,
-                "The picture stays the DS stylus: drag the lever or cord, tap to fire, hold an edge to look, draw "
-                        + "the route. A wide gear rail, whistle, fork, Route, Menu and Boost controls are drawn "
-                        + "beside it. Every finger works at once. Off: the on-screen pad.", true, ST, "PHONE");
-        add("train.classic_stylus", GAME, MAIN, "", "Classic stylus", TOGGLE,
-                "Pure DS stylus on the train, with no drawn controls beside the picture.", true, ST, "PHONE");
-        add("train.throttle_left", GAME, MAIN, "", "Throttle on the left", TOGGLE,
-                "The throttle rail on the left side, the whistle and the switch on the right.", true, ST, "PHONE");
         add("flute.duet", GAME, MAIN, "SPIRIT FLUTE", "Auto Duet", TOGGLE,
                 "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
                         + "the same switch.", false, ST, "");
+        add("flute.blow", GAME, MAIN, "", "Auto Blow", TOGGLE,
+                "While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop.", false, ST,
+                "");
         add("flute.song", GAME, MAIN, "", "Play a song", STEPPER,
                 "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
@@ -135,7 +130,7 @@ final class MenuRows {
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
                 "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
-                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play.");
+                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play; holding L3 shows or hides the minimap.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from one camera, "
                         + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).");
@@ -189,6 +184,12 @@ final class MenuRows {
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
+        add("graphics.cinema_bars", GRAPHICS, MAIN, "CINEMA", "Cinema bars", CHOICE,
+                "Black bars above and below the 3D picture (down to 2.39:1), behind dialogue text and the HUD.",
+                false, BOTH_GAMES, "");
+        add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
+                "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
+                false, BOTH_GAMES, "");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,
@@ -210,6 +211,9 @@ final class MenuRows {
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
                 "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
+        add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
+                "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
+                        + "collection, the map, the sea chart and the save (USA release).", false, PH, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,

@@ -198,6 +198,8 @@ public:
     int active_category() const { return category_; }
     void hide();
     void show();
+    // Back from a game: the controllers again from scratch (see the .cpp).
+    void reopen_pads();
     // Headless screenshots (dummy video + software renderer): one composed
     // frame of a synthetic view to a PNG, splash time injected, no GUI.
     bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280, int controls_mode = -1);
@@ -287,6 +289,11 @@ private:
     Action activate(View& view, const std::vector<Stop>& stops, int index);
     Action move(View& view, const std::vector<Stop>& stops, int dy, int dx);
     void focus_default(const std::vector<Stop>& stops);
+    // The Settings card's scrolled rows (page 1): only the rows in view are stops, so scrolling changes which stop
+    // an index names. These keep the focus on the row the player is on.
+    bool body_stop(const Stop& s) const;
+    void scroll_settings(View& view, float new_scroll, int dy);
+    void show_focus(View& view);
     void fit_window();
     void pack_font(float scale);
     uint32_t active_accent(const View& view) const;
@@ -301,11 +308,18 @@ private:
     size_t font_size_ = 0;
     float w_ = 960, h_ = 600;
     std::vector<SDL_Gamepad*> pads_;
+    launcher_ux::PadEcho pad_echo_;  // one press, one action: a controller Windows shows twice (launcher_ux_logic.hpp)
+    void open_pad(SDL_JoystickID id);
     int page_ = 0;       // 0 = Hero, 1 = Settings, 2 = About, 3 = Controller Mapping
     int category_ = 0;   // Category 0..6
     float scroll_y_ = 0; // the Settings or About card scroll offset
     float max_scroll_ = 0;
     int focus_ = -1, hover_ = -1;
+    // A press on the Settings or About card's scrolled part (a finger or the mouse): dragged, it scrolls the card;
+    // let go without moving, it acts on the row it went down on (so a drag that starts on a toggle never flips it).
+    bool drag_on_ = false, drag_moved_ = false;
+    float drag_y0_ = 0, drag_scroll0_ = 0;
+    int drag_stop_ = -1;
     int listening_ds_ = -1;
     int listening_extra_ = -1;  // 0 = blow_key, 1 = lid_key
     bool listening_key_ = false;
