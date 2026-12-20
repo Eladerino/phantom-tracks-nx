@@ -72,6 +72,8 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "auto_settle.hpp"
+#include "cameras.hpp"
 #include "single_layers.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
@@ -444,7 +446,7 @@ Settings load_settings(const fs::path& p) {
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : Layout::Bottom;
+        if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : v == "auto" ? Layout::Auto : Layout::Bottom;
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
         else if (k == "fps") s.fps = v == "1";
@@ -542,7 +544,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     fs::create_directories(p.parent_path(), ec);
     std::ofstream f(p, std::ios::trunc);
     f << "# Phantom Hourglass recomp settings\n";
-    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : "bottom") << "\n";
+    f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
     f << "smooth=" << (s.smooth ? 1 : 0) << "\n";
     f << "fps=" << (s.fps ? 1 : 0) << "\n";
@@ -812,6 +814,15 @@ struct Shared {
     std::atomic<bool> single_peek{false};
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
+    std::atomic<int> auto_mode{int(ntr::AutoView::BigSmall)}, auto_main{1};
+    std::atomic<bool> auto_swapped{false};
+    ntr::AutoView auto_view() const {
+        ntr::AutoView v;
+        v.mode = ntr::AutoView::Mode(auto_mode.load());
+        v.main = auto_main.load();
+        if (v.mode == ntr::AutoView::BigSmall && auto_swapped.load()) v.main = 1 - v.main;
+        return v;
+    }
     std::mutex hud_mutex;  // the HUD clusters moved to the edges in the frame shown (ntr::to_ds)
     std::array<ntr::HudMove, 32> hud{};
     int hud_count = 0;
@@ -1962,6 +1973,7 @@ private:
         if (!state_fits(data)) return;
         load_slot_ = slot;
         std::fprintf(stderr, "state: loading slot %d (%zu KB)\n", slot, data.size() / 1024);
+        auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
     }
 
@@ -2003,6 +2015,7 @@ private:
         test_name_ = file.stem().string();
         test_is_dev_ = dev_file;
         std::fprintf(stderr, "state: loading test state %s (%zu KB)\n", file.string().c_str(), data.size() / 1024);
+        auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
     }
 
@@ -2359,9 +2372,39 @@ private:
             story = scene == ntr::SingleScene::Story;
         } else {
             const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
-            story = shown != Layout::Both && !dual_3d_ && story_now();
+            if (shown == Layout::Auto) {
+                const bool engine_a_top = frame.wide_layer == 0;
+                const uint32_t bcnt = frame.dispcnt[1];
+                const bool b_blank = ((bcnt >> 16) & 3) == 0 ||
+                                     (((bcnt >> 8) & 0x0F) == 0 && (!(bcnt & 0x1000) || frame.obj_count[1] == 0));
+                const auto two_views = [&] {
+                    if (!rt_) return false;
+                    if (s_.europe) return rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(ph::warp::course_name(ph::warp::current_course()));
+                    const uint32_t mode = rt_->peek32(0x027E0618u), scene = rt_->peek32(0x027E0F64u);
+                    if ((mode != 1 && mode != 55 && mode != 59) || scene < 0x02000000u || scene >= 0x02400000u) return false;
+                    ntr::Camera cameras[2];
+                    for (uint32_t i = 0; i < 2; i++) {
+                        const uint32_t cam = rt_->peek32(scene + 4 + 4 * i);
+                        if (cam < 0x02000000u || cam >= 0x02400000u) return false;
+                        for (uint32_t k = 0; k < 12; k++) cameras[i].m[k] = int32_t(rt_->peek32(cam + 0x1C + 4 * k));
+                    }
+                    return !ntr::one_picture(cameras[0], cameras[1]);
+                };
+                ntr::AutoSettle::Seen seen{dual_3d_, b_blank, engine_a_top, frame.top != nullptr, frame.hud_absent};
+                seen.two_views = two_pictures_.frame(dual_3d_, engine_a_top, two_views);
+                if (auto_settle_.frame(seen)) {
+                    const ntr::AutoView& av = auto_settle_.now();
+                    s_.auto_main = av.main;
+                    s_.auto_mode = int(av.mode);
+                    s_.auto_swapped = false;
+                }
+            }
+            story = shown != Layout::Both && shown != Layout::Auto && !dual_3d_ && story_now();
             v = story ? ntr::compute_story_views(float(w), float(h))
-                      : ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
+                      : shown == Layout::Auto ? ntr::auto_views(float(w), float(h), s_.auto_view(), false, extra,
+                                                                dual_3d_ ? 2 : frame.wide_layer)
+                                              : ntr::compute_views(float(w), float(h), shown, false, extra,
+                                                                   dual_3d_ ? 2 : frame.wide_layer);
         }
         s_.story_view = story;
         const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays;
@@ -2587,23 +2630,39 @@ private:
             map_r = r;
         }
         if (view.showcase && !single && !story && s_.achievements.progress().in_totok) {
-            turn_sand();
-            float pic_x0 = float(w), pic_x1 = 0.0f;
-            if (v.top_shown) pic_x0 = std::min(pic_x0, v.top.x), pic_x1 = std::max(pic_x1, v.top.x + v.top.w);
-            if (v.bottom_shown) pic_x0 = std::min(pic_x0, v.bottom.x), pic_x1 = std::max(pic_x1, v.bottom.x + v.bottom.w);
-            if (pic_x1 > pic_x0) {
-                const float pad = 12.0f * ui;
+            const bool both = v.top_shown && v.bottom_shown;
+            const bool show_hourglass = !(map_shown || both);
+            if (show_hourglass) turn_sand();
+            // Beside the main (larger) picture: in the strip to its right, else to its left, above or below the
+            // other screen's picture or the minimap where they sit in that strip (the free space under the map
+            // in Auto's two pictures). With no such room (widescreen fills the window): over the main picture's
+            // right edge, between its top and bottom buttons.
+            const bool top_main = v.top_shown && (!v.bottom_shown || v.top.w * v.top.h >= v.bottom.w * v.bottom.h);
+            const ntr::Rect main_r = top_main ? v.top : v.bottom;
+            const ntr::Rect other_r = !both ? ntr::Rect{} : top_main ? v.bottom : v.top;
+            if ((v.top_shown || v.bottom_shown) && main_r.w > 0.0f) {
+                const float pad = 12.0f * ui, gap = 16.0f * ui;
                 auto try_side = [&](float sx, float sw) -> bool {
                     if (sw < 120.0f * ui) return false;
-                    float sy0 = 16.0f * ui, sy1 = float(h) - 16.0f * ui;
-                    if (map_shown && map_r.x < sx + sw && map_r.x + map_r.w > sx) {
-                        if (map_r.y + map_r.h * 0.5f < float(h) * 0.5f) sy0 = std::max(sy0, map_r.y + map_r.h + 16.0f * ui);
-                        else sy1 = std::min(sy1, map_r.y - 16.0f * ui);
-                    }
-                    return (sy1 - sy0) >= 150.0f * ui && draw_showcase({sx, sy0, sw, sy1 - sy0}, ui, 0xFF8B7344u);
+                    float sy0 = gap, sy1 = float(h) - gap;
+                    auto keep_clear = [&](const ntr::Rect& o) {  // (above or below it: whichever half it is in)
+                        if (o.w <= 0.0f || o.x >= sx + sw || o.x + o.w <= sx) return;
+                        if (o.y + o.h * 0.5f < float(h) * 0.5f) sy0 = std::max(sy0, o.y + o.h + gap);
+                        else sy1 = std::min(sy1, o.y - gap);
+                    };
+                    if (both) keep_clear(other_r);
+                    if (map_shown) keep_clear(map_r);
+                    return (sy1 - sy0) >= 150.0f * ui &&
+                           draw_showcase({sx, sy0, sw, sy1 - sy0}, ui, 0xFF8B7344u, show_hourglass);
                 };
-                if (!try_side(pic_x1 + pad, float(w) - (pic_x1 + pad) - pad))
-                    try_side(pad, pic_x0 - 2.0f * pad);
+                const float right = main_r.x + main_r.w + pad;
+                if (!try_side(right, float(w) - right - pad) && !try_side(pad, main_r.x - 2.0f * pad)) {
+                    const float ph_ = std::max(150.0f * ui, 0.44f * main_r.h), pw = ph_ * 360.0f / 450.0f;
+                    const ntr::Rect corner{main_r.x + main_r.w - pw - pad, main_r.y + (main_r.h - ph_) * 0.5f, pw, ph_};
+                    const bool over_map = map_shown && map_r.x < corner.x + corner.w && map_r.x + map_r.w > corner.x &&
+                                          map_r.y < corner.y + corner.h && map_r.y + map_r.h > corner.y;
+                    if (pw * 2.5f <= main_r.w && !over_map) draw_showcase(corner, ui, 0xFF8B7344u, show_hourglass);
+                }
             }
         }
         // Frames per second: the game's frames shown, counted over a second.
@@ -2967,6 +3026,8 @@ private:
     int dual_run_ = 0;            // frames in a row it changed screens,
     int dual_still_ = 0;          // frames since it last did,
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
+    ntr::TwoPictures two_pictures_;
+    ntr::AutoSettle auto_settle_;
     ntr::PerfHint perf_hint_;
     std::chrono::steady_clock::time_point work_start_{};  // when this frame's work began (the end of the last wait)
 
@@ -3239,7 +3300,7 @@ private:
         gl_->update_sprite(atlas.rects[kShHourglass], glass_.picture(look.above, step, look.falls).data());
     }
 
-    bool draw_showcase(const ntr::Rect& panel, float u, uint32_t line) {
+    bool draw_showcase(const ntr::Rect& panel, float u, uint32_t line, bool show_hourglass) {
         const ph::Achievements::Progress p = s_.achievements.progress();
         const ntr::SpriteAtlas& atlas = s_.showcase;
         if (!p.valid || atlas.rects.size() < size_t(kShowcaseSprites)) return false;
@@ -3283,10 +3344,12 @@ private:
         const auto rule = [&](float y) { gl_->fill({left + 20.0f * k, std::round(top + y * k), pw - 40.0f * k, t}, line); };
         const bool hourglass = (p.item_flags[1] & 1u) != 0, phantom = (p.item_flags[1] & 0x20u) != 0;
         const float sand = float(p.sand_frames) / 90000.0f;
-        item(glass_.ok() ? kShHourglass : sand >= 0.66f ? kShHourglassFull : sand >= 0.33f ? kShHourglassMid : kShHourglassLow,
-             180, 76, hourglass);
-        if (hourglass && p.sand_frames)
-            text(180, 157, ph::sand_clock(std::min(p.sand_left, p.sand_frames)) + " / " + ph::sand_clock(p.sand_frames), 0xFFF0E3BC, 200);
+        if (show_hourglass) {
+            item(glass_.ok() ? kShHourglass : sand >= 0.66f ? kShHourglassFull : sand >= 0.33f ? kShHourglassMid : kShHourglassLow,
+                 180, 76, hourglass);
+            if (hourglass && p.sand_frames)
+                text(180, 157, ph::sand_clock(std::min(p.sand_left, p.sand_frames)) + " / " + ph::sand_clock(p.sand_frames), 0xFFF0E3BC, 200);
+        }
         item(phantom ? kShPhantomSword : kShSword, 62, 76, (p.item_flags[0] & 1u) != 0 || phantom);
         item(kShShield, 298, 76, (p.item_flags[0] & 2u) != 0);
         item(kShRupee, 38, 133, true);
@@ -5289,6 +5352,23 @@ int main(int argc, char** argv) {
                     } else if (!menu.open && e.button.button == SDL_BUTTON_LEFT && !map_capture && !map_fingers.active()) {  // on the minimap?
                         map_capture = map_mouse.down(e.button.x * density, e.button.y * density, map_hit,
                                                      settings.map_place, float(win_pw), float(win_ph), map_aspect);
+                        if (!map_capture && settings.layout == Layout::Auto &&
+                            shared.auto_mode.load() == int(ntr::AutoView::BigSmall)) {
+                            const int we = settings.wide && !shared.story_view.load() ? shared.wide_extra.load() : 0;
+                            const ntr::Views av = ntr::auto_views(float(win_pw), float(win_ph), shared.auto_view(),
+                                                                  false, we, shared.wide_layer.load());
+                            const float bx = e.button.x * density, by = e.button.y * density;
+                            if ((av.small_layer == 0 && av.top.contains(bx, by)) ||
+                                (av.small_layer == 1 && av.bottom.contains(bx, by))) {
+                                shared.auto_swapped = !shared.auto_swapped.load();
+                                hint_press = true;
+                            }
+                        }
+                    } else if (!menu.open && e.button.button == SDL_BUTTON_RIGHT &&
+                               settings.layout == Layout::Auto &&
+                               shared.auto_mode.load() == int(ntr::AutoView::BigSmall) &&
+                               !shared.aim_active.load()) {
+                        shared.auto_swapped = !shared.auto_swapped.load();
                     }
                     break;
                 case SDL_EVENT_MOUSE_MOTION:  // (the menu: the row under the mouse is chosen; a look every 30 ms at most)
@@ -5901,7 +5981,8 @@ int main(int argc, char** argv) {
         // (a corner, the wheel) and swaps the screens (a click); the edit mode moves it with a controller or the keys.
         {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single && !ntr::second::active();
+            const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single &&
+                                shown != Layout::Auto && !ntr::second::active();
             const int hidden = shown == Layout::Top ? 1 : 0;
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
@@ -6011,7 +6092,9 @@ int main(int argc, char** argv) {
                                               wide_extra, wide_layer).views;
         } else {
             const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
-            views = ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
+            views = shown == Layout::Auto
+                        ? ntr::auto_views(float(win_pw), float(win_ph), shared.auto_view(), false, wide_extra, wide_layer)
+                        : ntr::compute_views(float(win_pw), float(win_ph), shown, false, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};
         int hud_count = 0;
