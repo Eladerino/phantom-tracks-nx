@@ -23,7 +23,7 @@ A fan-made port. You need your own copy of the game, dumped from a cartridge you
 
 ### Install and update
 
-**Spirit Tracks needs the USA (Rev 0 / 1.0) dump.** USA 1.1 and Europe dumps are not supported in this build. If Spirit Tracks bounces you back to the gateway menu, check your dump revision first.
+**Spirit Tracks needs the USA (Rev 0 / 1.0) dump.** USA 1.1 and Europe dumps are not supported in this build, and neither is a Europe dump of Phantom Hourglass. The gateway checks the dump when you pick a game and says which one it found and which one it needs.
 
 Extract a release zip at the root of the microSD card, merging folders. The gateway is `switch/phantom-tracks.nro`; dumps go in `switch/ph-recomp/rom/` and `switch/st-recomp/rom/`. The two game folders hold data only: dumps, saves, states, settings, and caches. Updating means replacing the NRO and merging folders, never deleting a game folder first.
 
