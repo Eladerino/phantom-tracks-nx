@@ -117,6 +117,12 @@ public class NtrGameActivity extends SDLActivity {
             args.add("--frame-rate");
             args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
         }
+        final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
+        final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
+        if (cinemaBars > 0 || cinemaDof > 0) {
+            args.add("--cinema");
+            args.add(cinemaBars + ":" + cinemaDof);
+        }
         // Developer option (the launcher's Settings, Developer): the frame timing log in log.txt too (perf_log.hpp).
         if (prefs.getBoolean("perf_log", false)) args.add("--perf-log");
         return args.toArray(new String[0]);
@@ -231,6 +237,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
         if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
+        if (c.trainControls) NativeInput.nativeSetFluteAutoBlow(pad.autoBlow());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputs != null) inputs.registerInputDeviceListener(new InputManager.InputDeviceListener() {
             @Override public void onInputDeviceAdded(int id) { }
@@ -248,10 +255,12 @@ public class NtrGameActivity extends SDLActivity {
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
+            NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
@@ -440,8 +449,21 @@ public class NtrGameActivity extends SDLActivity {
         if (menu == null || !menu.isOpen()) pad.toggleMinimap();
     };
 
+    private boolean overlayBackDown;  // (the Back press that closed the adventure menu: its release is kept too)
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Back while a menu the game draws is open (the adventure menu) closes it. Here, before SDL takes the key
+        // (SDLSurface keeps a keyboard's Back for itself: onBackPressed() is not reached).
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && (menu == null || !menu.isOpen())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                overlayBackDown = NativeInput.nativeOverlayBack();
+                if (overlayBackDown) return true;
+            } else if (overlayBackDown) {
+                if (event.getAction() == KeyEvent.ACTION_UP) overlayBackDown = false;
+                return true;
+            }
+        }
         final boolean controller = fromController(event);
         if (pad != null && event.getKeyCode() != KeyEvent.KEYCODE_BACK && controller) pad.hideForController();
         if (controller && menu != null) {
@@ -570,6 +592,7 @@ public class NtrGameActivity extends SDLActivity {
             menu.back();
             return;
         }
+        if (NativeInput.nativeOverlayBack()) return;  // (and a menu the game draws: the adventure menu)
         if (pad != null && pad.isEditing()) {  // and the layout editor (keeping what was moved)
             pad.stopEditing();
             return;
