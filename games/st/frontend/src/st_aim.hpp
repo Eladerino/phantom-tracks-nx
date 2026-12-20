@@ -2,7 +2,8 @@
 // touch screen, read from the game each frame into an AimCtx, and which way each item is aimed.
 //
 // The item: data_027e0ce0 (DTCM 0x027E0CE0 in every release, zeldaret/st include/Unknown/UnkStruct_027e0ce0.hpp) ->
-// + 0x04 mEquippedItem, an ItemFlag (-1 none; 0 is the Whirlwind). Held ready: L or R held with Link free to move
+// + 0x28 ItemManager* -> + 0x00 mEquippedItem, an ItemFlag (-1 none; 0 is the Whirlwind): the two-hop read the
+// dev inspector uses (st_dev.cpp; the layout is st_hooks.hpp's). Held ready: L or R held with Link free to move
 // (as Button actions' pointer has it); the item's own overlay among those loaded (gOverlayManager: 103 PlayerTornado
 // .. 108 PlayerBomb) is in the debug line only, until it is checked in the game. Where Link is and the way he faces:
 // Button actions' hooks (st_pad.cpp, st_pad_a_tap), each field update.

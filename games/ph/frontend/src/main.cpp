@@ -78,6 +78,7 @@
 #include "game.hpp"
 #include "game_module.hpp"
 #include "layout.hpp"
+#include "display_guard.hpp"
 #include "single_layers.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
@@ -325,7 +326,9 @@ std::vector<uint8_t> read_file(const fs::path& p) {
     return out;
 }
 
-// Writes through a temporary file, so a crash mid-write never leaves a half-written save.
+// Writes through a temporary file, so a crash mid-write never leaves a half-written save. The old file is
+// renamed aside (to .bak, never deleted) until the new one is in place, so at no point is there no file at
+// all; a write cut short between the renames is recovered at load (recover_save_file below).
 bool write_file_atomic(const fs::path& p, const std::vector<uint8_t>& data) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
@@ -334,15 +337,49 @@ bool write_file_atomic(const fs::path& p, const std::vector<uint8_t>& data) {
         std::ofstream f(tmp, std::ios::binary | std::ios::trunc);
         if (!f) return false;
         f.write(reinterpret_cast<const char*>(data.data()), std::streamsize(data.size()));
+        f.flush();
         if (!f) return false;
     }
-    // Horizon refuses to rename over an existing file, so the first save (no destination yet) worked and every
-    // later save failed. Remove the old file only after the new one is fully written and closed, so a crash
-    // before this point still leaves the old save intact. (The destination may not exist yet: ignore that.)
+#ifdef __SWITCH__
+    fsdevCommitDevice("sdmc");  // (the .tmp's bytes on the card before anything is renamed)
+#endif
+    // Horizon refuses to rename over an existing file, so the old file moves aside first - and is dropped
+    // only once the new file sits at p. (The destination may not exist yet: ignore that.)
+    const fs::path bak = p.string() + ".bak";
     std::error_code rec;
-    fs::remove(p, rec);
+    fs::remove(bak, rec);  // (a stale one, from a write cut short and since recovered or superseded)
+    const bool had_old = fs::exists(p, rec) && !rec;
+    if (had_old) fs::rename(p, bak, rec);
     fs::rename(tmp, p, ec);
-    return !ec;
+    if (ec) {
+        if (had_old) {  // (put the old file back: a failed write changes nothing)
+            std::error_code uec;
+            fs::rename(bak, p, uec);
+        }
+        return false;
+    }
+#ifdef __SWITCH__
+    fsdevCommitDevice("sdmc");
+#endif
+    if (had_old) fs::remove(bak, rec);
+    return true;
+}
+
+// A write cut short between the renames above leaves the save only in its .tmp (fully written and
+// committed, never renamed in - the renames start only after it is complete) or, one step later, with the
+// previous save in its .bak: put whichever is there back before the game reads the file.
+void recover_save_file(const fs::path& p) {
+    std::error_code ec;
+    if (fs::exists(p, ec) && !ec) return;
+    for (const char* suffix : {".tmp", ".bak"}) {
+        const fs::path left = p.string() + suffix;
+        if (fs::exists(left, ec) && !ec) {
+            fs::rename(left, p, ec);
+            if (!ec) std::fprintf(stderr, "save: recovered %s from %s\n", p.string().c_str(), left.string().c_str());
+            return;
+        }
+        ec.clear();
+    }
 }
 
 // ---- firmware language (DS UserData.Settings bits 0..2): -1 auto (system locale, else English) ---------------------
@@ -513,9 +550,16 @@ Settings load_settings(const fs::path& p) {
     bool has_frame_rate = false, has_legacy_interp = false;
     bool legacy_interp = false;
     while (std::getline(f, line)) {
+        // (a file copied from a PC ends its lines CRLF, and a hand edit may pad the key or the value: neither
+        // may change what a line means - the launcher's reader trims its lines the same way, options.cpp)
+        while (!line.empty() && (line.back() == '\r' || line.back() == ' ' || line.back() == '\t')) line.pop_back();
         const auto eq = line.find('=');
         if (eq == std::string::npos) continue;
-        const std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        std::string k = line.substr(0, eq), v = line.substr(eq + 1);
+        while (!k.empty() && (k.back() == ' ' || k.back() == '\t')) k.pop_back();
+        size_t v0 = 0;
+        while (v0 < v.size() && (v[v0] == ' ' || v[v0] == '\t')) v0++;
+        v.erase(0, v0);
         if (k == "layout") s.layout = v == "top" ? Layout::Top : v == "both" ? Layout::Both : v == "single" ? Layout::Single : Layout::Bottom;
         else if (k == "fullscreen") s.fullscreen = v == "1";
         else if (k == "smooth") s.smooth = v == "1";
@@ -544,7 +588,7 @@ Settings load_settings(const fs::path& p) {
             has_legacy_textures = true;
         }
         else if (k == "fixes") s.fixes = std::clamp(std::atoi(v.c_str()), 0, 3);
-        else if (k == "menu_pause") s.menu_pause = v != "0";
+        else if (k == "menu_pause") s.menu_pause = v == "1";
         else if (k == "language") {
             const int parsed = parse_language(v);
             if (parsed >= kLangAuto) s.language = parsed;
@@ -568,7 +612,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "button_text") s.button_text = v == "1";
-        else if (k == "button_icons") s.button_icons = v != "0";
+        else if (k == "button_icons") s.button_icons = v == "1";
         else if (k == "perf_log") s.perf_log = v == "1";
         else if (k == "dev") s.dev = v == "1";
         else if (k == "join_screens") s.join_screens = v == "1";
@@ -600,7 +644,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "ship_controls") s.boat = (s.boat & ~1) | (v == "1" ? 1 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
-        else if (k == "choice_select") s.choice_select = v != "0";
+        else if (k == "choice_select") s.choice_select = v == "1";
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
@@ -634,10 +678,56 @@ Settings load_settings(const fs::path& p) {
     return s;
 }
 
-void save_settings(const fs::path& p, const Settings& s) {
+// The keys save_settings writes (this platform's set). A line of the file as it stands whose key is not
+// among them - a key from another build or platform (a PC file's scale= on Switch), or one a future build
+// writes - is kept across the rewrite instead of being silently dropped (audit D-4).
+bool settings_key_written(const std::string& k) {
+    static const char* const kKeys[] = {
+        "action_prompt", "aim_mode", "aim_speed", "arm7_hot", "arm7_idle", "arm7_pc", "blow_key", "boat_map",
+        "button_icons", "button_text", "cart_batch", "choice_select", "cinema_bars", "cinema_dof", "deko_diag", "dev", "fixes", "fps",
+        "fps_corner", "frame_rate", "frame_time", "free_cam", "fullscreen", "gx_probe", "gx_worker", "gyro",
+        "hd_text", "item_hold", "join_screens", "key_map", "language", "layout", "lid_key", "menu_pause",
+        "mic_fast", "minimap", "minimap_place", "one_camera", "pad_map", "pad_mode", "pad_play", "perf_log",
+        "pointer_speed", "present_thread", "prompt_style", "renderer", "rtc_batch", "rumble", "sail_speed",
+#ifdef __SWITCH__
+        "deko_scale",
+#else
+        "scale",
+#endif
+        "sea_cam_invert", "ship_controls", "single_minimap_place", "slot", "smooth", "spi_instant", "spu_batch",
+        "stick", "subtitles", "sync_after_frame", "sync_cycles", "tex_filter", "trace_files", "wide", "wide_mode",
+    };
+    for (const char* key : kKeys)
+        if (k == key) return true;
+    return false;
+}
+
+// Written to a .part file and renamed over the old one, with the write checked (the launcher's pattern for
+// its own file, suite/switch/src/options.cpp): a failed write - a full or read-only card - leaves the old
+// settings.ini whole instead of truncated away (audit D-3), and the result says whether it landed.
+bool save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    std::vector<std::string> kept;  // (the lines of the file as it stands that this build does not write)
+    {
+        std::ifstream old(p);
+        std::string line;
+        while (std::getline(old, line)) {
+            if (!line.empty() && line.back() == '\r') line.pop_back();
+            const auto eq = line.find('=');
+            if (eq == std::string::npos) {
+                if (!line.empty() && line.front() != '#') kept.push_back(line);  // (a note of the player's own)
+                continue;
+            }
+            if (!settings_key_written(line.substr(0, eq))) kept.push_back(line);
+        }
+    }
+    const fs::path part = p.string() + ".part";
+    std::ofstream f(part, std::ios::trunc);
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        return false;
+    }
     f << "# Phantom Hourglass recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -710,6 +800,20 @@ void save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
+    for (const std::string& line : kept) f << line << "\n";  // (what this build does not write, kept as it was)
+    f.close();
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        fs::remove(part, ec);
+        return false;
+    }
+    fs::remove(p, ec);  // (Horizon does not rename over a file)
+    fs::rename(part, p, ec);
+    if (ec) {
+        std::fprintf(stderr, "settings: cannot put %s in place: %s\n", p.string().c_str(), ec.message().c_str());
+        return false;
+    }
+    return true;
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -730,6 +834,10 @@ ntr::VideoSettings video_for(const Settings& s) {
                        ? 0
                        : dual ? (s.wide_mode == 2 ? kBothUltraWideExtra : s.wide_mode == 3 ? kBothWide1610Extra : kBothWideExtra)
                               : (s.wide_mode == 2 ? kUltraWideExtra : s.wide_mode == 3 ? kWide1610Extra : kWideExtra);
+    // (What may run, not what was asked for: on Switch no renderer makes the wide picture, a --renderer compute
+    // run included, so the game's wide hook and the HUD edges below never see a copied or command-line wide. The
+    // setting itself is kept.)
+    v.wide_extra = ntr::effective_wide_extra(v.renderer, v.wide_extra);
     v.hud_edges = v.wide_extra > 0;  // the HUD at the wide picture's edges (touches on it are mapped back: to_ds)
     v.hud_sides = v.hud_edges;       // (the rupee count with its icon, the menu bar with the Menu button)
     v.hud_profile.hearts_top_left = true;  // (the Menu button at the left)
@@ -1231,7 +1339,9 @@ public:
             aim_debug_ = line;
         }
         ntr::AimOut aim;
-        if (aiming) {
+        // (seed_hold: the pen waits a frame or two for a fresh anchor rather than draw from a stale one -
+        // while it waits the aim is not stepped, and not reset either)
+        if (aiming && !ph::aim::seed_hold()) {
             ntr::AimRaw ar;
             ar.lx = vraw_.lx, ar.ly = vraw_.ly, ar.rx = vraw_.rx, ar.ry = vraw_.ry, ar.lt = vraw_.lt, ar.rt = vraw_.rt;
             ar.a_held = held & ntr::KeyA, ar.b_pressed = pressed & ntr::KeyB;
@@ -1241,13 +1351,17 @@ public:
                 ar.mouse_left = s_.aim_mouse_l.load(), ar.mouse_right = s_.aim_mouse_r.load();
             }
             aim = aim_.step(actx, ar, aim_tuning());
-        } else if (aim_.profile() != ntr::AimProfile::None) {
+        } else if (!aiming && aim_.profile() != ntr::AimProfile::None) {
             aim_.reset();
         }
         aim_hud_ = aim.hud, aim_active_ = aiming;
         s_.aim_active = aiming;
-        if (item && !pointer_.shown())
+        // (Fix N: also on the frame the item comes out, shown or not - a pointer already up for another
+        // errand (the map, a menu) otherwise keeps the place it rested at, and a draw from there runs off
+        // across the screen. On Link is where an item's pointer starts.)
+        if (item && (!pointer_.shown() || !item_was_))
             if (int lx = 0, ly = 0; ph::padhooks::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
+        item_was_ = item;
         const int wide_extra = s_.wide_extra.load();
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
@@ -2047,6 +2161,10 @@ private:
             video_dirty = s_.video_dirty;
             s_.video_dirty = false;
         }
+        // What runs, from what was asked for (display_guard.hpp): on Switch a saved Single is Touch and a saved
+        // One camera is the two halves. `view` keeps the asked-for settings, for the menu and the file.
+        const Layout shown_layout = ntr::effective_layout(view.layout);
+        const bool one_camera = ntr::effective_one_camera(view.one_camera);
         {  // The frame timing log's context: what draws, and whether a cutscene plays (perf_log.hpp).
             std::string r = rt_->video().renderer == ntr::Renderer::Deko
                                 ? "deko3d " + std::to_string(frame.scale) + "x" + (view.frame_rate > 0 ? " 60fps-3D" : "")
@@ -2151,7 +2269,7 @@ private:
         }
         const bool in_shop = in_shop_.on(30);
         prep.in_shop = in_shop;
-        ph::set_hd_text_paused(in_shop && ((view.layout == Layout::Single && !two_displays) || !view.hd_text));
+        ph::set_hd_text_paused(in_shop && ((shown_layout == Layout::Single && !two_displays) || !view.hd_text));
         // Two-screen 3D as one picture (the "Two-screen scenes" setting: One camera; LinkFarore's seam camera,
         // ntr/seam_camera.h): in a boss fight (ntr::boss_course_ph: not Crayk's lair) in play (gGame.mModeId 2, DTCM
         // 0x027E0618, both releases), with a GPU renderer (layer renders), whatever the Screen setting but Both: the
@@ -2171,10 +2289,11 @@ private:
             union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
             if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
             const bool wide_view = extra > 0 || (h > 0 && float(w) * 3.0f > float(h) * 4.0f + 0.5f);
-            want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                               view.layout == Layout::Both, two_displays, false, wide_view);
+            want_boss_cam = ntr::one_camera_on(one_camera, boss, dual_3d_, frame.gl_texture,
+                                               shown_layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
-            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            // (On Switch the one camera never runs, so its extra can never latch nonzero here either.)
+            const int want_cam_extra = ntr::kSwitchBuild ? 0 : boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
             if (want_cam_extra != boss_cam_extra_) {
                 boss_cam_extra_ = want_cam_extra;
                 auto vs = video_for(view);
@@ -2184,7 +2303,7 @@ private:
             }
             // (the log: why a boss fight is or is not one picture, each time that changes; logcat on the phone)
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
-                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (view.one_camera ? 64 : 0);
+                            (union_off_ ? 16 : 0) | (boss_cam ? 32 : 0) | (one_camera ? 64 : 0);
             // (and every 2 seconds while the union is on: the fit, the map it took, the polygons it added)
             const bool tick = boss_cam && ffcc_seam_union && frames_ - one_cam_logged_ >= 120;
             if (boss && (why != one_cam_why_ || tick)) {
@@ -2193,14 +2312,14 @@ private:
                              "one camera: %s course %s play %d dual_3d %d gpu %d setting %d layout %d union_off %d "
                              "(fit good %d model %d bad %d matched %d inliers %d added %d kept %d) frame %llu\n",
                              boss_cam ? "on" : "off", course ? course : "-", play, int(dual_3d_),
-                             int(frame.gl_texture != 0), int(view.one_camera), int(view.layout), int(union_off_),
+                             int(frame.gl_texture != 0), int(one_camera), int(shown_layout), int(union_off_),
                              ffcc_union_good, ffcc_union_model, ffcc_union_bad, ffcc_union_matched,
                              ffcc_union_inliers, ffcc_union_added, ffcc_union_have_good,
                              (unsigned long long)frames_);
             }
             one_cam_why_ = boss ? why : 0;
         }
-        if (!two_displays && (view.layout == Layout::Single || boss_cam)) {
+        if (!two_displays && (shown_layout == Layout::Single || boss_cam)) {
             // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design): the scene from the
             // frame and the game's mode (gGame.mModeId 2: Adventure; DTCM 0x027E0618, the same in USA and Europe).
             layer_want_.clear();
@@ -2356,13 +2475,13 @@ private:
             v = single_.views;
             story = scene == ntr::SingleScene::Story;
         } else {
-            const Layout shown = view.layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : view.layout;
+            const Layout shown = shown_layout == Layout::Top && s_.pointer_shown.load() ? Layout::Bottom : shown_layout;
             story = shown != Layout::Both && !dual_3d_ && story_now();
             v = story ? ntr::compute_story_views(float(w), float(h))
                       : ntr::compute_views(float(w), float(h), shown, kStretch, extra, dual_3d_ ? 2 : frame.wide_layer);
         }
         s_.story_view = story;
-        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays;
+        const bool single = (shown_layout == Layout::Single || boss_cam) && !two_displays;
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
@@ -2843,7 +2962,7 @@ private:
 #endif
             ms.rom_name = s_.rom_name;
             ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
-            const int layer = view.layout == Layout::Top ? 0 : 1;  // the screen the player looks at
+            const int layer = ntr::effective_layout(view.layout) == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
         } else {
@@ -3129,6 +3248,7 @@ private:
     int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
@@ -4527,6 +4647,7 @@ int main(int argc, char** argv) {
     GameThreadArgs args{&shared, window, &host, std::move(rom), code, {}};
     args.keep_rom = dev || !script_path.empty();  // (developers and test scripts: the dev sandbox)
     shared.can_restart = args.keep_rom;
+    recover_save_file(save_path);  // (a save write cut short last run may have left the save as .tmp/.bak)
     args.options.save_data = read_file(save_path);
     args.options.console_name = "Link";
     args.options.language = resolve_language(settings.language, is_europe);
@@ -4610,14 +4731,20 @@ int main(int argc, char** argv) {
         {
             std::lock_guard<std::mutex> lock(shared.save_mutex);
             if (!shared.save_dirty) return;
-            shared.save_dirty = false;
             data = shared.save;
             backup = shared.save_backup_pending;
-            shared.save_backup_pending = false;
         }
         // (the player's file, or the dev sandbox's; `backup`: the first save since a state was loaded keeps the
         // file as it was. save_sink.hpp)
-        if (!save_sink.write(data, backup)) std::fprintf(stderr, "save: cannot write %s\n", save_sink.path().string().c_str());
+        // The dirty flag is cleared only once the write has landed: a failed write (a full card, a transient
+        // error) stays dirty and is retried at the next poll, instead of losing the save without a word.
+        if (!save_sink.write(data, backup)) {
+            std::fprintf(stderr, "save: cannot write %s (still dirty, will retry)\n", save_sink.path().string().c_str());
+            return;
+        }
+        std::lock_guard<std::mutex> lock(shared.save_mutex);
+        if (shared.save == data) shared.save_dirty = false;  // (the game may have saved again while we wrote)
+        if (backup) shared.save_backup_pending = false;
     };
     // Quitting: first the resume state (for Continue), at the game's next moment; quit without it after a while.
     uint64_t quit_deadline = 0;
@@ -4827,7 +4954,7 @@ int main(int argc, char** argv) {
             menu.open = false;
             ntr::pulse_lid_close();
         }
-        if (r == ntr::MenuResult::MinimapEdit && settings.minimap && settings.layout != Layout::Both) {
+        if (r == ntr::MenuResult::MinimapEdit && settings.minimap && ntr::effective_layout(settings.layout) != Layout::Both) {
             menu.open = false;  // (back to the game, held, the minimap lit: minimap_draw.hpp)
             map_before = settings.map_place;
             map_edit = true;
@@ -4979,6 +5106,11 @@ int main(int argc, char** argv) {
             }).detach();
         }
         if (r == ntr::MenuResult::ReportBug) {
+#ifdef __SWITCH__
+            // SDL_OpenURL never returns under the hbmenu donor title, so the row does nothing but say so.
+            menu.open = false;
+            shared.say("Report a bug is not available on Switch", 5000);
+#else
             // The report file in the data folder, then the folder and GitHub's new-issue page (the browser over a
             // windowed game).
             if (!testing) save_settings(settings_path, settings);
@@ -4994,6 +5126,7 @@ int main(int argc, char** argv) {
             }
             if (!report_error.empty()) error_box(report_error, window);
             else shared.say("Bug report saved: attach " + report.filename().string() + " to the GitHub page", 8000);
+#endif
         }
         publish(video);
     };
@@ -5010,7 +5143,7 @@ int main(int argc, char** argv) {
         publish(false);
     };
     auto map_swap = [&] {  // a click on the minimap: the screens swap, as L3 and Tab do (it never shows in Both)
-        settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+        settings.layout = ntr::swap_screen_layout(settings.layout);  // (from the layout running: a saved Single taps to Top)
         publish(false);
     };
 #endif
@@ -5090,7 +5223,7 @@ int main(int argc, char** argv) {
         int boot_w = 1, boot_h = 1;
         SDL_GetWindowSizeInPixels(window, &boot_w, &boot_h);
         const int boot_wide_extra = settings.wide ? shared.wide_extra.load() : 0;
-        phasej_log_views("boot", boot_w, boot_h, settings.layout, kStretch, boot_wide_extra,
+        phasej_log_views("boot", boot_w, boot_h, ntr::effective_layout(settings.layout), kStretch, boot_wide_extra,
                          shared.wide_layer.load());
     }
 #endif
@@ -5199,7 +5332,16 @@ int main(int argc, char** argv) {
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
-                case SDL_EVENT_TERMINATING: shared.quit = true; break;  // (no time left for anything)
+                case SDL_EVENT_TERMINATING:
+#ifdef __SWITCH__
+                    // (the applet is being closed from outside: Android flushes the save when it goes to the
+                    // background (above); do the same here, and the settings too, while there is still time -
+                    // the post-loop flush below is not promised to run on this path)
+                    flush_save();
+                    if (!testing) save_settings(settings_path, settings);
+#endif
+                    shared.quit = true;
+                    break;  // (no time left for anything else)
                 case SDL_EVENT_FINGER_DOWN:
                 case SDL_EVENT_FINGER_MOTION:
                 case SDL_EVENT_FINGER_UP:
@@ -5461,14 +5603,14 @@ int main(int argc, char** argv) {
                     if (k == SDL_SCANCODE_F11 || (k == SDL_SCANCODE_RETURN && (e.key.mod & SDL_KMOD_ALT))) {
                         set_fullscreen(!settings.fullscreen);
                         if (!testing) save_settings(settings_path, settings);  // (opt18 write-through)
-                    } else if (k == SDL_SCANCODE_TAB && settings.layout == Layout::Single) {  // Single: the map peek
+                    } else if (k == SDL_SCANCODE_TAB && ntr::effective_layout(settings.layout) == Layout::Single) {  // Single: the map peek
                         shared.single_peek = !shared.single_peek.load();
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
-                        const bool was_both = settings.layout == Layout::Both;
-                        settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
+                        const bool was_both = ntr::effective_layout(settings.layout) == Layout::Both;
+                        settings.layout = ntr::tab_screen_layout(settings.layout);
                         layout_video = settings.wide && was_both;
                     } else if (k == SDL_SCANCODE_F2) {  // both screens, stacked
-                        settings.layout = settings.layout == Layout::Both ? Layout::Bottom : Layout::Both;
+                        settings.layout = ntr::both_screen_layout(settings.layout);
                         layout_video = settings.wide;
                     } else if (k == SDL_SCANCODE_F3) {  // sharp pixels / smooth
                         settings.smooth = !settings.smooth;
@@ -5523,11 +5665,11 @@ int main(int argc, char** argv) {
                 publish(false);
             } else if (!held) {
                 l3_down_at = 0;
-                if (settings.layout == Layout::Single) {  // (Single: the map peek, as Tab)
+                if (ntr::effective_layout(settings.layout) == Layout::Single) {  // (Single: the map peek, as Tab)
                     shared.single_peek = !shared.single_peek.load();
                 } else {
-                    const bool was_both = settings.layout == Layout::Both;
-                    settings.layout = settings.layout == Layout::Top ? Layout::Bottom : Layout::Top;
+                    const bool was_both = ntr::effective_layout(settings.layout) == Layout::Both;
+                    settings.layout = ntr::swap_screen_layout(settings.layout);
                     publish(settings.wide && was_both);
                 }
             }
@@ -6004,7 +6146,8 @@ int main(int argc, char** argv) {
         // game thread, which draws it (ntr::pad::map_*, as the phone's pad does). The mouse moves it (a drag), sizes it
         // (a corner, the wheel) and swaps the screens (a click); the edit mode moves it with a controller or the keys.
         {
-            const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
+            const Layout shown_layout = ntr::effective_layout(settings.layout);
+            const Layout shown = shown_layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : shown_layout;
             const bool map_on = settings.minimap && shown != Layout::Both && shown != Layout::Single && !ntr::second::active();
             const int hidden = shown == Layout::Top ? 1 : 0;
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
@@ -6107,7 +6250,8 @@ int main(int argc, char** argv) {
             views = ntr::compute_single_views(float(win_pw), float(win_ph), ntr::SingleScene(shared.single_scene.load()),
                                               wide_extra, wide_layer).views;
         } else {
-            const Layout shown = settings.layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : settings.layout;
+            const Layout shown_layout = ntr::effective_layout(settings.layout);
+            const Layout shown = shown_layout == Layout::Top && shared.pointer_shown ? Layout::Bottom : shown_layout;
             views = ntr::compute_views(float(win_pw), float(win_ph), shown, kStretch, wide_extra, wide_layer);
         }
         std::array<ntr::HudMove, 32> hud{};

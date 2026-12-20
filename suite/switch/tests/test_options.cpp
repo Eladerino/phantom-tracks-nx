@@ -66,8 +66,12 @@ int main() {
     CHECK(shown(3) == "Touch" && shown(4) == "2x" && shown(5) == "Smooth" && shown(6) == "Both" && shown(7) == "The game's own" && shown(8) == "Top right");
     put(ini, "layout=both\r\nstick=1\nfps=0\nfps_corner=3\nframe_rate=4\nkeys=a=b\ndeko_scale=9");
     CHECK(shown(3) == "Both" && shown(4) == "2x" && shown(7) == "60" && shown(8) == "Off");
-    CHECK(o.change(0, 3, 1) && shown(3) == "Single" && read_setting(ini, "layout") == "single");
-    CHECK(get(ini) == "stick=1\nfps=0\nfps_corner=3\nframe_rate=4\nkeys=a=b\ndeko_scale=9\nlayout=single\n");
+    CHECK(o.change(0, 3, 1) && shown(3) == "Touch" && read_setting(ini, "layout") == "bottom");  // (no Single on Switch)
+    CHECK(get(ini) == "stick=1\nfps=0\nfps_corner=3\nframe_rate=4\nkeys=a=b\ndeko_scale=9\nlayout=bottom\n");
+    put(ini, "layout=single\nstick=1\n");  // (a saved Single: kept, shown as Touch, replaced only by a change)
+    CHECK(shown(3) == "Touch" && get(ini) == "layout=single\nstick=1\n");
+    CHECK(o.change(0, 3, 1) && shown(3) == "Top" && read_setting(ini, "layout") == "top");
+    put(ini, "stick=1\nfps=0\nfps_corner=3\nframe_rate=4\nkeys=a=b\ndeko_scale=9\nlayout=bottom\n");
     CHECK(o.change(0, 8, 1) && shown(8) == "Top left" && read_setting(ini, "fps") == "1");
     CHECK(o.change(0, 8, -1) && shown(8) == "Off" && read_setting(ini, "fps_corner") == "0");
     CHECK(o.change(0, 7, 1) && read_setting(ini, "frame_rate") == "0" && o.change(0, 4, 1) && read_setting(ini, "deko_scale") == "3");

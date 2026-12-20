@@ -42,6 +42,8 @@ const char* program_line(const Status& s) {
 std::pair<std::string, Colour> home_line(const Status& s) {
     if (!s.packed) return {"Not in this build", kBad};
     if (s.rom.empty()) return {"ROM not found. Details shows where it goes", kBad};
+    if (s.rom_state == Rom::Refused) return {"This dump is not supported. Details shows why", kBad};
+    if (s.rom_state == Rom::Unknown) return {"This dump is not recognised. Details shows why", kBad};
     if (s.program != Program::Ready) return {s.program == Program::Old ? "Updates when you play" : "Installs when you play", kSoft};
     return {s.save ? "Save found" : "No save yet", s.save ? kGood : kSoft};
 }
@@ -167,9 +169,17 @@ void page(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits) {
     }
     const std::string dir = std::string("/switch/") + g.id + "-recomp/";
     c.box(500, 490, 780 - 48, 150, 18, {kInk.r, kInk.g, kInk.b, 120});
-    line(c, 528, 534, "ROM", s.rom.empty() ? "Not found. Put your own dump at" : dir + "rom/" + s.rom.filename().string(),
-         s.rom.empty() ? kBad : kGood);
-    if (s.rom.empty()) c.text(628, 568, 24, dir + "rom/" + g.rom_name, kWhite);
+    if (s.rom_state == Rom::Refused) {
+        line(c, 528, 534, "ROM", s.rom_found + ", not supported", kBad);
+        c.text(628, 568, 24, "The supported dump is " + s.rom_supported + ".", kWhite);
+    } else if (s.rom_state == Rom::Unknown) {
+        line(c, 528, 534, "ROM", "Not recognised", kBad);
+        c.text(628, 568, 24, "The supported dump is " + s.rom_supported + ".", kWhite);
+    } else {
+        line(c, 528, 534, "ROM", s.rom.empty() ? "Not found. Put your own dump at" : dir + "rom/" + s.rom.filename().string(),
+             s.rom.empty() ? kBad : kGood);
+        if (s.rom.empty()) c.text(628, 568, 24, dir + "rom/" + g.rom_name, kWhite);
+    }
     line(c, 528, 612, "Saves", dir + "data/saves/", kWhite);
     footer(c, v, 500);
     if (v.note.empty()) hints(c, with_music(v, {{"A", "Choose"}, {"B", "Back"}, {"-", "Options"}, {"+", "Exit"}}), &hits);

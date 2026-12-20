@@ -1743,7 +1743,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 #ifndef __SWITCH__  // (FfccComputeOutputWidth lives in GPU3D_Compute.cpp, not built on Switch)
     if (s.renderer != Renderer::Compute) melonDS::FfccComputeOutputWidth = 0;
 #endif
-    if (s.renderer == Renderer::Software || s.renderer == Renderer::Deko) s.wide_extra = 0;  // (deko3d has no widescreen yet)
+    s.wide_extra = effective_wide_extra(s.renderer, s.wide_extra);  // (deko3d has no widescreen yet; on Switch, none at all)
     s.wide_extra = std::clamp(s.wide_extra, 0, 512);
     melonDS::FfccWideExtra = s.wide_extra;
     melonDS::FfccStableUV = s.stable_textures;
