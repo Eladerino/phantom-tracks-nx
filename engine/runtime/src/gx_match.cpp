@@ -37,7 +37,7 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
         if (out.empty() || op == 0x50 ||
             (starts && (!is_matrix_op(prev_op) || prev_op == 0x13 || prev_op == 0x11 || prev_op == 0x15))) {
             if (!out.empty()) store_pose(out.back());
-            out.push_back({0, i, 0});
+            out.push_back({0, 0, i, 0});
             h = 1469598103934665603ull;
             g = h;
             pose = Pose{};
