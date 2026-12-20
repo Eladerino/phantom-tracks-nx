@@ -1,0 +1,244 @@
+// Unit tests for Spirit Tracks's Adventure Menu Showcase / Collection panel (games/st/frontend/src/st_showcase.hpp).
+#include "st_showcase.hpp"
+
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <unordered_map>
+
+#include "ntr/runtime.hpp"
+
+namespace {
+
+int g_checks = 0;
+
+void check(bool cond, const char* msg, int line) {
+    ++g_checks;
+    if (!cond) {
+        std::fprintf(stderr, "FAIL line %d: %s\n", line, msg);
+        std::exit(1);
+    }
+}
+
+#define CHECK(cond) check((cond), #cond, __LINE__)
+
+struct FakeRam {
+    std::unordered_map<uint32_t, uint32_t> words;
+
+    void wr32(uint32_t addr, uint32_t val) { words[addr & ~3u] = val; }
+    void wr16(uint32_t addr, uint16_t val) {
+        const uint32_t base = addr & ~3u;
+        const uint32_t shift = (addr & 2u) * 8u;
+        uint32_t w = rd32(base);
+        w = (w & ~(0xFFFFu << shift)) | (uint32_t(val) << shift);
+        words[base] = w;
+    }
+    void wr8(uint32_t addr, uint8_t val) {
+        const uint32_t base = addr & ~3u;
+        const uint32_t shift = (addr & 3u) * 8u;
+        uint32_t w = rd32(base);
+        w = (w & ~(0xFFu << shift)) | (uint32_t(val) << shift);
+        words[base] = w;
+    }
+    uint32_t rd32(uint32_t addr) const {
+        const auto it = words.find(addr & ~3u);
+        return it == words.end() ? 0u : it->second;
+    }
+};
+
+void test_read_invalid_when_uninitialized() {
+    FakeRam ram;
+    const auto inv = st::showcase::read([&](uint32_t a) { return ram.rd32(a); }, 0x020B6200u);
+    CHECK(!inv.valid);
+    CHECK(inv.im == 0);
+}
+
+void test_read_valid_gameplay() {
+    using namespace st::showcase;
+    FakeRam ram;
+
+    constexpr uint32_t kPs = 0x02100000u;
+    constexpr uint32_t kIm = 0x02101000u;
+    constexpr uint32_t kTr = 0x02102000u;
+    constexpr uint32_t kAdv = 0x02103000u;
+    constexpr uint32_t kMiscPtr = 0x020B6200u;
+    constexpr uint32_t kMisc = 0x02104000u;
+
+    ram.wr32(kPlayerStatePtr, kPs);
+    ram.wr8(kPs + kPsHealth, 20);      // 5 full hearts
+    ram.wr8(kPs + kPsHealthMax, 28);   // 7 full hearts
+    ram.wr32(kPs + kPsItemManager, kIm);
+    ram.wr32(kPs + kPsTracks, kTr);
+    ram.wr32(kPs + kPsTrain, 0x02105000u);
+    ram.wr32(kPs + kPsLand, 0u);
+
+    ram.wr32(kIm + kImEquipped, kBow);
+    ram.wr32(kIm + kImFlags0, (1u << kWhirlwind) | (1u << kBoomerang) | (1u << kBow));
+    ram.wr32(kIm + kImFlags1, 0x00000005u);
+    ram.wr16(kIm + kImRupees, 420);
+    ram.wr8(kIm + kImTears, 2);
+    ram.wr8(kIm + kImKeys, 3);
+    ram.wr8(kIm + kImArrows, 18);
+    ram.wr8(kIm + kImBombs, 7);
+    ram.wr8(kIm + kImPotion1, 1);
+    ram.wr8(kIm + kImPotion2, 2);
+
+    ram.wr32(kTr + kTrackMain, 0b1011u);
+    ram.wr32(kTr + kTrackFlags0, 0b0101u);
+
+    ram.wr32(kAdventurePtr, kAdv);
+    ram.wr32(kAdv + 0x14u, 0x0000000Fu);
+
+    ram.wr32(kMiscPtr, kMisc);
+    ram.wr32(kMisc + kMiscLettersRead, 0b111u);
+    ram.wr32(kMisc + kMiscStamps, (1u << 0) | (1u << 4) | (1u << 19) | (1u << 25));  // bit 25 outside 20-stamp mask
+    ram.wr16(kMisc + kMiscSongs, (1u << 0) | (1u << 2) | (1u << 4) | (1u << 7));     // bit 7 outside 5-song mask
+
+    const Inventory inv = read([&](uint32_t a) { return ram.rd32(a); }, kMiscPtr);
+    CHECK(inv.valid);
+    CHECK(inv.im == kIm);
+    CHECK(inv.hearts == 20);
+    CHECK(inv.max_hearts == 28);
+    CHECK(inv.on_train);
+    CHECK(!inv.on_land);
+    CHECK(inv.equipped == kBow);
+    CHECK(inv.has_item(kWhirlwind));
+    CHECK(inv.has_item(kBoomerang));
+    CHECK(!inv.has_item(kWhip));
+    CHECK(inv.has_item(kBow));
+    CHECK(!inv.has_item(kSandWand));
+    CHECK(inv.rupees == 420);
+    CHECK(inv.tears == 2);
+    CHECK(inv.small_keys == 3);
+    CHECK(inv.arrows == 18);
+    CHECK(inv.bombs == 7);
+    CHECK(inv.potions[0] == 1 && inv.potions[1] == 2);
+    CHECK(inv.have_tracks && inv.track_bits() == 5);
+    CHECK(inv.have_story && inv.story[0] == 0xFu);
+    CHECK(inv.have_misc);
+    CHECK(inv.letter_count() == 3);
+    CHECK(inv.stamp_count() == 3);
+    CHECK(inv.song_count() == 3);
+    CHECK(!inv.treasures_verified);
+    CHECK(!inv.force_gems_verified);
+    CHECK(!inv.train_parts_verified);
+}
+
+void test_equip_writes() {
+    using namespace st::showcase;
+    Inventory inv;
+    inv.valid = true;
+    inv.im = 0x02101000u;
+    inv.equipped = kBow;
+    inv.item_flags[0] = (1u << kWhirlwind) | (1u << kBow);
+
+    int count = 0;
+    auto w = equip_writes(inv, kBoomerang, count);  // not owned
+    CHECK(count == 0);
+
+    w = equip_writes(inv, kBow, count);  // already equipped
+    CHECK(count == 0);
+
+    w = equip_writes(inv, kWhirlwind, count);  // owned, different
+    CHECK(count == 1);
+    CHECK(w[0].address == inv.im + kImEquipped);
+    CHECK(w[0].value == uint32_t(kWhirlwind));
+
+    inv.valid = false;
+    w = equip_writes(inv, kWhirlwind, count);
+    CHECK(count == 0);
+}
+
+void test_layout_and_fit() {
+    using namespace st::showcase;
+    const Fit f1280 = fit(1280, 720);
+    CHECK(f1280.scale == 2.0f && f1280.x == 0 && f1280.y == 0);
+    CHECK(f1280.to_canvas_x(200) == 100 && f1280.to_canvas_y(100) == 50);
+
+    const Fit f1920 = fit(1920, 1080);
+    CHECK(f1920.scale == 3.0f && f1920.x == 0 && f1920.y == 0);
+
+    const Fit fsmall = fit(640, 360);
+    CHECK(fsmall.scale == 1.0f && fsmall.x == 0 && fsmall.y == 0);
+
+    for (int t = 0; t < int(Tab::Count); t++) {
+        const Box b = tab_box(t);
+        CHECK(b.w > 0 && b.h > 0 && b.x >= 0 && b.x + b.w <= kCanvasW);
+    }
+    for (int s = 0; s < kSlots; s++) {
+        const Box b = slot_box(s);
+        CHECK(b.w == 40 && b.h == 40);
+        CHECK(b.contains(b.x + 20, b.y + 20));
+    }
+}
+
+void test_menu_navigation_and_actions() {
+    using namespace st::showcase;
+    Inventory inv;
+    inv.valid = true;
+    inv.im = 0x02101000u;
+    inv.equipped = kWhirlwind;
+    inv.item_flags[0] = (1u << kWhirlwind) | (1u << kBow);
+
+    Menu m;
+    m.open(Tab::Collection);
+    CHECK(m.is_open() && m.tab() == Tab::Collection);
+
+    // L switches Collection -> Items.
+    Menu::In in;
+    in.pressed = ntr::KeyL;
+    auto out = m.step(in, inv, false);
+    CHECK(out.action == Action::None && m.tab() == Tab::Items);
+
+    // Move Down from slot 0 (Whirlwind) -> slot 3 (Bow), then A equips Bow.
+    in.pressed = ntr::KeyDown;
+    m.step(in, inv, false);
+    CHECK(m.cursor() == 3);
+    in.pressed = ntr::KeyA;
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::Equip && out.item == kBow);
+
+    // Tap Rail Map tab, verify A only opens Rail Map when on_train == true.
+    in = {};
+    in.tap = true;
+    const Box rail_tab = tab_box(int(Tab::RailMap));
+    in.tap_x = rail_tab.x + 10;
+    in.tap_y = rail_tab.y + 10;
+    m.step(in, inv, false);
+    CHECK(m.tab() == Tab::RailMap);
+
+    in = {};
+    in.pressed = ntr::KeyA;
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::None);
+    out = m.step(in, inv, true);
+    CHECK(out.action == Action::OpenRailMap);
+
+    // Tap back arrow closes menu.
+    in = {};
+    in.tap = true;
+    const Box back = back_box();
+    in.tap_x = back.x + 5;
+    in.tap_y = back.y + 5;
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::Close);
+
+    // B or Android back closes menu.
+    in = {};
+    in.back = true;
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::Close);
+}
+
+}  // namespace
+
+int main() {
+    test_read_invalid_when_uninitialized();
+    test_read_valid_gameplay();
+    test_equip_writes();
+    test_layout_and_fit();
+    test_menu_navigation_and_actions();
+    std::printf("test_st_showcase: %d checks passed\n", g_checks);
+    return 0;
+}
