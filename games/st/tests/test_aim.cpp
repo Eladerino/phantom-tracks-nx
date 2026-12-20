@@ -1,8 +1,12 @@
 // The item-aware aiming adapter (frontend/src/st_aim.cpp): the equipped item read from the game into an AimCtx.
-// The item lives in the ItemManager, two hops from the player struct (the struct's +0x28 -> the manager's +0x00);
-// the struct's +0x04 is not it: it sat at 0 through a whole boot (and read garbage once, at a scene change), so the
-// adapter aimed every item as the Whirlwind and the Boomerang's Path profile never engaged. Fake memory
-// throughout: the item at the two-hop address, the old field holding first 0 and then the scene-change garbage.
+// The item lives in the gameplay ItemManager, two hops from the player struct (the struct's +0x2C -> the
+// manager's +0x00). The struct carries a twin manager at +0x28, the scene-init/course one: the save import
+// writes the stored equip into it at load, then it sits dormant through gameplay, so reading it (as the
+// adapter once did) reports its resting 0 - Nothing, which maps to the Whirlwind - whatever is equipped,
+// and the Boomerang's Path profile never engages. The struct's +0x04 is not an item field either: it sat
+// at 0 through a whole boot (and read garbage once, at a scene change). Fake memory throughout: the live
+// manager at +0x2C, the dormant twin at +0x28 holding first Nothing and then the import artefact, the old
+// field holding first 0 and then the scene-change garbage.
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -33,9 +37,10 @@ bool link_facing(float& x, float& y) {
 }  // namespace st
 
 namespace {
-constexpr uint32_t kPlayerPtr = 0x027E0CE0;    // where the game keeps the player struct's address
-constexpr uint32_t kPlayer = 0x02000100;       // the player struct
-constexpr uint32_t kItemManager = 0x02000200;  // its ItemManager
+constexpr uint32_t kPlayerPtr = 0x027E0CE0;       // where the game keeps the player struct's address
+constexpr uint32_t kPlayer = 0x02000100;          // the player struct
+constexpr uint32_t kItemManager = 0x02000200;     // the gameplay ItemManager (the struct's +0x2C)
+constexpr uint32_t kDormantManager = 0x02000300;  // the scene-init/course twin (the struct's +0x28)
 
 std::map<uint32_t, uint32_t> g_mem;
 uint32_t peek(uint32_t addr) {
@@ -50,9 +55,11 @@ ntr::AimCtx frame() { return st::aim::context(peek, ntr::KeyR, true, nullptr, 0)
 static void test_item_from_item_manager() {
     g_mem.clear();
     g_mem[kPlayerPtr] = kPlayer;
-    g_mem[kPlayer + 0x04] = 0;  // (the field the adapter used to read: 0 whatever is equipped)
-    g_mem[kPlayer + 0x28] = kItemManager;
+    g_mem[kPlayer + 0x04] = 0;  // (the field the adapter once read: 0 whatever is equipped)
+    g_mem[kPlayer + 0x2C] = kItemManager;
     g_mem[kItemManager + 0x00] = 1;  // the Boomerang
+    g_mem[kPlayer + 0x28] = kDormantManager;
+    g_mem[kDormantManager + 0x00] = 0;  // (the dormant twin at rest: Nothing)
     ntr::AimCtx c = frame();
     CHECK(c.item == 1);
     CHECK(c.item_out);
@@ -66,12 +73,20 @@ static void test_item_from_item_manager() {
     g_mem[kItemManager + 0x00] = 0;
     c = frame();
     CHECK(c.item == 0 && c.profile == ntr::AimProfile::Radial && c.radius_px == 32 && c.needs_mic);
+    // The import artefact: the dormant twin now holds the save's stored Boomerang (1), as it does through
+    // the load window, while the live manager has the Whip (2) equipped. The adapter reads the live one.
+    g_mem[kDormantManager + 0x00] = 1;
+    g_mem[kItemManager + 0x00] = 2;
+    c = frame();
+    CHECK(c.item == 2 && c.profile == ntr::AimProfile::Reticle);
 }
 
 static void test_item_missing() {
     g_mem.clear();
     g_mem[kPlayerPtr] = kPlayer;
-    g_mem[kPlayer + 0x28] = 0;  // no ItemManager yet (the title, transitions)
+    g_mem[kPlayer + 0x2C] = 0;  // no gameplay ItemManager yet (the title, transitions)
+    g_mem[kPlayer + 0x28] = kDormantManager;
+    g_mem[kDormantManager + 0x00] = 1;  // (the dormant twin holding an item does not stand in for it)
     ntr::AimCtx c = frame();
     CHECK(c.item == -1 && c.profile == ntr::AimProfile::None);
     g_mem.clear();  // no player struct either

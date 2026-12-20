@@ -8,7 +8,8 @@
 namespace st::aim {
 namespace {
 constexpr uint32_t kPlayerManager = 0x027E0CE0;  // data_027e0ce0 (DTCM): UnkStruct_027e0ce0*
-constexpr uint32_t kItemManager = 0x28;          // its ItemManager* (the layout in st_hooks.hpp)
+constexpr uint32_t kItemManager = 0x2C;          // its adventure ItemManager* (mUnk_2C; the +0x28 twin is the
+                                                 // scene-init/course manager, dormant in gameplay)
 constexpr uint32_t kEquippedItem = 0x00;         // the ItemManager's mEquippedItem (ItemFlag)
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
