@@ -27,7 +27,7 @@ inline MouseFrame mouse_mode(MouseFrame wanted, bool absolute) {
 // The touch screen where it can be touched; null: not shown, or the small one of Layout::Auto (a click there swaps
 // the screens back).
 inline const Rect* touch_screen(const Views& v) {
-    return v.bottom_shown && v.bottom.w > 0 && v.bottom.h > 0 ? &v.bottom : nullptr;
+    return v.bottom_shown && v.bottom.w > 0 && v.bottom.h > 0 && v.small_layer != 1 ? &v.bottom : nullptr;
 }
 
 // A mouse press as a touch: one that began on the touch screen stays on it (clamped to its edge) until let go.

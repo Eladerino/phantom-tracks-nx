@@ -45,5 +45,12 @@ int main() {
     check(ntr::mouse_frame(ntr::MouseFrame::Drag, v, 1.0f, true, true).w == 256, "Drag when dragging confines");
     check(ntr::mouse_frame(ntr::MouseFrame::Always, v, 1.0f, false, false).w == 0, "menu open frees mouse");
     check(ntr::mouse_frame(ntr::MouseFrame::Always, v, 1.0f, true, false).w == 256, "Always confines during play");
+
+    check(ntr::touch_screen(v) == &v.bottom, "the shown bottom screen is the touch screen");
+    v.small_layer = 1;
+    check(ntr::touch_screen(v) == nullptr, "Layout::Auto's small bottom screen is not touched");
+    check(ntr::mouse_frame(ntr::MouseFrame::Always, v, 1.0f, true, false).w == 0, "nor is the mouse kept on it");
+    v.small_layer = 0;
+    check(ntr::touch_screen(v) == &v.bottom, "a big bottom screen is touched");
     return fails ? 1 : 0;
 }

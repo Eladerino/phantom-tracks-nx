@@ -44,6 +44,11 @@ add_executable(test_shop test_shop.cpp)
 target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME shop COMMAND test_shop)
 
+# PH Showcase: SandMotion, SandGlass, and ROM sprite/font helpers (frontend/src/sand_glass.hpp, rom_sprites.cpp).
+add_executable(test_sand_glass test_sand_glass.cpp ${NTR_ENGINE_DIR}/frontend/src/rom_sprites.cpp)
+target_include_directories(test_sand_glass PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME sand_glass COMMAND test_sand_glass)
+
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
 add_executable(test_achievements test_achievements.cpp ${NTR_GAME_DIR}/frontend/src/achievements.cpp)
@@ -237,3 +242,8 @@ add_test(NAME prompt COMMAND test_prompt)
 add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME rub COMMAND test_rub)
+
+# Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
+add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
+target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME auto_layout COMMAND test_auto_layout)
