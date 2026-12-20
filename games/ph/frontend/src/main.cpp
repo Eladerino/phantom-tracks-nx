@@ -1331,7 +1331,9 @@ public:
             aim_debug_ = line;
         }
         ntr::AimOut aim;
-        if (aiming) {
+        // (seed_hold: the pen waits a frame or two for a fresh anchor rather than draw from a stale one -
+        // while it waits the aim is not stepped, and not reset either)
+        if (aiming && !ph::aim::seed_hold()) {
             ntr::AimRaw ar;
             ar.lx = vraw_.lx, ar.ly = vraw_.ly, ar.rx = vraw_.rx, ar.ry = vraw_.ry, ar.lt = vraw_.lt, ar.rt = vraw_.rt;
             ar.a_held = held & ntr::KeyA, ar.b_pressed = pressed & ntr::KeyB;
@@ -1341,13 +1343,17 @@ public:
                 ar.mouse_left = s_.aim_mouse_l.load(), ar.mouse_right = s_.aim_mouse_r.load();
             }
             aim = aim_.step(actx, ar, aim_tuning());
-        } else if (aim_.profile() != ntr::AimProfile::None) {
+        } else if (!aiming && aim_.profile() != ntr::AimProfile::None) {
             aim_.reset();
         }
         aim_hud_ = aim.hud, aim_active_ = aiming;
         s_.aim_active = aiming;
-        if (item && !pointer_.shown())
+        // (Fix N: also on the frame the item comes out, shown or not - a pointer already up for another
+        // errand (the map, a menu) otherwise keeps the place it rested at, and a draw from there runs off
+        // across the screen. On Link is where an item's pointer starts.)
+        if (item && (!pointer_.shown() || !item_was_))
             if (int lx = 0, ly = 0; ph::padhooks::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
+        item_was_ = item;
         const int wide_extra = s_.wide_extra.load();
         const int wide_layer = s_.wide_layer.load();
         const int bot_extra = wide_layer != 0 ? wide_extra : 0;
@@ -3225,6 +3231,7 @@ private:
     int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
