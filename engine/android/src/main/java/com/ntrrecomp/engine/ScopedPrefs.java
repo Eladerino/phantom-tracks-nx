@@ -17,9 +17,18 @@ final class ScopedPrefs {
     static final String[] TEX_FILTER_ARGS = {"off", "smooth", "xbr2", "xbr3", "xbr4", "hq2", "hq3", "hq4"};
     static final String[] FRAME_RATE_NAMES = {"Off", "60", "120", "144", "165", "240"};
     static final String[] FRAME_RATE_ARGS = {"off", "60", "120", "144", "165", "240"};
+    static final String[] CINEMA_NAMES = {"Off", "Cutscenes", "Always"};
     static final String[] PROMPT_STYLE_NAMES = {"Game bubble", "Smooth bubble", "Dark bubble", "No box"};
 
     private ScopedPrefs() {}
+
+    static int getCinemaBars(SharedPreferences p) {
+        return Math.max(0, Math.min(2, p.getInt("cinema_bars", 0)));
+    }
+
+    static int getCinemaDof(SharedPreferences p) {
+        return Math.max(0, Math.min(2, p.getInt("cinema_dof", 0)));
+    }
 
     static int getPromptStyle(SharedPreferences p) {
         return Math.max(0, Math.min(PROMPT_STYLE_NAMES.length - 1, p.getInt("prompt_style", 0)));
@@ -188,6 +197,7 @@ final class ScopedPrefs {
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "free_cam", false);
+                putBoolean(ctx, registry, 0, "adventure_menu", false);
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putInt(ctx, registry, 0, "prompt_style", 0);
@@ -207,6 +217,7 @@ final class ScopedPrefs {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
+                    e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
                 }
                 if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));

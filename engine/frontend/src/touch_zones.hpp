@@ -71,6 +71,13 @@ struct VehicleLayout {
 // shown: only drawn controls, no view). None: no zones at all.
 VehicleLayout vehicle_layout(VehicleMode mode, float win_w, float win_h, const Rect& touch, const VehicleOverlay& o);
 
+// A corner minimap (the Single layout's) clear of a layout's drawn controls: the train's buttons are on the
+// opposite edge from its rail, so the minimap's usual corner can sit over WHISTLE (or the rail, with the throttle
+// on the left). Unchanged when no drawn control touches it (no controls, or the controls under the picture);
+// otherwise slid in between the two control columns, shrunk only if that space is narrower than it is. An empty
+// rectangle when there is no space between them at all.
+Rect minimap_clear_of_controls(const Rect& mini, const VehicleLayout& l, const Rect& picture);
+
 struct TouchTuning {
     float tap_ds = 12.0f;      // a touch in the view that moves less than this (DS pixels)...
     uint64_t tap_ms = 180;     // ...and lifts within this is a tap; anything else a camera drag

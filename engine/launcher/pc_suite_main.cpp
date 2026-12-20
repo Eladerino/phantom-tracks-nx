@@ -823,7 +823,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"FPS counter", {"Off", "On"}, is_on(get("fps", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "", "fps"},
         {"FPS corner", {"Top left", "Top right", "Bottom left", "Bottom right"}, fps_corner, {}, Kind::Stepper, int(Category::Display), "", "fps_corner"},
         {"Subtitles", {"Off", "On"}, is_on(get("subtitles", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "Mirror top-screen dialogue on touch screen", "subtitles"},
-        {"HD text", {"Off", "On"}, is_on(get("hd_text", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "Render dialogue with embedded Inter font", "hd_text"},
+        {"HD text", {"Off", "On"}, is_on(get("hd_text", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "Render dialogue in the RocknRoll One font", "hd_text"},
         {"Showcase", {"Off", "On"}, is_on(get("showcase", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "PH item, treasure, and hourglass progress panel", "showcase"},
 
         // Graphics (1)
@@ -877,9 +877,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move"},
                         std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 1), {}, Kind::Stepper,
                         int(Category::Game), "Zelda key + stick: draw her path, or walk her (USA release)", "zelda_move"});
-    if (game_id.empty() || game_id == "st")
+    if (game_id.empty() || game_id == "st") {
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
+        opts.push_back({"Spirit Flute Auto Blow", {"Off", "On"}, get("auto_blow", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Game), "Holding the pipes blows by itself: just slide them", "auto_blow"});
+    }
     if (game_id.empty() || game_id == "ph") {
         opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
@@ -889,6 +892,8 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Stepper, int(Category::Game), "Invert sea camera rotation (PH)", "sea_cam_invert"});
         opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
+        opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (PH, USA)", "adventure_menu"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
@@ -925,7 +930,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"blow_key", "16"}, {"lid_key", "6"}, {"zelda_key", "21"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
                 {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
@@ -933,6 +938,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"sail_speed", "0"});
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"free_cam", "0"});
+                defs.push_back({"adventure_menu", "0"});
                 defs.push_back({"rumble", "0"});
             }
             return defs;
@@ -2202,6 +2208,7 @@ int main(int argc, char* argv[]) {
             const int rc = spawn_and_wait(exe, args);
             music.stop();
             win.show();
+            win.reopen_pads();
             if (rc != 0 || SDL_GetTicks() - launched < 1500)
                 toast_msg = std::string(active_desc.title) + " exited at once. See its data folder logs.";
         }

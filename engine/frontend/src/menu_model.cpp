@@ -179,6 +179,8 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    "In a duet with a Lokomo, the Spirit Flute plays your part by itself.");
         r.section = "SPIRIT FLUTE";
         out.push_back(std::move(r));
+        out.push_back(toggle(kRowAutoBlow, "flute.blow", "Auto Blow", s.auto_blow,
+                             "While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop."));
         MenuRow song;
         song.id = kRowFluteSong, song.key = "flute.song", song.label = "Play a song";
         song.kind = RowKind::Stepper;
@@ -209,7 +211,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     MenuRow r = choice(kRowScreen, "display.screen", "Screen", {"Touch", "Top", "Both", "Single"}, int(s.layout),
                        "Which DS screen fills the window: the touch screen, the top screen, both, one over the other, or "
                        "Single: both made into one picture, scene by scene. With one screen the other shows as the "
-                       "minimap. L3 swaps them while you play.");
+                       "minimap. L3 swaps them while you play; holding L3 shows or hides the minimap.");
     r.section = "SCREENS";
     out.push_back(std::move(r));
     // (A boss fight the DS splits over both screens, as the Screen setting shows it or as one picture from one camera
@@ -253,8 +255,8 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
     r = toggle(kRowMinimap, "display.minimap", "Minimap", s.minimap,
-               "The screen not shown, small in a corner: drag it to move it, click it to swap the screens. Not with both "
-               "screens or Single shown. F6 turns it on and off.");
+               "The screen not shown, small in a corner: drag it to move it, click it to swap the screens (in Single, to "
+               "look at the map). Not with both screens shown. F6 turns it on and off.");
     r.section = "MINIMAP";
     out.push_back(std::move(r));
     r = action(kRowMinimapEdit, "display.minimap_edit", "Move and resize minimap", "Open",
@@ -262,7 +264,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                "B puts it back, Y resets it.");
     if (!s.minimap) r.reason = "Turn the Minimap on first.";
     else if (s.layout == ntr::Layout::Both) r.reason = "No minimap while both screens are shown.";
-    else if (s.layout == ntr::Layout::Single) r.reason = "No minimap with Single.";
+    else if (s.layout == ntr::Layout::Single) r.reason = "In Single, drag the minimap itself.";
     out.push_back(std::move(r));
     r = choice(kRowFps, "display.fps", "FPS counter", {"Off", "Top left", "Top right", "Bottom left", "Bottom right"},
                s.fps ? s.fps_corner + 1 : 0, "The game's frames a second, in a corner of the picture. F4 shows and hides it.");
@@ -354,6 +356,22 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(std::move(r));
     }
 #endif
+    {
+        r = choice(kRowCinemaBars, "graphics.cinema_bars", "Cinema bars", {"Off", "Cutscenes", "Always"},
+                   s.gpu ? std::clamp(s.cinema_bars, 0, 2) : 0,
+                   "Black bars above and below the 3D picture (down to 2.39:1), behind dialogue text and the HUD.",
+                   {true, s.gpu, s.gpu});
+        r.section = "CINEMA";
+        if (!s.gpu) r.reason = "Needs a GPU renderer.";
+        out.push_back(std::move(r));
+        const bool dof_ok = s.gpu && !s.compute;
+        r = choice(kRowCinemaDof, "graphics.cinema_dof", "Depth of field", {"Off", "Cutscenes", "Always"},
+                   dof_ok ? std::clamp(s.cinema_dof, 0, 2) : 0,
+                   "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
+                   {true, dof_ok, dof_ok});
+        if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+        out.push_back(std::move(r));
+    }
 }
 
 void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
@@ -386,10 +404,26 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed, "How fast the right stick and the D-pad move the controller's pointer."));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", "Choices with D-pad", s.choice_select,
                          "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it."));
+#ifndef __ANDROID__
+    {
+        MenuRow m = choice(kRowMouse, "controls.mouse", "Mouse edge", {"Free", "While drawing", "On screen"},
+                           std::clamp(s.mouse, 0, 2),
+                           "Keeps the mouse inside the touch screen during play so dragging to an edge acts like the DS's "
+                           "bezel instead of dropping the touch.");
+        m.badge = "PC";
+        out.push_back(std::move(m));
+    }
+#endif
     if (ph) {
         // (the USA release's addresses only, ph_freecam.hpp)
         r = toggle(kRowFreeCam, "controls.free_camera", "Free camera", s.free_cam && !s.europe,
                    "On land, the right stick turns the camera around Link.");
+        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
+        out.push_back(std::move(r));
+        // (the USA release's addresses: the Select check and the Menu bar's buttons, ph_adventure.hpp)
+        r = toggle(kRowAdventureMenu, "controls.adventure_menu", "Adventure menu", s.adventure_menu && !s.europe,
+                   "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
+                   "collection, the map, the sea chart and the save.");
         if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
         out.push_back(std::move(r));
         out.push_back(toggle(kRowRumble, "controls.rumble", "Rumble", s.rumble,
@@ -585,9 +619,9 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
     }
     r = info(kRowInfoButtons, "info.buttons", "Buttons outside this menu",
              s.game == MenuGame::PhantomHourglass
-                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 ? "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues."
-                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens. R3 or M: blow. "
+                 : "Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
                    "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.");
     r.section = "CONTROLS";
     out.push_back(std::move(r));
@@ -720,6 +754,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.train = (s.train & ~4) | (c == 1 ? 4 : 0);
             break;
         case kRowAutoDuet: s.auto_duet = c == 1; break;
+        case kRowAutoBlow: s.auto_blow = c == 1; break;
         case kRowFluteSong:
             if (c == 0 || c == 2) {
                 s.flute_song = (std::clamp(s.flute_song, 0, 4) + (c == 0 ? 4 : 1)) % 5;
@@ -791,6 +826,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             if (s.wide) s.wide_mode = kWideModes[c];
             break;
 #endif
+        case kRowCinemaBars:
+            if (c != 0 && !s.gpu) return MenuResult::None;
+            s.cinema_bars = std::clamp(c, 0, 2);
+            break;
+        case kRowCinemaDof:
+            if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.cinema_dof = std::clamp(c, 0, 2);
+            break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:
             if (c == 1 && s.rom_patched) return MenuResult::None;
@@ -817,6 +860,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
+        case kRowMouse: s.mouse = std::clamp(c, 0, 2); break;
         case kRowDevTab: s.dev_tab = c == 1; break;
         case kRowSailSpeed:
             if (c < 0 || c > 2 || (c != 0 && s.europe)) return MenuResult::None;
@@ -826,6 +870,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFreeCam:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_cam = c == 1;
+            break;
+        case kRowAdventureMenu:
+            if (c == 1 && s.europe) return MenuResult::None;
+            s.adventure_menu = c == 1;
             break;
         case kRowRumble: s.rumble = c == 1; break;
         case kRowActionPrompt:
