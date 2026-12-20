@@ -237,6 +237,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
         if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
+        if (c.trainControls) NativeInput.nativeSetFluteAutoBlow(pad.autoBlow());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
         if (inputs != null) inputs.registerInputDeviceListener(new InputManager.InputDeviceListener() {
             @Override public void onInputDeviceAdded(int id) { }

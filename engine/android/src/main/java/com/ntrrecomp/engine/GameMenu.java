@@ -1070,6 +1070,7 @@ final class GameMenu {
                 sendTrainOptions(prefs);
             });
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
+            toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             final String[] songs = DsPad.SONG_LABELS;
             fluteSong = Math.max(0, Math.min(songs.length - 1, fluteSong));
             final Item song = stepperRow(list, "flute.song", null, songs[fluteSong], "Play", true,
