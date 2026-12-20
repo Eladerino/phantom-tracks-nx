@@ -25,7 +25,9 @@ struct TexelRange {
 };
 inline TexelRange texel_range(int lo, int hi) {
     const int first = lo >> 4, last = std::max(first, ((hi + 15) >> 4) - 1);
-    return {int16_t(std::clamp(first, INT16_MIN, INT16_MAX)), int16_t(std::clamp(last, INT16_MIN, INT16_MAX))};
+    // (clamp<int>: MSVC's INT16_MIN/INT16_MAX are short constants, so with an int value the template can't deduce
+    // one type and the Windows build fails; naming int makes all three the same type everywhere.)
+    return {int16_t(std::clamp<int>(first, INT16_MIN, INT16_MAX)), int16_t(std::clamp<int>(last, INT16_MIN, INT16_MAX))};
 }
 
 // The depth (24 bits) of an outline: 1/64 farther than its polygon. Surfaces that meet are nearer than that to each

@@ -117,6 +117,7 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 struct HintKeys {
     std::string map, hide, act, back, zelda;
     std::string place;  // (not the Single layout's: the minimap's edit mode, its whole line, minimap_draw.hpp)
+    bool hide_hold = false;  // `hide` is held, not pressed (a controller's L3: a tap is the map, a hold the minimap)
     bool operator==(const HintKeys&) const = default;
 };
 
@@ -126,7 +127,7 @@ inline void draw_mini_hints(GlPresenter& gl, const SingleViews& s, bool mini_on,
     const float h = s.picture.h * 0.062f;
     if (h <= 0 || s.mini.w <= 0) return;
     add_single_map_hit(s, mini_on, hits);  // (before the font is needed, and before the pills: a pill on top wins)
-    const char* word = mini_on ? "Hide" : "Show";
+    const char* word = keys.hide_hold ? (mini_on ? "Hold: Hide" : "Hold: Show") : mini_on ? "Hide" : "Show";
     const float wm = hint_pill(gl, 0, 0, h, keys.map, "Map", 1, false);
     const float wh = hint_pill(gl, 0, 0, h, keys.hide, word, 1, false);
     if (wm <= 0) return;  // (no HD font)

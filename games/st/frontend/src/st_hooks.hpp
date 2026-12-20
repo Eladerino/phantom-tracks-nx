@@ -44,8 +44,9 @@ constexpr uint32_t kCourseList = 0x027E09A0;   // data_027e09a0: the course tabl
 constexpr uint32_t kAdventure = 0x027E09B8;    // data_027e09b8: the adventure (story) flags, u32[32] at +0x14
 constexpr uint32_t kPlayerLink = 0x027E0D34;   // data_027e0d34: PlayerLinkActor* +0, PlayerLinkActor_A0* +4 (its
                                                // LinkStateBase* +0x80: Link's state now)
-constexpr uint32_t kPlayerState = 0x027E0CE0;  // data_027e0ce0: health +0, max +1; ItemManager* +0x28; train +0x38;
-                                               // land +0x40 (each null when not in use)
+constexpr uint32_t kPlayerState = 0x027E0CE0;  // data_027e0ce0: health +0, max +1; ItemManager* +0x28 (the
+                                               // scene-init/course twin) and +0x2C (the adventure/gameplay one);
+                                               // train +0x38; land +0x40 (each null when not in use)
 const Addresses& addresses();
 
 // The game's mode, for the Single screen layout (main.cpp), per release (zeldaret/st config/usa, eur, eur1
@@ -102,6 +103,9 @@ bool pad_debug();
 // Spirit Flute accessibility (st_hooks.cpp): exact pipe (0..5, -1 none) + blow override, and optional duet auto-pass.
 void set_flute_override(int pipe, bool blow);
 void set_flute_auto_duet(bool on);
+// Auto Blow: while the stylus holds the flute's pipes, the flute hears a blow, once the pipe under Link's mouth has
+// stayed put a few frames (sliding past a pipe does not sound it).
+void set_flute_auto_blow(bool on);
 void clear_duet_override();
 // Once a frame: the duet's override lapses a second after the duet's update stops running (the duet ended).
 void duet_frame();

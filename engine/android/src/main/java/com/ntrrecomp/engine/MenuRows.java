@@ -117,6 +117,9 @@ final class MenuRows {
         add("flute.duet", GAME, MAIN, "SPIRIT FLUTE", "Auto Duet", TOGGLE,
                 "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
                         + "the same switch.", false, ST, "");
+        add("flute.blow", GAME, MAIN, "", "Auto Blow", TOGGLE,
+                "While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop.", false, ST,
+                "");
         add("flute.song", GAME, MAIN, "", "Play a song", STEPPER,
                 "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
@@ -127,7 +130,7 @@ final class MenuRows {
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
                 "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
-                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play.");
+                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play; holding L3 shows or hides the minimap.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from one camera, "
                         + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).");
@@ -177,6 +180,12 @@ final class MenuRows {
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
+        add("graphics.cinema_bars", GRAPHICS, MAIN, "CINEMA", "Cinema bars", CHOICE,
+                "Black bars above and below the 3D picture (down to 2.39:1), behind dialogue text and the HUD.",
+                false, BOTH_GAMES, "");
+        add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
+                "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
+                false, BOTH_GAMES, "");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,

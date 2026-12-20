@@ -23,6 +23,8 @@ std::atomic<int> textures{-1};
 std::atomic<int> fixes{-1};
 std::atomic<int> interpolate{-1};
 std::atomic<int> frame_rate{-1};
+std::atomic<int> cinema_bars{-1};
+std::atomic<int> cinema_dof{-1};
 std::atomic<int> compute{-1};
 std::atomic<bool> compute_failed{false};
 std::atomic<bool> resume_done{false};
@@ -73,6 +75,7 @@ std::atomic<int> flute_pipe{-1};
 std::atomic<int> flute_song{-1};
 std::atomic<int> flute_single{1};
 std::atomic<bool> flute_auto_duet{false};
+std::atomic<bool> flute_auto_blow{true};
 
 std::mutex key_map_mutex;
 std::string key_map_text;

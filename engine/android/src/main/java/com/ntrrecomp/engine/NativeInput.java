@@ -126,6 +126,9 @@ public final class NativeInput {
     /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
     public static native void nativeSetFrameRate(int rateIndex);
 
+    /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
+    public static native void nativeSetCinema(int bars, int dof);
+
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
@@ -193,6 +196,9 @@ public final class NativeInput {
 
     /** Enable/disable optional Lokomo duet auto-pass. */
     public static native void nativeSetFluteAutoDuet(boolean on);
+
+    /** Holding the flute's pipes blows by itself (Auto Blow, default on). */
+    public static native void nativeSetFluteAutoBlow(boolean on);
 
     /** 3D fixes bitmask (0..3: bit 1 = fewer seams, bit 2 = stable textures). */
     public static native void nativeSetFixes(int fixes);

@@ -17,6 +17,7 @@
 #include "fiber.hpp"
 #include "ft_clock.hpp"
 #include "gl_between.hpp"
+#include "gl_cinema.hpp"
 #include "input_latch.hpp"
 #include "layer_jobs.hpp"
 #include "vblank_count.hpp"
@@ -99,6 +100,7 @@ public:
     VideoSettings video() const override { return video_; }
     void set_fast_cart(bool on) override;
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
+    void set_cinema(int bars, int depth_of_field) override;
     unsigned render_between(double x) override;
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
@@ -338,9 +340,10 @@ private:
     // GX command streams: frame interpolation, --gx-probe, --gx-check.
     std::unique_ptr<gx::Streams> gx_;
 #ifndef __SWITCH__
-    // (GlBetween is the GL renderer's frame interpolation; the OpenGL renderer — and gl_between.cpp — is not
-    // built on Switch, so the member does not exist there.)
+    // (GlBetween is the GL renderer's frame interpolation and GlCinema its bars and depth of field; the OpenGL
+    // renderer, gl_between.cpp and gl_cinema.cpp are not built on Switch, so the members do not exist there.)
     std::unique_ptr<GlBetween> between_;  // frames between emulated frames (display_rate)
+    std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)
 #endif
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp; a stub on Switch)
     double perf_host_s_ = 0, perf_max_s_ = 0;

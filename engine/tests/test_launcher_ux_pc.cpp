@@ -248,5 +248,17 @@ int main() {
     // Launcher options: both games, then this game, then updates.
     assert(launcher_section_row(10, 0) == 0 && launcher_section_row(10, 1) == 6 && launcher_section_row(10, 2) == 8);
     assert(launcher_section_row(9, 1) == 5 && launcher_section_row(9, 2) == 7);  // no layout row
+    {   // One press, one action: a PlayStation controller seen twice (the reported remap chaos)
+        PadEcho e;
+        assert(e.accept(0, 7, 1000));    // Cross on the real pad: starts listening
+        assert(!e.accept(0, 9, 1001));   // ...its virtual copy, a moment later: an echo, not the binding
+        assert(e.accept(3, 7, 1400));    // the button the player meant: bound
+        assert(!e.accept(3, 9, 1403));   // ...and its echo is not navigation
+        assert(e.accept(3, 7, 1450));    // the same pad again is a real press (a double tap)
+        assert(e.accept(3, 9, 1700));    // another pad, later: a real press
+        assert(e.accept(1, 9, 1705));    // another button at once: a real press
+        PadEcho f;
+        assert(f.accept(0, 1, 0) && f.accept(0, 2, PadEcho::kEchoMs));  // the window's edge: a press
+    }
     std::printf("launcher ux ok\n");
 }

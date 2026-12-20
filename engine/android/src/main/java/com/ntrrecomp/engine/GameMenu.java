@@ -1070,6 +1070,7 @@ final class GameMenu {
                 sendTrainOptions(prefs);
             });
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
+            toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             final String[] songs = DsPad.SONG_LABELS;
             fluteSong = Math.max(0, Math.min(songs.length - 1, fluteSong));
             final Item song = stepperRow(list, "flute.song", null, songs[fluteSong], "Play", true,
@@ -1260,6 +1261,21 @@ final class GameMenu {
                     pad.setWide(mode);
                 });
         if (cfg.wideHelp != null && !cfg.wideHelp.isEmpty()) wide.help(cfg.wideHelp);
+
+        final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
+        final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
+        final Item barsItem = choiceRow(list, "graphics.cinema_bars", null, ScopedPrefs.CINEMA_NAMES,
+                hardware ? cinemaBars : 0, new boolean[] {true, hardware, hardware}, i -> {
+                    prefs.edit().putInt("cinema_bars", i).apply();
+                    NativeInput.nativeSetCinema(i, ScopedPrefs.getCinemaDof(prefs));
+                });
+        if (!hardware) barsItem.disable("Needs a GPU renderer. " + MenuRows.get("graphics.cinema_bars").help);
+        final Item dofItem = choiceRow(list, "graphics.cinema_dof", null, ScopedPrefs.CINEMA_NAMES,
+                opengl ? cinemaDof : 0, new boolean[] {true, opengl, opengl}, i -> {
+                    prefs.edit().putInt("cinema_dof", i).apply();
+                    NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), i);
+                });
+        if (!opengl) dofItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.cinema_dof").help);
     }
 
     // ---- CONTROLS ---------------------------------------------------------------------------------------------------
@@ -1761,7 +1777,7 @@ final class GameMenu {
         infoRow(list, "info.rom", null, game + (eur ? " (Europe)" : ""));
         infoRow(list, "info.fps", null, fps());
         infoRow(list, "info.buttons", null, "Select + Start, or ≡ on the touch controls: this menu. L3: the other "
-                + "screen. Back: asks before the game closes.");
+                + "screen (hold: the minimap). Back: asks before the game closes.");
         infoRow(list, "info.menu", null, "L and R: tabs. Up and Down: rows. Left and Right: a row's value. A: choose. "
                 + "B: back. Start: close.");
         toggleRow(list, "info.unpaced", null, NativeInput.unpacedOn, on -> {

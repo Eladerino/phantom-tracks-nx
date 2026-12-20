@@ -72,7 +72,7 @@ project scripts against each game's `scripts/game.json`.
      -DCMAKE_BUILD_TYPE=Release \
      -DPH_NRO=$PWD/build/switch-ph/frontend/ph-recomp.nro \
      -DST_NRO=$PWD/build/switch-st/frontend/st-recomp.nro \
-     -DPH_LABEL=v0.3.0 -DST_LABEL=v0.3.0
+     -DPH_LABEL=v0.2.0 -DST_LABEL=v0.2.0
    cmake --build build/gateway-switch
    ```
 

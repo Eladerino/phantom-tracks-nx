@@ -135,6 +135,7 @@ private:
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0, xoff = 0, yoff = 0;
+        float advance = 0.0f;
         bool empty = true;
     };
     // The vertices of a draw. Every draw is in triangles of these, `color` red first.
@@ -207,6 +208,7 @@ private:
     float label_scale_ = 0;  // font units to atlas pixels
     std::unordered_map<uint32_t, LabelGlyph> label_glyphs_;
     std::vector<HdGlyph> hd_scratch_;
+    std::vector<float> hd_xs_, hd_adv_, hd_left_;  // (draw_hd_text: each letter laid out again, hd_layout.hpp)
     mutable unsigned checked_frame_texture_ = 0;
     mutable bool checked_frame_texture_valid_ = true;
     static constexpr size_t kVertexRoom = 6 * 2048;

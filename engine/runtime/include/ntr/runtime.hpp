@@ -40,6 +40,25 @@ enum class Renderer {
 
 const char* renderer_name(Renderer r);
 
+// This build is the Switch one. The display guards take it as a parameter (this, by default) so a host test can
+// walk both tables; nothing at run time can change it.
+#ifdef __SWITCH__
+constexpr bool kSwitchBuild = true;
+#else
+constexpr bool kSwitchBuild = false;
+#endif
+
+// The widescreen extra that may actually run, from the one asked for. The widescreen picture is made by the OpenGL
+// and compute renderers only, and on Switch neither is built: deko3d and the software renderer draw the DS's 256
+// pixels, and a --renderer compute run is forced to Software by the runtime. So on Switch every renderer gets 0,
+// whatever a copied settings file or the command line asked for; the asked-for setting itself is kept, and only
+// the derived VideoSettings (and the game's wide hook, fed from it) see 0. Elsewhere Software and Deko get 0 and
+// OpenGL and Compute keep what was asked for (the runtime still clamps it).
+constexpr int effective_wide_extra(Renderer r, int requested, bool switch_build = kSwitchBuild) {
+    if (switch_build || r == Renderer::Software || r == Renderer::Deko) return 0;
+    return requested;
+}
+
 // The renderer to try when `r` cannot start (no context of its OpenGL version, or a shader that does not compile or
 // link): Compute, then OpenGL, then Software (which always runs).
 constexpr Renderer fallback_renderer(Renderer r) {
@@ -308,6 +327,13 @@ public:
     virtual bool engine_a_on_top() const { return false; }
     // POWCNT1 bit 15: engine A (the 3D) on the top screen this frame. From Host::on_frame.
     virtual bool screen_swap() const { return false; }
+    // Cinema effects on the 3D picture (before 2D, so text and the HUD stay on top): black bars, and a depth of field
+    // focused on the middle of the picture (OpenGL renderer only). Each 0 off, 1 in cutscenes (the game's HUD gone),
+    // 2 always; they come in and go out over half a second.
+    virtual void set_cinema(int bars, int depth_of_field) {
+        (void)bars;
+        (void)depth_of_field;
+    }
 };
 
 // A save state's marks (Runtime::set_state_flags).

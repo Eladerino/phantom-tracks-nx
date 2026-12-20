@@ -93,6 +93,7 @@ public:
     bool probe = false;        // --gx-probe: log how well consecutive scenes match
     bool check = false;        // --gx-check: replay every scene unchanged and compare the polygon lists
     bool interpolate = false;  // show a blended scene on frames where a new one arrives
+    bool fill = true;          // with interpolate: blend every frame of a 3-4 frame step too (20 Hz scenes at 60)
     bool display_rate = false; // keep the last three scenes for render_between()
     bool worker = true;        // with interpolate: blend on a thread of its own
     uint64_t dump_at_vblank = 0;  // debugging: write the first scene swapped in at or after this VBlank to a file
@@ -164,6 +165,8 @@ private:
     bool restore_pending_ = false;
     std::unique_ptr<Worker> worker_;
     bool install_pending_ = false;  // the worker's scene goes in before the next 3D is drawn
+    std::vector<std::vector<Entry>> later_blends_;  // fill: remaining sub-frames of a 20 Hz step
+    Pairs pairs_;  // cached chunk alignment across consecutive scenes and sub-frames (this thread's blends only)
 
     // Statistics since the last report.
     std::string pattern_;

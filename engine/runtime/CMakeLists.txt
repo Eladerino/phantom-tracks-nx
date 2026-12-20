@@ -11,9 +11,10 @@ add_library(ntr_runtime STATIC
   src/savestate.cpp)
 # (gl_between.cpp is the GL renderer's frame interpolation: it names GLRenderer members and glad functions, and
 # the OpenGL renderer is not built on Switch. The runtime never calls it there — display_rate is always off
-# with the software renderer — so it is left out of the Switch library entirely.)
+# with the software renderer — so it is left out of the Switch library entirely. gl_cinema.cpp, the bars and
+# depth of field, is the same: it draws with GL and hooks GLRenderer3D, so it is left out too.)
 if(NOT PH_SWITCH)
-  target_sources(ntr_runtime PRIVATE src/gl_between.cpp)
+  target_sources(ntr_runtime PRIVATE src/gl_between.cpp src/gl_cinema.cpp)
 endif()
 # Phase 1 deko3d renderer (DEKO3D-PHASE1-DESIGN-20261201.md): the DekoRenderer plus the vendored uam
 # shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 1

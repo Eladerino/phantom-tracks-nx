@@ -5,6 +5,10 @@ Zelda: Spirit Tracks**, to Windows and Android (Linux: a test build), on one sha
 statically recompiled to C and compiled ahead of time instead of emulated; the rest of the DS comes from
 [melonDS](https://github.com/melonDS-emu/melonDS).
 
+**Download:** the latest [release](https://github.com/dguillot-gh/phantom-tracks/releases/latest):
+`PhantomTracks.exe` (Windows), `PhantomTracks-x86_64.AppImage` (Linux) or `PhantomTracks.apk` (Android). How to
+install, and how to start a game straight from a shortcut or a frontend: [suite/README.md](suite/README.md).
+
 Phantom Tracks - Discord - https://discord.gg/DAjg98HDd
 
 > **No game data is included.** Each game is built from your own dump, on your own PC or phone. The downloads contain
@@ -19,13 +23,13 @@ A fan-made port. You need your own copy of the game, dumped from a cartridge you
 
 ### Install and update
 
-**Spirit Tracks needs the USA (Rev 0 / 1.0) dump.** USA 1.1 and Europe dumps are not supported in this build. If Spirit Tracks bounces you back to the gateway menu, check your dump revision first.
+**Spirit Tracks needs the USA (Rev 0 / 1.0) dump.** USA 1.1 and Europe dumps are not supported in this build, and neither is a Europe dump of Phantom Hourglass. The gateway checks the dump when you pick a game and says which one it found and which one it needs.
 
 Extract a release zip at the root of the microSD card, merging folders. The gateway is `switch/phantom-tracks.nro`; dumps go in `switch/ph-recomp/rom/` and `switch/st-recomp/rom/`. The two game folders hold data only: dumps, saves, states, settings, and caches. Updating means replacing the NRO and merging folders, never deleting a game folder first.
 
 ### Controls and layouts
 
-The Switch build's content matches upstream Phantom Tracks through `2be3451` (the merges right after the upstream 0.1.0 release), plus proven #230 not yet merged upstream, and the Switch layer.
+The Switch build's content matches upstream Phantom Tracks through `810597e` (suite-v0.1.2), plus the Switch layer. Dan's cinema bars and depth of field (#276) need the PC renderer, so they are left out of the Switch build.
 
 Hold L3 toggles the minimap (#259); tap L3 keeps the screen swap and map peek, and R3 pressed while L3 is held down cancels the wait.
 
@@ -43,13 +47,20 @@ Spirit Tracks trophies are not in yet. Optional Phantom Hourglass trophy icons c
 
 ## The games
 
-| Game / App | Folder | Program | Android app |
-|---|---|---|---|
-| **Phantom Tracks** (Universal Suite) | [`suite`](suite/README.md) | `PhantomTracks.exe` / `.AppImage` | `PhantomTracks.apk` |
-| Phantom Hourglass (standalone) | [`games/ph`](games/ph/README.md) | `PhantomHourglass.exe` | `PhantomHourglass.apk` |
-| Spirit Tracks (standalone) | [`games/st`](games/st/README.md) | `SpiritTracks.exe` | `SpiritTracks.apk` |
+**Phantom Tracks** runs both games from one launcher, on Windows, Linux and Android. Each game is optional, and
+each keeps its own saves and save states (under `games/ph/` and `games/st/` in the data folder).
 
-The **Phantom Tracks** suite runs both games from one launcher while keeping each game optional, its saves/states isolated under `games/ph/` and `games/st/`, and its runtime in a separate process. Standalone per-game builds remain supported.
+| Game | Code | Docs |
+|---|---|---|
+| Phantom Hourglass | [`games/ph`](games/ph/) | [games/ph/README.md](games/ph/README.md) |
+| Spirit Tracks | [`games/st`](games/st/) | [games/st/README.md](games/st/README.md) |
+| The launcher | [`suite`](suite/) | [suite/README.md](suite/README.md) |
+
+**The standalone apps are retired.** Phantom Hourglass and Spirit Tracks no longer get their own app; their last
+releases are [Phantom Hourglass v0.5.3](https://github.com/dguillot-gh/phantom-tracks/releases/tag/ph-v0.5.3) and
+[Spirit Tracks v0.6.3](https://github.com/dguillot-gh/phantom-tracks/releases/tag/st-v0.6.3). To bring your ROM,
+saves and settings over, see "Coming from the standalone apps?" in the
+[v0.1.0 release notes](https://github.com/dguillot-gh/phantom-tracks/releases/tag/suite-v0.1.0).
 
 ## Controls
 
@@ -64,7 +75,7 @@ engine/        what both games share: the runtime, the recompiler, melonDS and t
 games/ph/      Phantom Hourglass: its game.json, recompiler configs, game code (ph_*), thin Android app (:app), tests, docs
 games/st/      Spirit Tracks: the same for Spirit Tracks (st_*)
 suite/         Phantom Tracks universal launcher (PC & Android), bundling both games optionally with isolated data
-docs/          the plan that brought the two projects together (ENGINE-PLAN.md)
+docs/          the controls (CONTROLS.md) and the plan that brought the two projects together (ENGINE-PLAN.md)
 ```
 
 Build a game from its folder (the engine comes along):
