@@ -143,6 +143,7 @@ private:
     float want_x_ = 128, want_y_ = 96;
     bool drawing_ = false, walking_back_ = false;
     int use_drop_ = 0;  // frames the use input has been dropped mid-stroke (the dip debounce)
+    bool seeded_ = false;  // Path: the stroke is still only its seed - want_ rides the anchor until the player draws
     float ret_dx_ = 0, ret_dy_ = -24;  // the reticle, from Link
     bool ret_set_ = false;              // (placed in front of Link when the item comes out)
     int held_frames_ = 0;               // frames RT has been held this time
