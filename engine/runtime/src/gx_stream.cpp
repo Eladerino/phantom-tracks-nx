@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <utility>
@@ -108,7 +109,7 @@ void Streams::command_hook(void* self, uint8_t op, uint32_t param) { static_cast
 void Streams::vblank_hook(void* self, bool flushed) { static_cast<Streams*>(self)->on_vblank(flushed); }
 
 void Streams::on_command(uint8_t op, uint32_t param) {
-    if (current_.entries.empty() && (check || interpolate || display_rate)) save_state(g_, current_.start);
+    if (current_.entries.empty() && (check || interpolate || display_rate || smooth_cuts)) save_state(g_, current_.start);
     current_.entries.push_back({op, param});
     if (op != 0x50) return;
     // (The flush itself has not run yet; everything before it has.)
@@ -134,6 +135,8 @@ void Streams::reset() {
     build_polygons_.clear();
     real_count_ = 0;
     later_blends_.clear();
+    cut_ = {};
+    between_x_ = 0;
     pairs_ = {};
     pacer_.reset();
 }
@@ -172,7 +175,19 @@ void Streams::on_vblank(bool flushed) {
             dump_at_vblank = 0;
         }
         if (flushed && check && !scene.start.empty()) check_replay(scene);
-        else if (flushed && interpolate && !scene.start.empty()) interpolate_scene(prev_, scene);
+        else {
+            if (flushed && smooth_cuts && !scene.start.empty()) check_cut(prev_, scene);
+            if (flushed && interpolate && !scene.start.empty()) {
+                interpolate_scene(prev_, scene);
+                if (!restore_pending_ && cut_.on) replay(scene, viewed(scene.entries), scene);
+            } else if (flushed && cut_.on && !display_rate && !scene.start.empty()) {
+                replay(scene, viewed(scene.entries), scene);
+            }
+        }
+    }
+    if (!flushed && cut_.on && !display_rate && !restore_pending_ && have_prev_ && prev_flushed_ &&
+        !prev_.start.empty()) {
+        replay(prev_, viewed(prev_.entries), prev_);
     }
     if (display_rate) {
         oldest_ = std::move(older_);
@@ -305,7 +320,7 @@ void Streams::interpolate_scene(const Scene& prev, const Scene& scene) {
         if (blend(prev.entries, scene.entries, later, k, gap, &pairs_).blended)
             later_blends_.push_back(std::move(later));
     }
-    replay(scene, entries, scene);
+    replay(scene, cut_.on ? viewed(entries) : entries, scene);
     ++interpolated_;
 }
 
@@ -322,7 +337,7 @@ uint32_t Streams::render_pair(const Scene& a, const Scene& b, double t, const Sc
     const Blend bl = blend(a.entries, b.entries, entries, int(std::clamp(t, 0.0, 1.0) * kDen), kDen, &pairs_);
     if (bl.cut || !bl.changed()) return 0;
     const bool identical = g_.RenderFrameIdentical;
-    replay(b, entries, real);
+    replay(b, cut_.on ? viewed(entries) : entries, real);
     const uint32_t out = render();
     restore_real();
     restore_pending_ = false;
@@ -334,9 +349,10 @@ uint32_t Streams::render_pair(const Scene& a, const Scene& b, double t, const Sc
 uint32_t Streams::render_between(double x, const std::function<uint32_t()>& render) {
     // The render list is the latest scene until the next flush (the game builds the next one in the other bank).
     if (!have_prev_ || !prev_flushed_ || restore_pending_) return 0;
+    between_x_ = std::clamp(x, 0.0, 1.0);
     // The scene to show, by the game-frame clock (Pacer): B (prev_) itself, between A (older_) and B, or between Z
     // (oldest_) and A. From LinkFarore's PH-PC-Recomp (runtime/src/interp3d.c, interp3d_show; GPL-2.0-or-later).
-    const double c = pacer_.shown(double(vblanks_) + std::clamp(x, 0.0, 1.0), prev_.serial);
+    const double c = pacer_.shown(double(vblanks_) + between_x_, prev_.serial);
     if (c < double(prev_.serial) - 0.001) {
         uint32_t out = 0;
         if (c >= double(older_.serial)) {
@@ -346,6 +362,15 @@ uint32_t Streams::render_between(double x, const std::function<uint32_t()>& rend
         }
         if (out) return out;
     }
+    if (cut_.on && !prev_.start.empty()) {
+        const bool identical = g_.RenderFrameIdentical;
+        replay(prev_, viewed(prev_.entries), prev_);
+        const uint32_t out = render();
+        restore_real();
+        restore_pending_ = false;
+        g_.RenderFrameIdentical = identical;
+        return out;
+    }
     // The latest scene as it is (it is due, or there is nothing to blend: a cut, a long gap, no steady stream of
     // scenes). From the frame after it arrived, that is what the emulated frame shows (the DS composites the 3D
     // rendered during the frame before).
@@ -354,6 +379,90 @@ uint32_t Streams::render_between(double x, const std::function<uint32_t()>& rend
     g_.RenderFrameIdentical = false;
     const uint32_t out = render();
     g_.RenderFrameIdentical = identical;
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Smooth camera cuts
+
+double Streams::cut_progress() const {
+    const double at = display_rate ? double(vblanks_) + between_x_ : double(vblanks_);
+    return std::clamp((at - double(cut_.start)) / double(kCutFrames), 0.0, 1.0);
+}
+
+void Streams::check_cut(const Scene& prev, const Scene& scene) {
+    if (!smooth_cuts || prev.swap != scene.swap || prev.capture || scene.capture ||
+        !camera_cut(prev.entries, scene.entries))
+        return;
+    const double place = same_place(prev.entries, scene.entries);
+    Camera from, to;
+    const bool cams = scene_camera(prev.entries, from) && scene_camera(scene.entries, to);
+    double turn = 0, moved = 0;
+    if (!cams || !camera_change(from, to, turn, moved)) turn = moved = std::nan("");
+    double from_depth = middle_depth_of(prev.entries), to_depth = middle_depth_of(scene.entries);
+    if (std::isnan(from_depth)) from_depth = -12;
+    if (std::isnan(to_depth)) to_depth = from_depth;
+    // Smooth cuts from 15% of the objects in the same place (7a9281f4: a shot change on the train had 19%).
+    if (place < 0.15 || !cams) {
+        log("gx: camera cut at VBlank %llu, not smoothed (%.0f%% of the objects in the same place; turn %.0f deg, "
+            "eye moved %.1f, depth %.1f -> %.1f)\n",
+            (unsigned long long)vblanks_, place * 100, turn, moved, -from_depth, -to_depth);
+        cut_.on = false;
+        return;
+    }
+    // (A cut during a transition: from where that one is now.)
+    if (cut_.on) from = cut_.last, from_depth = cut_.last_depth;
+    // Best, the camera keeps aiming at what it looks at, its eye and that point each in a straight line (a camera move
+    // as filmed). Not when that point would pass by the eye (a turn about the same spot): then, as below.
+    cut_.look = camera_look_fits(from, from_depth, to, to_depth);
+    if (cut_.look) {
+        cut_.on = true;
+        cut_.start = vblanks_;
+        cut_.from = from;
+        cut_.from_depth = from_depth;
+        cut_.to_depth = to_depth;
+        log("gx: camera cut at VBlank %llu smoothed, aimed (%.0f%% of the objects in the same place; turn %.0f deg, eye "
+            "moved %.1f, depth %.1f -> %.1f)\n",
+            (unsigned long long)vblanks_, place * 100, turn, moved, -from_depth, -to_depth);
+        return;
+    }
+    // Both turn about the nearer of the two depths: with the points looked at far apart, moving from one pivot to the
+    // other while turning swung the eye out wide around the subject. The end is still the game's camera exactly.
+    if (std::fabs(to_depth) < std::fabs(from_depth)) from_depth = to_depth;
+    else to_depth = from_depth;
+    // A far turn goes straight from one eye to the other instead: the pivot comes in to the eye between 60 and 120
+    // degrees (depth 0: the eye in a straight line, the view turning along the shortest arc).
+    if (!std::isnan(turn)) {
+        const double k = std::clamp((120.0 - turn) / 60.0, 0.0, 1.0);
+        from_depth *= k, to_depth *= k;
+    }
+    cut_.on = true;
+    cut_.start = vblanks_;
+    cut_.from = from;
+    cut_.from_depth = from_depth;
+    cut_.to_depth = to_depth;
+    log("gx: camera cut at VBlank %llu smoothed (%.0f%% of the objects in the same place; turn %.0f deg, eye moved "
+        "%.1f, depth %.1f -> %.1f)\n",
+        (unsigned long long)vblanks_, place * 100, turn, moved, -from_depth, -to_depth);
+}
+
+std::vector<Entry> Streams::viewed(const std::vector<Entry>& e) {
+    std::vector<Entry> out = e;
+    if (!cut_.on) return out;
+    const double s = cut_progress();
+    Camera game;
+    if (s >= 1 || !scene_camera(e, game)) {
+        cut_.on = false;
+        return out;
+    }
+    const double ease = s * s * (3 - 2 * s);  // (smoothstep: starts and ends gently)
+    const Camera want = cut_.look ? camera_look_between(cut_.from, cut_.from_depth, game, cut_.to_depth, ease)
+                                  : camera_between(cut_.from, cut_.from_depth, game, cut_.to_depth, ease);
+    cut_.last = want;
+    cut_.last_depth = cut_.from_depth + (cut_.to_depth - cut_.from_depth) * ease;
+    double rot[3][3], move[3];
+    view_from(game, want, rot, move);
+    apply_view(out, rot, move);
     return out;
 }
 

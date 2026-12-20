@@ -149,6 +149,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
         gx_->dump_at_vblank = options.gx_dump_at_frame;
         gx_->interpolate = video_.interpolate && !video_.display_rate && !options.gx_check;
         gx_->display_rate = video_.display_rate && !options.gx_check;
+        gx_->smooth_cuts = video_.smooth_cuts && !options.gx_check;
     }
 
     read_pages_.assign(1u << 20, nullptr);
@@ -1218,10 +1219,11 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
     if (s.renderer == Renderer::Software) s.scale = 1;
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
-    if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
+    if ((s.interpolate || s.smooth_cuts) && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
         gx_->interpolate = s.interpolate && !s.display_rate && !options.gx_check;
         gx_->display_rate = s.display_rate && !options.gx_check;
+        gx_->smooth_cuts = s.smooth_cuts && !options.gx_check;
     }
     video_ = s;
     video_applied_ = true;
