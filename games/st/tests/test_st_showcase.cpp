@@ -120,6 +120,8 @@ void test_read_valid_gameplay() {
     CHECK(inv.letter_count() == 3);
     CHECK(inv.stamp_count() == 3);
     CHECK(inv.song_count() == 3);
+    CHECK(inv.has_song(0) && !inv.has_song(1) && inv.has_song(2) && !inv.has_song(3) && inv.has_song(4));
+    CHECK(!inv.has_song(5));
     CHECK(!inv.treasures_verified);
     CHECK(!inv.force_gems_verified);
     CHECK(!inv.train_parts_verified);
@@ -170,6 +172,11 @@ void test_layout_and_fit() {
         const Box b = slot_box(s);
         CHECK(b.w == 40 && b.h == 40);
         CHECK(b.contains(b.x + 20, b.y + 20));
+    }
+    for (int i = 0; i < kTotalSongs; i++) {
+        const Box b = song_box(i);
+        CHECK(b.w > 0 && b.h > 0 && b.x >= 0 && b.x + b.w <= kCanvasW);
+        CHECK(b.contains(b.x + 10, b.y + 10));
     }
 }
 
@@ -231,6 +238,50 @@ void test_menu_navigation_and_actions() {
     CHECK(out.action == Action::Close);
 }
 
+void test_collection_song_selection() {
+    using namespace st::showcase;
+    Inventory inv;
+    inv.valid = true;
+    inv.have_misc = true;
+    inv.songs = (1u << 0) | (1u << 2);  // Awakening, Birds learned
+
+    Menu m;
+    m.open(Tab::Collection);
+    CHECK(m.cursor() == 0);
+
+    // Pressing A on learned song 0 plays Awakening.
+    Menu::In in;
+    in.pressed = ntr::KeyA;
+    auto out = m.step(in, inv, false);
+    CHECK(out.action == Action::PlaySong && out.song == 0);
+
+    // Down moves to song 1 (Healing, unlearned): A does nothing.
+    in.pressed = ntr::KeyDown;
+    m.step(in, inv, false);
+    CHECK(m.cursor() == 1);
+    in.pressed = ntr::KeyA;
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::None && out.song == -1);
+
+    // Up twice wraps around 0 -> 4 (Discovery).
+    in.pressed = ntr::KeyUp;
+    m.step(in, inv, false);
+    CHECK(m.cursor() == 0);
+    m.step(in, inv, false);
+    CHECK(m.cursor() == 4);
+
+    // Tap once selects song 2 (Birds), tap again plays it.
+    in = {};
+    in.tap = true;
+    const Box birds = song_box(2);
+    in.tap_x = birds.x + 10;
+    in.tap_y = birds.y + 10;
+    out = m.step(in, inv, false);
+    CHECK(m.cursor() == 2 && out.action == Action::None);
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::PlaySong && out.song == 2);
+}
+
 }  // namespace
 
 int main() {
@@ -239,6 +290,7 @@ int main() {
     test_equip_writes();
     test_layout_and_fit();
     test_menu_navigation_and_actions();
+    test_collection_song_selection();
     std::printf("test_st_showcase: %d checks passed\n", g_checks);
     return 0;
 }

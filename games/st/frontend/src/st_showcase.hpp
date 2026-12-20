@@ -117,6 +117,7 @@ struct Inventory {
     int train_parts_found = 0;
 
     bool has_item(int item) const;
+    bool has_song(int song) const;
     int stamp_count() const;
     int song_count() const;
     int letter_count() const;
@@ -138,7 +139,7 @@ std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count);
 enum class Tab : int { Items, Collection, Map, RailMap, Saves, Count };
 const char* tab_name(Tab t);
 
-enum class Action : int { None, Close, Equip, OpenMap, OpenRailMap, OpenSave };
+enum class Action : int { None, Close, Equip, PlaySong, OpenMap, OpenRailMap, OpenSave };
 
 struct Box {
     int x = 0, y = 0, w = 0, h = 0;
@@ -150,6 +151,7 @@ constexpr int kCanvasH = 360;
 
 Box tab_box(int tab);
 Box slot_box(int slot);         // Items tab: 6 field items (3 + 3) + 2 potion slots
+Box song_box(int song);         // Collection tab: 5 Spirit Flute songs (0..4 matching st::actions::Flute::start_song)
 Box button_box(Tab tab, int i); // Map: 0 open; Rail Map: 0 open; Saves: 0 save
 Box back_box();                 // red back arrow, bottom left
 int buttons_on(Tab tab);
@@ -176,6 +178,7 @@ public:
     struct Out {
         Action action = Action::None;
         int item = -1;  // Equip: which ST item
+        int song = -1;  // PlaySong: 0..4 matching st::actions::Flute::start_song
     };
 
     void open(Tab tab = Tab::Collection);

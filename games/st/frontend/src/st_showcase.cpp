@@ -53,6 +53,11 @@ bool Inventory::has_item(int item) const {
     return ((item_flags[0] >> uint32_t(item)) & 1u) != 0u;
 }
 
+bool Inventory::has_song(int song) const {
+    if (!have_misc || song < 0 || song >= kTotalSongs) return false;
+    return ((uint32_t(songs) >> uint32_t(song)) & 1u) != 0u;
+}
+
 int Inventory::stamp_count() const {
     constexpr uint32_t kMask = (1u << kTotalStamps) - 1u;
     return std::popcount(stamps & kMask);
@@ -163,6 +168,12 @@ Box slot_box(int slot) {
     return {cx - 20, cy - 20, 40, 40};
 }
 
+Box song_box(int song) {
+    if (song < 0 || song >= kTotalSongs) return {};
+    // Right-hand list of Spirit Flute songs on the Collection tab (matches PH Collection panel layout).
+    return {356, 92 + song * 28, 224, 24};
+}
+
 Box button_box(Tab tab, int i) {
     (void)i;
     switch (tab) {
@@ -216,6 +227,9 @@ void Menu::move(int dir) {
             const int nr = (r + (dir == 1 ? 2 : 1)) % 3;
             c = kStart[nr] + std::min(col, kLen[nr] - 1);
         }
+    } else if (tab_ == Tab::Collection) {
+        if (dir == 1) c = (c + kTotalSongs - 1) % kTotalSongs;
+        else if (dir == 2) c = (c + 1) % kTotalSongs;
     } else if (const int n = buttons_on(tab_); n > 1) {
         if (dir == 3) c = (c + n - 1) % n;
         else if (dir == 4) c = (c + 1) % n;
@@ -234,6 +248,12 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                 if (c < kItemCount && inv.has_item(kItemSlots[size_t(c)])) {
                     out.action = Action::Equip;
                     out.item = kItemSlots[size_t(c)];
+                }
+                break;
+            case Tab::Collection:
+                if (c >= 0 && c < kTotalSongs && inv.has_song(c)) {
+                    out.action = Action::PlaySong;
+                    out.song = c;
                 }
                 break;
             case Tab::Map: out.action = Action::OpenMap; break;
@@ -300,6 +320,14 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                     const bool again = cursor() == s;
                     set_cursor(s);
                     if (again) act();
+                }
+            }
+        } else if (tab_ == Tab::Collection) {
+            for (int s = 0; s < kTotalSongs; s++) {
+                if (song_box(s).contains(in.tap_x, in.tap_y)) {
+                    const bool again = cursor() == s;
+                    set_cursor(s);
+                    if (again) act();  // (second tap on the selected song plays it)
                 }
             }
         }
