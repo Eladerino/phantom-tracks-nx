@@ -1324,12 +1324,6 @@ public:
         // way of its own (then the pointer, as before).
         const ntr::AimCtx actx = ph::aim::context([this](uint32_t a) { return rt_->peek32(a); }, held, pad_play && link_free);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
-        if (ph::padhooks::debug()) {
-            const std::string line = ph::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
-                                     (aiming ? " (aimed)" : "");
-            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)\n", line.c_str(), (unsigned long long)f);
-            aim_debug_ = line;
-        }
         ntr::AimOut aim;
         // (seed_hold: the pen waits a frame or two for a fresh anchor rather than draw from a stale one -
         // while it waits the aim is not stepped, and not reset either)
@@ -1345,6 +1339,19 @@ public:
             aim = aim_.step(actx, ar, aim_tuning());
         } else if (!aiming && aim_.profile() != ntr::AimProfile::None) {
             aim_.reset();
+        }
+        if (ph::padhooks::debug()) {
+            // (after the step, so want/pen/on/seeded/am are this frame's: a neutral Path press must show
+            // on 0 seeded 1 with the anchor still, and the deflection on 1 seeded 0 down on Link)
+            char extra[128];
+            std::snprintf(extra, sizeof extra, " want %.0f,%.0f pen %.0f,%.0f on %d seeded %d am %.2f age %llu",
+                          double(aim_.want_x()), double(aim_.want_y()), double(aim_.pen_x()), double(aim_.pen_y()),
+                          aim_.pen_down() ? 1 : 0, aim_.seeded() ? 1 : 0, double(aim_.stick_am()),
+                          (unsigned long long)ph::padhooks::link_anchor_age());
+            const std::string line = ph::aim::debug_text() + extra + " profile " +
+                                     ntr::aim_profile_name(actx.profile) + (aiming ? " (aimed)" : "");
+            if (line != aim_debug_) std::fprintf(stderr, "aim: %s (frame %llu)\n", line.c_str(), (unsigned long long)f);
+            aim_debug_ = line;
         }
         aim_hud_ = aim.hud, aim_active_ = aiming;
         s_.aim_active = aiming;
