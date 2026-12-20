@@ -409,6 +409,8 @@ struct Draw {
     double x = 0, y = 0, w = 0;
 };
 
+inline bool is_position_op(uint8_t op) { return op >= 0x23 && op <= 0x28; }
+
 // Projects the first vertex of each BEGIN_VTXS through the DS matrix stacks (for world positions and middle depth).
 std::vector<Draw> draws(const std::vector<Entry>& e) {
     std::vector<Draw> out;
@@ -682,8 +684,6 @@ Linear blend_linear(const std::vector<Entry>& a, size_t ia, std::vector<Entry>& 
 }
 
 // ---- Halfway switching: what is in one scene only ----
-
-inline bool is_position_op(uint8_t op) { return op >= 0x23 && op <= 0x28; }
 
 // The matrix mode in effect before each entry (and after the last, at e.size()).
 std::vector<uint8_t> modes_before(const std::vector<Entry>& e) {
