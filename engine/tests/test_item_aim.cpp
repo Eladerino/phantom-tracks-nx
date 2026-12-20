@@ -327,6 +327,60 @@ void test_path_use_flicker_survives() {
     CHECK(r.run(raw).touch == (TouchPoint{true, 100, 120}));
 }
 
+// The seed is sampled under the camera of the press, and the game's draw view then eases into
+// place, carrying Link's image with it. Until the player actually draws, the pen must ride the
+// live anchor (Radial and Reticle re-derive theirs every frame): a latched absolute denotes
+// another world point once the camera settles, and the guest's path runs off to it - the flipped
+// corner of the neutral-press report. The first deflection ends the ride; from there the stroke
+// is the player's, and the anchor may wander as it pleases.
+void test_path_seed_rides_anchor_until_drawn() {
+    Rig r;
+    r.ctx = path_ctx();  // (the anchor at 100,120)
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f;  // (a press, the stick neutral)
+    CHECK(r.run(raw).touch == (TouchPoint{true, 100, 120}));  // down on Link
+    // The camera eases: Link's image glides a pixel a frame for a dozen frames, and the pen
+    // rides it - never more than the emitter's own press-still lag behind the anchor, and on
+    // it once the anchor settles. (A latched seed would be left behind at 100,120 while the
+    // point it denotes runs off with the settling camera.)
+    for (int i = 1; i <= 12; i++) {
+        r.ctx.anchor_x = 100.0f + float(i), r.ctx.anchor_y = 120.0f + float(i);
+        const AimOut o = r.run(raw);
+        CHECK(o.touch.on);
+        CHECK(std::hypot(float(o.touch.x) - r.ctx.anchor_x, float(o.touch.y) - r.ctx.anchor_y) <= 3.0f);
+    }
+    for (const AimOut& o : r.run(raw, 3)) CHECK(o.touch == (TouchPoint{true, 112, 132}));
+    // a flicker mid-ride costs the ride nothing (within the dip debounce's span)
+    raw.rt = 0.0f;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 112, 132}));
+    raw.rt = 1.0f;
+    r.ctx.anchor_x = 114.0f, r.ctx.anchor_y = 134.0f;
+    r.run(raw, 3);
+    CHECK(r.run(raw).touch == (TouchPoint{true, 114, 134}));
+    // settled: a long neutral hold stays a dot on Link - no run to any corner
+    for (const AimOut& o : r.run(raw, 30)) CHECK(o.touch == (TouchPoint{true, 114, 134}));
+    // the first deflection draws from where the ride left the pen
+    raw.rx = 1.0f;
+    const auto f = r.run(raw, 10);
+    CHECK(f.back().touch.on && f.back().touch.x > 134 && f.back().touch.y == 134);
+    const TouchPoint drawn = f.back().touch;
+    // the anchor wandering now (another ease, a scene's drift) must not drag the stroke
+    r.ctx.anchor_x = 200.0f, r.ctx.anchor_y = 60.0f;
+    const auto g = r.run(raw, 5);
+    CHECK(g.back().touch.y == 134 && g.back().touch.x > drawn.x);
+    // and a return to neutral mid-stroke does not snap back to the anchor
+    raw.rx = 0.0f;
+    const TouchPoint rest = g.back().touch;
+    for (const AimOut& o : r.run(raw, 5)) CHECK(o.touch == rest);
+    // let go: it ends where it was drawn, as ever
+    raw.rt = 0.0f;
+    const auto h = r.run(raw, 24);
+    const int l = last_on(h);
+    CHECK(l >= 0 && h[l].touch == rest);
+    CHECK(!h.back().touch.on);
+}
+
 void test_path_mouse_whip_unbroken() {
     Rig r;
     r.ctx = path_ctx();
@@ -628,6 +682,7 @@ int main() {
     test_radial_b_cancels();
     test_path_draws_from_link();
     test_path_use_flicker_survives();
+    test_path_seed_rides_anchor_until_drawn();
     test_path_mouse_whip_unbroken();
     test_path_b_walks_back();
     test_path_snaps_to_target();

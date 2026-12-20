@@ -185,7 +185,8 @@ static bool nearest_target(const AimCtx& c, float x, float y, float radius, floa
     return found;
 }
 
-// Path (the Boomerang, Bombchus): RT pressed puts the pen down on Link; held, the right stick draws at the aim speed
+// Path (the Boomerang, Bombchus): RT pressed puts the pen down on Link (and it rides Link until the player first
+// draws: the seed is sampled under the camera of the press, which then eases); held, the right stick draws at the aim speed
 // (as far as it is pushed; LT held, or near a target, slower - and a target near pulls the pen in), or the pen chases
 // the mouse; let go: the pen finishes, holds the end and lifts (thrown). B: the pen walks back to Link and lifts.
 void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
@@ -194,23 +195,25 @@ void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& ou
         if (in.cancel) walking_back_ = true;
         if (walking_back_) {  // (one frame wanting the start, then let go: the pen gets there first)
             want_x_ = pen_.start_x(), want_y_ = pen_.start_y();
-            want = true, drawing_ = false, use_drop_ = 0;
+            want = true, drawing_ = false, use_drop_ = 0, seeded_ = false;
         } else if (!in.use) {
             // A let-go counts only once it has lasted kDipFrames: a flicker of the use input (a trigger
             // chattering at its hysteresis edge) ending the stroke restarts the pen at the anchor after
             // the emitter's lift-and-press dead time, and a flicker every few frames caps the draw at
             // that cycle's few frames of travel - a stub around Link however long the draw is held.
             // While the drop is young the pen stays down where it is.
-            if (++use_drop_ >= kDipFrames) drawing_ = false, use_drop_ = 0;
+            if (++use_drop_ >= kDipFrames) drawing_ = false, use_drop_ = 0, seeded_ = false;
             else want = true;
         } else {
             use_drop_ = 0;
             float vx = 0, vy = 0;
             if (in.mouse) {
                 want_x_ = in.mx, want_y_ = in.my;
+                seeded_ = false;  // (the player is drawing: the point is theirs from here)
             } else if (in.am > 0) {
                 const float speed = t.trace_speed * in.am * (in.slow ? t.slow_factor : 1.0f);
                 vx = in.ax * speed, vy = in.ay * speed;
+                seeded_ = false;
             }
             // A target near: slower, and drawn in - sideways only while the stick draws on (the path is lined up
             // through its middle but goes on past it, never held there), straight in while the stick rests.
@@ -226,10 +229,16 @@ void ItemAim::path(const AimCtx& c, const In& in, const AimTuning& t, AimOut& ou
                 }
             }
             want_x_ = clamp_x(want_x_ + vx), want_y_ = clamp_y(want_y_ + vy);
+            // A stroke not yet drawn is only its seed, and the seed's source is live: the anchor is
+            // Link's image under the camera of the moment, and the draw view eases into place after
+            // the press. Until the player draws, want_ rides the anchor (as Radial's and Reticle's
+            // points do by construction): a latched absolute would denote another world point once
+            // the camera settles, and the guest's path would run off to it (the flipped corner).
+            if (seeded_ && c.anchor_valid) want_x_ = clamp_x(c.anchor_x), want_y_ = clamp_y(c.anchor_y);
             want = true;
         }
     } else if (in.use_pressed) {
-        drawing_ = true, walking_back_ = false, use_drop_ = 0;
+        drawing_ = true, walking_back_ = false, use_drop_ = 0, seeded_ = true;
         want_x_ = clamp_x(c.anchor_x), want_y_ = clamp_y(c.anchor_y);
         want = true;
         trail_n_ = 0;
