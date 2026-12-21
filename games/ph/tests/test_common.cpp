@@ -68,6 +68,8 @@ static void test_known_roms() {
     const ntr::KnownRom* patched = ntr::find_known_rom(digest_of("8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e"));
     const ntr::KnownRom* eur = ntr::find_known_rom(digest_of("02be55db55cf254bd064d2b3eb368b92a5b4156d"));
     const ntr::KnownRom* eur_dpad = ntr::find_known_rom(digest_of("8e3bbda6056c47f06fecf1a06d9f144a19283d88"));
+    const ntr::KnownRom* eur_wiiu = ntr::find_known_rom(digest_of("54741ac9ee867ec5022196d09e21d1ead8ccdadb"));
+    CHECK(eur_wiiu && std::string(eur_wiiu->game_code) == "AZEP" && eur_wiiu->supported && !ntr::is_dpad_patched(eur_wiiu));
     CHECK(clean && dpad && patched && eur && eur_dpad);
     if (clean && dpad && patched && eur && eur_dpad) {
         CHECK(std::string(clean->game_code) == "AZEE" && clean->supported);

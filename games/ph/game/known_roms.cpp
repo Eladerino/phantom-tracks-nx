@@ -20,6 +20,8 @@ static const KnownRom kKnownRoms[] = {
      "The Legend of Zelda - Phantom Hourglass (USA) (Button controls patch)", true},
     {"02be55db55cf254bd064d2b3eb368b92a5b4156d", "", 0, "AZEP", "Europe",
      "The Legend of Zelda - Phantom Hourglass (Europe) (En,Fr,De,Es,It)", true},
+    {"54741ac9ee867ec5022196d09e21d1ead8ccdadb", "", 0, "AZEP", "Europe (Wii U)",
+     "The Legend of Zelda - Phantom Hourglass (Europe) (Wii U Virtual Console)", true},
     {"8e3bbda6056c47f06fecf1a06d9f144a19283d88", "fbb3c296", 0, "AZEP", "Europe (D-pad patch)",
      "The Legend of Zelda - Phantom Hourglass (Europe) (D-pad patch)", true},
 };
