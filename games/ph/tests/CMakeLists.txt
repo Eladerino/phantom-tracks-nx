@@ -25,6 +25,12 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Host fibers (runtime/src/fiber.cpp): locals, floats and call depth kept across switches; run on every CI host,
+# macOS on Intel included (build-tools-macos.yml).
+add_executable(test_fiber ${NTR_ENGINE_DIR}/tests/test_fiber.cpp ${NTR_ENGINE_DIR}/runtime/src/fiber.cpp)
+target_include_directories(test_fiber PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME fiber COMMAND test_fiber)
+
 # Mouse edge clamping (frontend/src/stylus.hpp) and player/stick touch arbitration (frontend/src/touch_turns.hpp).
 add_executable(test_stylus ${NTR_ENGINE_DIR}/tests/test_stylus.cpp)
 target_include_directories(test_stylus PRIVATE ${NTR_ENGINE_DIR}/frontend/src)

@@ -1533,6 +1533,10 @@ int main(int argc, char* argv[]) {
             v.update_ready = (upd->status.state == ntr::updater::State::ReadyToInstall);
             v.update_progress = upd->status.progress;
             if (upd->status.release) v.update_banner = "Update v" + upd->status.release->version;
+            // The Check for updates row's line was copied when the options were built, so it kept saying
+            // "Checking for updates..." until the page was left and built again. It follows the status here.
+            for (auto& o : v.options)
+                if (o.key == "check_updates") o.sublabel = v.launcher_update_status;
         };
         view.refresh_update(view);
 

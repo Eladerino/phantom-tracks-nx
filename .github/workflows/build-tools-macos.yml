@@ -1,6 +1,7 @@
 name: Build tooling tests (macOS, by hand)
 # The macOS half of build-tools.yml, run only from the Actions tab (Run workflow): GitHub's hosted macOS runners are
-# often not available, so it does not run on pushes or pull requests.
+# often not available, so it does not run on pushes or pull requests. macos-15-intel is GitHub's Intel (x86-64) Mac:
+# it checks the Intel fiber switch (runtime/src/fiber.cpp, test_fiber) that no maintainer can run by hand.
 on:
   workflow_dispatch:
 jobs:
@@ -8,9 +9,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        os: [macos-latest, macos-15-intel]
         python: ['3.12', '3.14']
         game: [ph, st]
-    runs-on: macos-latest
+    runs-on: ${{ matrix.os }}
     defaults:
       run:
         working-directory: games/${{ matrix.game }}

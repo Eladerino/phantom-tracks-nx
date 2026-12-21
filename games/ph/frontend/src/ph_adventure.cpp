@@ -146,7 +146,10 @@ Fit fit(int w, int h) {
     Fit f;
     const float fits = std::min(float(w) / float(kCanvasW), float(h) / float(kCanvasH));
     f.scale = fits >= 2.0f ? std::floor(fits) : std::max(0.5f, fits);
-    f.x = int((float(w) - float(kCanvasW) * f.scale) / 2), f.y = int((float(h) - float(kCanvasH) * f.scale) / 2);
+    // (rounded, not cut: where the compiler fuses the multiply and subtract, as Apple's arm64 clang does, 768 - 360 x 1.6
+    // comes out a hair under 192, and cutting it gave 95 for 96)
+    f.x = int(std::lround((float(w) - float(kCanvasW) * f.scale) / 2));
+    f.y = int(std::lround((float(h) - float(kCanvasH) * f.scale) / 2));
     return f;
 }
 

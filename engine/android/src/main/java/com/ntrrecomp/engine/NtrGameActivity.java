@@ -613,8 +613,8 @@ public class NtrGameActivity extends SDLActivity {
                 // (A migration (Migrate in the launcher) writes no Continue point: only the in-game save carries over.)
                 .setMessage(getIntent() != null && getIntent().getIntExtra(EXTRA_MIGRATE_SLOT, 0) > 0
                         ? "Did you save in the game (Menu, Save)? That save is what carries over to your current ROM: "
-                          + "Start game loads it. (No Continue point is kept from this migration.)"
-                        : "Continue on the start screen picks up from here next time. (The game's own save "
+                          + "Play loads it. (No Resume point is kept from this migration.)"
+                        : "Resume on the start screen picks up from here next time. (The game's own save "
                           + "holds only what you saved in the game.)")
                 .setPositiveButton("Quit", (d, w) -> quitWithResume())
                 .setNegativeButton("Keep playing", null)
