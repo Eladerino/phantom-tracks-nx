@@ -95,6 +95,9 @@ final class MenuRows {
         add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
                 "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
+        add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
+                "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
+                        + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
@@ -129,8 +132,9 @@ final class MenuRows {
 
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
-                "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
-                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play; holding L3 shows or hides the minimap.");
+                "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, "
+                        + "Single: both made into one picture, or Auto: chosen dynamically from what the game shows. "
+                        + "L3 swaps them while you play; holding L3 shows or hides the minimap.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from one camera, "
                         + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).");
@@ -205,6 +209,8 @@ final class MenuRows {
                 "How fast the right stick and the D-pad move the controller's pointer.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
+        add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,
+                "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.");
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
                 "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
         add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,

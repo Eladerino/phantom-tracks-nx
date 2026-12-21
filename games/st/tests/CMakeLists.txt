@@ -211,6 +211,11 @@ add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_z
 target_include_directories(test_st_zelda PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_zelda COMMAND test_st_zelda)
 
+# Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
+add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
+target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME auto_layout COMMAND test_auto_layout)
+
 # Adventure Menu Showcase / Collection panel (frontend/src/st_showcase.hpp): verified ST memory reads, layout, navigation.
 add_executable(test_st_showcase test_st_showcase.cpp ${NTR_GAME_DIR}/frontend/src/st_showcase.cpp)
 target_include_directories(test_st_showcase PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src
