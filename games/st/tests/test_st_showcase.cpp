@@ -206,7 +206,7 @@ void test_menu_navigation_and_actions() {
     out = m.step(in, inv, false);
     CHECK(out.action == Action::Equip && out.item == kBow);
 
-    // Tap Rail Map tab, verify A only opens Rail Map when on_train == true.
+    // Tap Rail Map tab, verify A opens Rail Map on land (the land Menu bar's button), not on the train.
     in = {};
     in.tap = true;
     const Box rail_tab = tab_box(int(Tab::RailMap));
@@ -217,9 +217,9 @@ void test_menu_navigation_and_actions() {
 
     in = {};
     in.pressed = ntr::KeyA;
-    out = m.step(in, inv, false);
-    CHECK(out.action == Action::None);
     out = m.step(in, inv, true);
+    CHECK(out.action == Action::None);
+    out = m.step(in, inv, false);
     CHECK(out.action == Action::OpenRailMap);
 
     // Tap back arrow closes menu.

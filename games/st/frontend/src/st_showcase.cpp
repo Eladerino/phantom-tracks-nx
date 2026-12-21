@@ -177,9 +177,9 @@ Box song_box(int song) {
 Box button_box(Tab tab, int i) {
     (void)i;
     switch (tab) {
-        case Tab::Map: return {416, 268, 180, 24};
-        case Tab::RailMap: return {416, 268, 180, 24};
-        case Tab::Saves: return {230, 210, 180, 28};
+        case Tab::Map: return {230, 266, 180, 28};
+        case Tab::RailMap: return {230, 266, 180, 28};
+        case Tab::Saves: return {230, 266, 180, 28};
         default: return {};
     }
 }
@@ -258,7 +258,8 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                 break;
             case Tab::Map: out.action = Action::OpenMap; break;
             case Tab::RailMap:
-                if (on_train) out.action = Action::OpenRailMap;
+                // (by the land Menu bar's Rail Map button; the train's bar is not measured yet)
+                if (!on_train) out.action = Action::OpenRailMap;
                 break;
             case Tab::Saves: out.action = Action::OpenSave; break;
             default: break;

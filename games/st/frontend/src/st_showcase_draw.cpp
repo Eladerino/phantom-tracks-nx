@@ -3,9 +3,12 @@
 
 #include <algorithm>
 #include <cstdio>
+#include <cmath>
 #include <string>
+#include <vector>
 
 #include "gl_present.hpp"
+#include "st_text.hpp"
 
 namespace st::showcase {
 
@@ -25,10 +28,10 @@ constexpr uint32_t kGoldFrame = 0xFFE3B954u;
 constexpr uint32_t kGoldFill = 0xFFB8882Cu;
 constexpr uint32_t kSlotEmpty = 0xFF9C763Du;
 constexpr uint32_t kSlotSelected = 0xFFFF8C24u;
-constexpr uint32_t kInk = 0xFF2E1E0Eu;
+constexpr uint32_t kPlainInk = 0xFF2E1E0Eu;
 constexpr uint32_t kInkDim = 0xFF6B5233u;
 constexpr uint32_t kNavy = 0xFF121E6Eu;
-constexpr uint32_t kCream = 0xFFFCF6E4u;
+constexpr uint32_t kPlainCream = 0xFFFCF6E4u;
 constexpr uint32_t kRedBack = 0xFFB83A2Au;
 constexpr uint32_t kHeartRed = 0xFFD63838u;
 constexpr uint32_t kRupeeGreen = 0xFF2E9E4Cu;
@@ -69,21 +72,21 @@ void draw_chrome(const Painter& p, const Menu& menu, int w, int h) {
     p.round(24, 44, kCanvasW - 48, kCanvasH - 96, 4, kBorder, 1.5f);
 
     // Tab bar (Items | Collection | Map | Rail Map | Save).
-    p.text(44, 18, 12, "[L]", kCream, 1);
+    p.text(44, 18, 12, "[L]", kPlainCream, 1);
     for (int t = 0; t < int(Tab::Count); t++) {
         const Box b = tab_box(t);
         const bool active = t == int(menu.tab());
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 6, active ? kTabTeal : kTabBrown);
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 6, active ? kTabTealEdge : kWoodDark, 1.5f);
-        p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, tab_name(Tab(t)), active ? kNavy : kCream, 1);
+        p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, tab_name(Tab(t)), active ? kNavy : kPlainCream, 1);
     }
-    p.text(kCanvasW - 44, 18, 12, "[R]", kCream, 1);
+    p.text(kCanvasW - 44, 18, 12, "[R]", kPlainCream, 1);
 
     // Red back arrow (bottom left).
     const Box back = back_box();
     p.round(float(back.x), float(back.y), float(back.w), float(back.h), 5, kRedBack);
     p.round(float(back.x), float(back.y), float(back.w), float(back.h), 5, kWoodDark, 1.5f);
-    p.text(float(back.x + back.w / 2), float(back.y + back.h / 2), 13, "<", kCream, 1);
+    p.text(float(back.x + back.w / 2), float(back.y + back.h / 2), 13, "<", kPlainCream, 1);
 
     // Footer hint bar.
     p.round(352, 324, 274, 26, 4, kFooter);
@@ -91,22 +94,22 @@ void draw_chrome(const Painter& p, const Menu& menu, int w, int h) {
     const char* hint = menu.tab() == Tab::Items        ? "A Equip  L/R Tabs  B Close"
                        : menu.tab() == Tab::Collection ? "A Play Song  L/R Tabs  B Close"
                                                        : "A Open  L/R Tabs  B Close";
-    p.text(489, 337, 10, hint, kCream, 1);
+    p.text(489, 337, 10, hint, kPlainCream, 1);
 }
 
 void draw_items(const Painter& p, const Menu& menu, const Inventory& inv) {
     // Left panel: field items + potions.
     p.round(34, 54, 240, 244, 5, kParchmentIn);
     p.round(34, 54, 240, 244, 5, kBorder, 1.5f);
-    p.text(46, 70, 12, "Items", kInk, 0);
+    p.text(46, 70, 12, "Items", kPlainInk, 0);
 
     char rupee_buf[32];
     std::snprintf(rupee_buf, sizeof rupee_buf, "%d", inv.rupees);
     p.round(202, 59, 60, 20, 4, kWoodDark);
     p.text(210, 69, 10, "R", kRupeeGreen, 0);
-    p.text(254, 69, 10, rupee_buf, kCream, 2);
+    p.text(254, 69, 10, rupee_buf, kPlainCream, 2);
 
-    p.text(46, 198, 12, "Potions", kInk, 0);
+    p.text(46, 198, 12, "Potions", kPlainInk, 0);
 
     for (int s = 0; s < kSlots; s++) {
         const Box b = slot_box(s);
@@ -125,7 +128,7 @@ void draw_items(const Painter& p, const Menu& menu, const Inventory& inv) {
         } else {
             tag = owned ? "P" : "-";
         }
-        p.text(float(b.x + b.w / 2), float(b.y + b.h / 2 - (eq ? 5 : 0)), 11, tag, owned ? kCream : kInkDim, 1);
+        p.text(float(b.x + b.w / 2), float(b.y + b.h / 2 - (eq ? 5 : 0)), 11, tag, owned ? kPlainCream : kInkDim, 1);
         if (eq) p.text(float(b.x + b.w / 2), float(b.y + b.h - 8), 8, "EQ", kGoldFrame, 1);
     }
 
@@ -139,16 +142,16 @@ void draw_items(const Painter& p, const Menu& menu, const Inventory& inv) {
         const bool owned = inv.has_item(id);
         p.round(316, 114, 264, 28, 4, kBanner);
         p.round(316, 114, 264, 28, 4, kBorder, 1.2f);
-        p.text(448, 128, 13, owned ? item_name(id) : "???", kInk, 1);
+        p.text(448, 128, 13, owned ? item_name(id) : "???", kPlainInk, 1);
 
         if (owned) {
             const std::string desc = item_text(id);
             const size_t nl = desc.find('\n');
             if (nl == std::string::npos) {
-                p.text(448, 174, 11, desc, kInk, 1);
+                p.text(448, 174, 11, desc, kPlainInk, 1);
             } else {
-                p.text(448, 166, 11, desc.substr(0, nl), kInk, 1);
-                p.text(448, 184, 11, desc.substr(nl + 1), kInk, 1);
+                p.text(448, 166, 11, desc.substr(0, nl), kPlainInk, 1);
+                p.text(448, 184, 11, desc.substr(nl + 1), kPlainInk, 1);
             }
             if (id == kBow || id == kBombs) {
                 char ammo_buf[32];
@@ -166,7 +169,7 @@ void draw_items(const Painter& p, const Menu& menu, const Inventory& inv) {
         const int pot = inv.potions[size_t(pidx)];
         p.round(316, 114, 264, 28, 4, kBanner);
         p.round(316, 114, 264, 28, 4, kBorder, 1.2f);
-        p.text(448, 128, 13, pot ? "Potion" : "Empty Bottle", kInk, 1);
+        p.text(448, 128, 13, pot ? "Potion" : "Empty Bottle", kPlainInk, 1);
         p.text(448, 176, 11, pot ? "Restores health when used." : "No potion stored.", kInkDim, 1);
     }
 }
@@ -175,7 +178,7 @@ void draw_collection(const Painter& p, const Menu& menu, const Inventory& inv, c
     // Left panel: verified ST progress showcase.
     p.round(34, 54, 300, 244, 5, kParchmentIn);
     p.round(34, 54, 300, 244, 5, kBorder, 1.5f);
-    p.text(48, 72, 12, "Collection", kInk, 0);
+    p.text(48, 72, 12, "Collection", kPlainInk, 0);
     if (!scene.place.empty()) p.text(320, 72, 9, scene.place, kInkDim, 2);
 
     char buf[64];
@@ -186,38 +189,38 @@ void draw_collection(const Painter& p, const Menu& menu, const Inventory& inv, c
     p.text(200, 102, 11, buf, kRupeeGreen, 0);
 
     std::snprintf(buf, sizeof buf, "Stamps: %d / %d", inv.stamp_count(), kTotalStamps);
-    p.text(48, 130, 11, buf, kInk, 0);
+    p.text(48, 130, 11, buf, kPlainInk, 0);
 
     std::snprintf(buf, sizeof buf, "Tears of Light: %d", inv.tears);
-    p.text(200, 130, 11, buf, kInk, 0);
+    p.text(200, 130, 11, buf, kPlainInk, 0);
 
     std::snprintf(buf, sizeof buf, "Small Keys: %d", inv.small_keys);
-    p.text(48, 158, 11, buf, kInk, 0);
+    p.text(48, 158, 11, buf, kPlainInk, 0);
 
     std::snprintf(buf, sizeof buf, "Letters Read: %d", inv.letter_count());
-    p.text(200, 158, 11, buf, kInk, 0);
+    p.text(200, 158, 11, buf, kPlainInk, 0);
 
     std::snprintf(buf, sizeof buf, "Track Flags: %d", inv.have_tracks ? inv.track_bits() : 0);
-    p.text(48, 186, 11, buf, kInk, 0);
+    p.text(48, 186, 11, buf, kPlainInk, 0);
 
     // Pending verified ST offsets (drop in once confirmed via dev flag diff).
     p.round(46, 210, 276, 74, 4, kRowBg);
     p.round(46, 210, 276, 74, 4, kBorder, 1.0f);
     std::snprintf(buf, sizeof buf, "Treasures:   %s",
                   inv.treasures_verified ? std::to_string(inv.treasures_found).c_str() : "pending offset");
-    p.text(58, 228, 10, buf, inv.treasures_verified ? kInk : kInkDim, 0);
+    p.text(58, 228, 10, buf, inv.treasures_verified ? kPlainInk : kInkDim, 0);
     std::snprintf(buf, sizeof buf, "Force Gems:  %s",
                   inv.force_gems_verified ? std::to_string(inv.force_gems_found).c_str() : "pending offset");
-    p.text(58, 248, 10, buf, inv.force_gems_verified ? kInk : kInkDim, 0);
+    p.text(58, 248, 10, buf, inv.force_gems_verified ? kPlainInk : kInkDim, 0);
     std::snprintf(buf, sizeof buf, "Train Parts: %s",
                   inv.train_parts_verified ? std::to_string(inv.train_parts_found).c_str() : "pending offset");
-    p.text(58, 268, 10, buf, inv.train_parts_verified ? kInk : kInkDim, 0);
+    p.text(58, 268, 10, buf, inv.train_parts_verified ? kPlainInk : kInkDim, 0);
 
     // Right panel: selectable Spirit Flute songs (A / double-tap queues PendingSong).
     p.round(344, 54, 262, 244, 5, kParchmentIn);
     p.round(344, 54, 262, 244, 5, kBorder, 1.5f);
     std::snprintf(buf, sizeof buf, "Spirit Flute (%d/%d)", inv.song_count(), kTotalSongs);
-    p.text(358, 72, 12, buf, kInk, 0);
+    p.text(358, 72, 12, buf, kPlainInk, 0);
 
     for (int i = 0; i < kTotalSongs; i++) {
         const Box b = song_box(i);
@@ -226,7 +229,7 @@ void draw_collection(const Painter& p, const Menu& menu, const Inventory& inv, c
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, sel ? kRowOn : kRowBg);
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, sel ? kSlotSelected : kBorder, sel ? 2.0f : 1.0f);
         p.round(float(b.x + 6), float(b.y + 6), 12, 12, 6, learned ? kSongOn : kSongOff);
-        p.text(float(b.x + 24), float(b.y + b.h / 2), 10, learned ? song_name(i) : "???", learned ? kInk : kInkDim,
+        p.text(float(b.x + 24), float(b.y + b.h / 2), 10, learned ? song_name(i) : "???", learned ? kPlainInk : kInkDim,
                0);
     }
 
@@ -238,17 +241,18 @@ void draw_action_tab(const Painter& p, Tab tab, const char* title, const char* s
                      bool enabled) {
     p.round(80, 74, 480, 210, 6, kParchmentIn);
     p.round(80, 74, 480, 210, 6, kBorder, 1.5f);
-    p.text(320, 122, 16, title, kInk, 1);
+    p.text(320, 122, 16, title, kPlainInk, 1);
     p.text(320, 158, 11, subtitle, kInkDim, 1);
     const Box b = button_box(tab, 0);
     p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, enabled ? kBtnBg : kBtnOff);
     p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kWoodDark, 1.5f);
-    p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, btn_label, kCream, 1);
+    p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, btn_label, kPlainCream, 1);
 }
 
 }  // namespace
 
-void draw(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, const Scene& scene, int w, int h) {
+// (without the ROM's pictures: the panel in plain shapes)
+void draw_plain(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, const Scene& scene, int w, int h) {
     if (!menu.is_open() || w <= 0 || h <= 0) return;
     const Painter p{gl, fit(w, h)};
     draw_chrome(p, menu, w, h);
@@ -265,6 +269,348 @@ void draw(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, const Sc
             break;
         case Tab::Saves:
             draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Open Save", true);
+            break;
+        default: break;
+    }
+}
+
+// ---- with the game's pictures (st_showcase_art.hpp), laid out as Phantom Hourglass's menu ------------------------------
+namespace {
+
+// The HD letters' colours (filled, outlined) for each scheme: the ROM font's own (st_showcase_art.cpp).
+constexpr uint32_t kHdText[kSchemes][2] = {
+    {0xFFF6EAD0, 0xFF1E120A},  // cream on the dark panels
+    {0xFFF4C860, 0xFF24160A},  // gold
+    {0xFF3A2410, 0xFFD8BC8C},  // ink on parchment
+    {0xFF9C8466, 0xFF24180E},  // faded
+    {0xFFB6E85A, 0xFF0E200A},  // the game's green
+};
+
+// A place's name for the panel: the game's internal names ("b_deago") are not shown.
+std::string shown_place(const std::string& place) { return place.find('_') == std::string::npos ? place : ""; }
+
+struct ArtPainter {
+    ntr::GlPresenter& gl;
+    const Art& art;
+    Fit f;
+    bool hd = st::hd_font_info() != nullptr;  // (the game's HD text font: letters made at the window's own size)
+
+    ntr::Rect win(float x, float y, float w, float h) const {
+        return {float(f.x) + x * f.scale, float(f.y) + y * f.scale, w * f.scale, h * f.scale};
+    }
+    void part(const Art::Piece& p, float sx, float sy, float sw, float sh, float x, float y, float w, float h) const {
+        if (p.empty() || sw <= 0 || sh <= 0) return;
+        const float aw = float(art.width()), ah = float(art.height());
+        const float in = 0.5f / float(std::max(1, art.hd_scale()));
+        gl.ui_image_part(kAtlasSlot, win(x, y, w, h), (float(p.x) + sx + in) / aw, (float(p.y) + sy + in) / ah,
+                         (float(p.x) + sx + sw - in) / aw, (float(p.y) + sy + sh - in) / ah);
+    }
+    void put(int id, float x, float y, float k = 1) const {
+        const Art::Piece& p = art.piece(id);
+        part(p, 0, 0, float(p.w), float(p.h), x, y, float(p.w) * k, float(p.h) * k);
+    }
+    void center(int id, float cx, float cy, float k = 1) const {
+        const Art::Piece& p = art.piece(id);
+        put(id, cx - float(p.w) * k / 2, cy - float(p.h) * k / 2, k);
+    }
+    // ... fitted into a box `side` pixels across.
+    void fit_in(int id, float cx, float cy, float side) const {
+        const Art::Piece& p = art.piece(id);
+        if (p.empty()) return;
+        center(id, cx, cy, side / float(std::max(p.w, p.h)));
+    }
+    void icon(int id, float cx, float cy, bool have, float side) const { fit_in(have ? id : kSil0 + id, cx, cy, side); }
+    void tile(int id, float x, float y, float w, float h) const {
+        const Art::Piece& p = art.piece(id);
+        if (p.empty()) return;
+        for (float ty = 0; ty < h; ty += float(p.h))
+            for (float tx = 0; tx < w; tx += float(p.w)) {
+                const float cw = std::min(float(p.w), w - tx), ch = std::min(float(p.h), h - ty);
+                part(p, 0, 0, cw, ch, x + tx, y + ty, cw, ch);
+            }
+    }
+    // 9-slice: corners kept, edges and middle stretched.
+    void nine(int id, float x, float y, float w, float h, float m) const {
+        const Art::Piece& p = art.piece(id);
+        if (p.empty()) return;
+        const float pw = float(p.w), ph = float(p.h);
+        const float mx = std::min(m, w / 2), my = std::min(m, h / 2);
+        const float sx[3] = {0, m, pw - m}, sw[3] = {m, pw - 2 * m, m};
+        const float dx[3] = {x, x + mx, x + w - mx}, dw[3] = {mx, w - 2 * mx, mx};
+        const float sy[3] = {0, m, ph - m}, shh[3] = {m, ph - 2 * m, m};
+        const float dy[3] = {y, y + my, y + h - my}, dh[3] = {my, h - 2 * my, my};
+        for (int i = 0; i < 3; i++)
+            for (int j = 0; j < 3; j++) part(p, sx[i], sy[j], sw[i], shh[j], dx[i], dy[j], dw[i], dh[j]);
+    }
+    void fill(float x, float y, float w, float h, uint32_t argb) const { gl.fill(win(x, y, w, h), argb); }
+    float hd_cap(const std::string& s, float* width) const {
+        float cap = 9.0f * f.scale;
+        const float room = float(art.text_width(s)) * 1.06f * f.scale;
+        float w = gl.sharp_label(0, 0, cap, s, 0, 0, 0, false);
+        if (w > room && room > 0) {
+            cap = std::max(5.0f, cap * room / w);
+            w = gl.sharp_label(0, 0, cap, s, 0, 0, 0, false);
+        }
+        if (width) *width = w / f.scale;
+        return cap;
+    }
+    float width(const std::string& s) const {
+        if (!hd) return float(art.text_width(s));
+        float w = 0;
+        hd_cap(s, &w);
+        return w;
+    }
+    // Text: align 0 left, 1 centre, 2 right; y is the middle of the line.
+    float text(float x, float y, const std::string& s, int scheme, int align = 0) const {
+        if (hd) {
+            float w = 0;
+            const float cap = hd_cap(s, &w);
+            if (align == 1) x -= w / 2;
+            else if (align == 2) x -= w;
+            const float edge = std::max(1.0f, std::round(f.scale * 0.75f));
+            gl.sharp_label(float(f.x) + x * f.scale, float(f.y) + y * f.scale, cap, s, kHdText[scheme][0],
+                           kHdText[scheme][1], edge);
+            return w;
+        }
+        const float w = float(art.text_width(s));
+        if (align == 1) x -= std::floor(w / 2);
+        else if (align == 2) x -= w;
+        const float top = y - float(art.line_height() / 2);
+        for (const char c : s) {
+            const Art::Glyph* g = art.glyph(scheme, uint8_t(c));
+            if (!g) g = art.glyph(scheme, '?');
+            if (!g) continue;
+            part(g->at, 0, 0, float(g->at.w), float(g->at.h), x + float(g->left), top, float(g->at.w), float(g->at.h));
+            x += float(g->advance + 1);
+        }
+        return w;
+    }
+    // The game's selection corners around a box: the tips of its corner marks (the piece is drawn round a whole
+    // screen, larger than a slot).
+    void corners(float x0, float y0, float x1, float y1) const {
+        const Art::Piece& p = art.piece(kPicCorners);
+        if (p.empty()) return;
+        const float c = std::min(8.0f, float(std::min(p.w, p.h) / 2)), pw = float(p.w), ph = float(p.h);
+        part(p, 0, 0, c, c, x0, y0, c, c);
+        part(p, pw - c, 0, c, c, x1 - c, y0, c, c);
+        part(p, 0, ph - c, c, c, x0, y1 - c, c, c);
+        part(p, pw - c, ph - c, c, c, x1 - c, y1 - c, c, c);
+    }
+    void corners(const Box& b, float out) const {
+        corners(float(b.x) - out, float(b.y) - out, float(b.x + b.w) + out, float(b.y + b.h) + out);
+    }
+    // The Collection screen's dark panel with its gold rim.
+    void panel(float x0, float y0, float x1, float y1) const { nine(kPicPanel, x0, y0, x1 - x0, y1 - y0, 12); }
+    // The list's parchment (its rolled ends kept).
+    void parchment(float x0, float y0, float x1, float y1) const { nine(kPicParchment, x0, y0, x1 - x0, y1 - y0, 26); }
+    // A gold-rimmed name plate with its label.
+    void banner(float x0, float y0, float x1, float y1, const std::string& label = "", int scheme = kCream) const {
+        nine(kPicBanner, x0, y0, x1 - x0, y1 - y0, 10);
+        if (!label.empty()) text((x0 + x1) / 2, (y0 + y1) / 2, label, scheme, 1);
+    }
+    void slot(float cx, float cy, float side, bool on = false) const {
+        nine(on ? kPicSlotOn : kPicSlot, cx - side / 2, cy - side / 2, side, side, 8);
+    }
+    // The cloth the Collection screen is made of, with its fringe at the bottom and a dark edge.
+    void cloth(float x0, float y0, float x1, float y1) const {
+        tile(kPicCloth, x0, y0, x1 - x0, y1 - y0);
+        tile(kPicFringe, x0, y1 - 28, x1 - x0, 28);
+        static const uint32_t kBand[3] = {0xFF2A160C, 0xFF4A2A16, 0xFF6E4424};
+        for (int i = 0; i < 3; i++) {
+            const float t = float(i);
+            fill(x0 + t, y0 + t, x1 - x0 - 2 * t, 1, kBand[i]), fill(x0 + t, y1 - 1 - t, x1 - x0 - 2 * t, 1, kBand[i]);
+            fill(x0 + t, y0 + t, 1, y1 - y0 - 2 * t, kBand[i]), fill(x1 - 1 - t, y0 + t, 1, y1 - y0 - 2 * t, kBand[i]);
+        }
+    }
+    // A DS button's name in the game's green, then what it does; its width.
+    float hint(float x, float y, const std::string& keys, const std::string& what) const {
+        const float a = text(x, y, keys, kGreen);
+        return a + 5 + text(x + a + 5, y, what, kCream);
+    }
+    void hints(const std::vector<std::pair<std::string, std::string>>& items) const {
+        const Box b = back_box();
+        center(kPicBack, float(b.x + b.w / 2), float(b.y + b.h / 2));
+        float total = 16;
+        for (const auto& [k, t] : items) total += width(k) + 5 + width(t) + 16;
+        const float x0 = float(kCanvasW) - 16 - total;
+        banner(x0, 324, float(kCanvasW) - 16, 352);
+        float x = x0 + 12;
+        for (const auto& [k, t] : items) x += hint(x, 337, k, t) + 16;
+    }
+};
+
+int potion_pic(int p) { return p == 1 ? kPicRedPotion : p == 2 ? kPicPurplePotion : p == 3 ? kPicYellowPotion : -1; }
+
+void art_tabs(const ArtPainter& P, const Menu& m) {
+    for (int t = 0; t < int(Tab::Count); t++) {
+        const Box b = tab_box(t);
+        const bool on = t == int(m.tab());
+        P.banner(float(b.x), float(b.y + (on ? 0 : 3)), float(b.x + b.w), float(b.y + b.h + (on ? 2 : 0)));
+        if (on) P.fill(float(b.x + 6), float(b.y + 5), float(b.w - 12), float(b.h - 8), 0x5AF4C860);
+        P.text(float(b.x + b.w / 2), float(b.y + b.h / 2 + (on ? 1 : 2)), tab_name(Tab(t)), on ? kGold : kDim, 1);
+    }
+    P.banner(18, 6, 62, 32, "L", kGreen);
+    P.banner(578, 6, 622, 32, "R", kGreen);
+}
+
+void art_items(const ArtPainter& P, const Menu& m, const Inventory& inv) {
+    P.cloth(16, 36, 624, 320);
+    P.panel(28, 46, 390, 312);
+    P.text(42, 64, "Items", kGold);
+    P.center(kPicRupee, 312, 64);
+    P.text(376, 64, std::to_string(inv.rupees), kCream, 2);
+    for (int s = 0; s < kSlots; s++) {
+        const Box b = slot_box(s);
+        const float cx = float(b.x + b.w / 2), cy = float(b.y + b.h / 2);
+        const bool is_item = s < kItemCount;
+        const int item = is_item ? kItemSlots[size_t(s)] : -1;
+        const bool have = is_item ? inv.has_item(item) : inv.potions[size_t(s - kItemCount)] != 0;
+        P.slot(cx, cy, 44, have && is_item && item == inv.equipped);
+        if (is_item) P.icon(kPicItem0 + item, cx, cy, have, 34);
+        else if (const int pic = potion_pic(inv.potions[size_t(s - kItemCount)]); pic >= 0) P.fit_in(pic, cx, cy, 30);
+        if (s == m.cursor()) P.corners(cx - 25, cy - 25, cx + 25, cy + 25);
+    }
+    P.text(42, 204, "Potions", kGold);
+    P.fill(272, 84, 1, 212, 0xFF8C6A3C);
+    // In hand
+    P.slot(330, 140, 52, true);
+    if (inv.equipped >= 0 && inv.equipped < kItemCount) P.fit_in(kPicItem0 + inv.equipped, 330, 140, 42);
+    P.text(330, 178, "In hand", kGold, 1);
+    // Details, on the list's parchment
+    P.parchment(398, 46, 614, 312);
+    const int c = m.cursor();
+    if (c < kItemCount) {
+        const int item = kItemSlots[size_t(c)];
+        const bool have = inv.has_item(item);
+        P.icon(kPicItem0 + item, 506, 106, have, 64);
+        P.banner(420, 150, 592, 176, have ? item_name(item) : "???", have ? kCream : kDim);
+        if (have) {
+            const std::string t = item_text(item);
+            float y = 196;
+            for (size_t p = 0; p <= t.size();) {
+                const size_t e = t.find('\n', p);
+                P.text(424, y, t.substr(p, e == std::string::npos ? std::string::npos : e - p), kInk);
+                y += 16;
+                if (e == std::string::npos) break;
+                p = e + 1;
+            }
+            if (item == kBow || item == kBombs)
+                P.text(424, 244, std::string(item == kBow ? "Arrows  " : "Bombs  ") +
+                                     std::to_string(item == kBow ? inv.arrows : inv.bombs), kInk);
+            P.text(506, 284, item == inv.equipped ? "In hand" : "A: put in hand", kInk, 1);
+        } else {
+            P.text(506, 204, "Not found yet.", kInk, 1);
+        }
+    } else {
+        const int pot = inv.potions[size_t(c - kItemCount)];
+        static const char* const kNames[4] = {"Empty bottle", "Red Potion", "Purple Potion", "Yellow Potion"};
+        if (const int pic = potion_pic(pot); pic >= 0) P.fit_in(pic, 506, 106, 56);
+        P.banner(420, 150, 592, 176, kNames[std::clamp(pot, 0, 3)]);
+        if (pot) {
+            P.text(424, 196, "Drink it from the item bar", kInk);
+            P.text(424, 212, "when your hearts run low.", kInk);
+        }
+    }
+    P.hints({{"A", "Put in hand"}, {"L R", "Tabs"}, {"B", "Close"}});
+}
+
+void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, const Scene& sc) {
+    P.cloth(16, 36, 624, 320);
+    P.panel(28, 46, 334, 312);
+    P.text(42, 64, "Collection", kGold);
+    if (!shown_place(sc.place).empty()) P.text(320, 64, shown_place(sc.place), kDim, 2);
+    // the Spirit Flute, on its own slot, with the realms' Lokomo marks beneath
+    P.slot(92, 136, 96);
+    P.fit_in(kPicFlute, 92, 132, 76);
+    P.text(92, 198, "Spirit Flute", kCream, 1);
+    for (int r = 0; r < 5; r++) P.fit_in(kPicRealm0 + r, float(52 + r * 20), 226, 18);
+    // what Link carries, each with the game's own picture
+    struct Row {
+        int pic;
+        std::string label;
+    };
+    char hearts[16];
+    std::snprintf(hearts, sizeof hearts, "%d / %d", inv.hearts / 4, inv.max_hearts / 4);
+    const Row rows[6] = {
+        {kPicHeart, std::string("Hearts  ") + hearts},
+        {kPicRupee, "Rupees  " + std::to_string(inv.rupees)},
+        {kPicStampBook, "Stamps  " + std::to_string(inv.stamp_count()) + " / " + std::to_string(kTotalStamps)},
+        {kPicLetter, "Letters  " + std::to_string(inv.letter_count())},
+        {kPicTear, "Tears of Light  " + std::to_string(inv.tears)},
+        {kPicKey, "Small Keys  " + std::to_string(inv.small_keys)},
+    };
+    for (int i = 0; i < 6; i++) {
+        const float y = float(92 + i * 34);
+        P.slot(176, y, 28);
+        P.fit_in(rows[i].pic, 176, y, 22);
+        P.text(198, y, rows[i].label, kCream);
+    }
+    // the Spirit Flute's songs, on the list's parchment
+    P.parchment(342, 46, 614, 312);
+    P.text(478, 72, "Songs  " + std::to_string(inv.song_count()) + " / " + std::to_string(kTotalSongs), kInk, 1);
+    for (int i = 0; i < kTotalSongs; i++) {
+        const Box b = song_box(i);
+        const bool learned = inv.has_song(i);
+        P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h));
+        P.icon(kPicNote0 + i, float(b.x + 16), float(b.y + b.h / 2), learned, 20);
+        P.text(float(b.x + 32), float(b.y + b.h / 2), learned ? song_name(i) : "???", learned ? kCream : kDim);
+        if (m.cursor() == i) P.corners(b, 3);
+    }
+    P.text(478, 248, "A: play it when", kInk, 1);
+    P.text(478, 264, "the flute comes out.", kInk, 1);
+    P.hints({{"A", "Play song"}, {"L R", "Tabs"}, {"B", "Close"}});
+}
+
+void art_page(const ArtPainter& P, Tab tab, int pic, const std::string& title, const std::string& line,
+              const std::string& button, bool usable, const Scene& sc) {
+    P.cloth(16, 36, 624, 320);
+    P.panel(28, 46, 612, 312);
+    P.banner(200, 58, 440, 86, shown_place(sc.place).empty() ? title : shown_place(sc.place), kGold);
+    const Art::Piece& p = P.art.piece(pic);
+    if (!p.empty()) P.center(pic, 320, 160, std::min(2.0f, 120.0f / float(std::max(p.w, p.h))));
+    P.text(320, 236, line, kCream, 1);
+    const Box b = button_box(tab, 0);
+    P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), button, usable ? kCream : kDim);
+    P.corners(b, 4);
+    P.hints({{"A", "Open"}, {"L R", "Tabs"}, {"B", "Close"}});
+}
+
+}  // namespace
+
+void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu, const Inventory& inv,
+          const Scene& scene, int w, int h) {
+    if (!menu.is_open() || w <= 0 || h <= 0) return;
+    if (!art.ok()) {
+        draw_plain(gl, menu, inv, scene, w, h);
+        return;
+    }
+    if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
+        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+        const int k = art.hd_scale(), mt = gl.max_texture();
+        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+        else
+            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+        uploaded = true;
+    }
+    gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)
+    const ArtPainter P{gl, art, fit(w, h)};
+    art_tabs(P, menu);
+    switch (menu.tab()) {
+        case Tab::Items: art_items(P, menu, inv); break;
+        case Tab::Collection: art_collection(P, menu, inv, scene); break;
+        case Tab::Map:
+            art_page(P, Tab::Map, kPicTabMap, "Map", "The game's own map of where Link is.", "Open the map", true,
+                     scene);
+            break;
+        case Tab::RailMap:
+            art_page(P, Tab::RailMap, kPicRealms, "Rail Map",
+                     scene.on_train ? "Open it from the train's own Menu." : "The Spirit Tracks of every realm.",
+                     "Open the Rail Map", !scene.on_train, scene);
+            break;
+        case Tab::Saves:
+            art_page(P, Tab::Saves, kPicTabSave, "Save", "Saves with the game's own save screen.", "Save", true,
+                     scene);
             break;
         default: break;
     }

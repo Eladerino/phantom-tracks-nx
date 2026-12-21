@@ -1,14 +1,14 @@
 // Drawing for Spirit Tracks's Adventure Menu Showcase / Collection panel (st_showcase.hpp).
 //
-// Renders the 640 x 360 DS-pixel canvas using GlPresenter's primitives (fill, round_rect, ui_text)
-// in the same warm wood-and-parchment palette as PH's Adventure Menu so it runs identically on
-// PC OpenGL and Android OpenGL ES with no committed game art. Once ST's ROM UI archive offsets are
-// captured, individual widgets can swap in ROM sprites via st_showcase_art.* without changing layout.
+// The 640 x 360 DS-pixel canvas, laid out as Phantom Hourglass's Adventure Menu (ph_adventure_draw.cpp), drawn with
+// Spirit Tracks's own pictures from the player's ROM (st_showcase_art.hpp): the Collection screen's cloth and
+// gold-rimmed panels, the list's parchment, the land screen's items. The same on PC OpenGL and Android OpenGL ES.
 #pragma once
 
 #include <string>
 
 #include "st_showcase.hpp"
+#include "st_showcase_art.hpp"
 
 namespace ntr {
 class GlPresenter;
@@ -21,7 +21,9 @@ struct Scene {
     std::string place;
 };
 
-// Draws the open panel centered over a window of size `w` x `h` pixels.
-void draw(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, const Scene& scene, int w, int h);
+// Draws the open panel centered over a window of size `w` x `h` pixels: with the game's own pictures from the ROM
+// (st_showcase_art.hpp, uploading the atlas the first time), or in plain shapes when the ROM has none.
+void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu, const Inventory& inv,
+          const Scene& scene, int w, int h);
 
 }  // namespace st::showcase
