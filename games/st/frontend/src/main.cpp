@@ -27,6 +27,7 @@
 // the debug overlay, the game's speed, F10 pause / F7 one frame, a debug save state, a bug report and the log. Never
 // shown otherwise. --load-state FILE: loads that state as the game starts (a path, or a name in teststates/), for
 // scripted tests; it needs no --dev.
+// --adventure-menu: the Adventure menu on for this run (a scripted test starts from the defaults, where it is off).
 // --pad-mode: the Controls setting for this run (a scripted test starts from the defaults, Auto, which uses Button
 // actions' pointer only while a controller is connected; controller: the script's D-pad and A drive the pointer).
 // --interpolate: the 3D at 60 fps, blended between the game's 30 Hz scenes (runtime/src/gx_stream.cpp). The probes
@@ -100,6 +101,9 @@
 #include "st_warp.hpp"
 #include "st_dialogue.hpp"
 #include "st_prompt.hpp"
+#include "st_showcase.hpp"
+#include "st_showcase_art.hpp"
+#include "st_showcase_draw.hpp"
 #include "st_zelda.hpp"
 #include "continue_capture.hpp"
 #include "png.hpp"
@@ -375,6 +379,7 @@ struct Settings {
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool start_hold = false;    // holding Start for 1.5 s opens the menu; a tap passes Start to the game
+    bool adventure_menu = false;  // ST Adventure Menu Showcase / Collection panel (st_showcase.hpp)
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
@@ -470,6 +475,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
         else if (k == "start_hold") s.start_hold = v != "0";
+        else if (k == "adventure_menu") s.adventure_menu = v == "1";
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
@@ -554,6 +560,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
     f << "start_hold=" << (s.start_hold ? 1 : 0) << "\n";
+    f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
     f << "aim_mode=" << s.aim_mode << "\n";
     f << "aim_speed=" << s.aim_speed << "\n";
     f << "item_hold=" << s.item_hold << "\n";
@@ -735,6 +742,10 @@ struct Shared {
     std::atomic<bool> pointer_shown{false};
     std::atomic<bool> action_prompt{false};  // Settings::action_prompt (st_prompt.hpp)
     std::atomic<int> prompt_style{0};         // Settings::prompt_style
+    std::atomic<bool> adventure_menu{false};  // Settings::adventure_menu (st_showcase.hpp)
+    std::atomic<bool> adventure_open{false};  // the Showcase panel is currently open
+    std::atomic<bool> adventure_tap{false};
+    std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
@@ -794,6 +805,7 @@ struct Shared {
     // The pictures from the player's ROM (rom_art.hpp): the menu's (PC), the action prompt's bubble. Read once at start;
     // the game thread uploads them.
     ntr::MenuPictures menu_pictures;
+    st::showcase::Art adventure_art;  // the adventure menu's pieces of the game's menus (st_showcase_art.hpp)
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
     int menu_flute_song = 0;   // (its "Play a song" row: the song chosen)
@@ -1435,8 +1447,9 @@ public:
         st::set_flute_auto_blow(ntr::pad::flute_auto_blow.load());
         st::duet_frame();
         const int req_song = ntr::pad::flute_song.exchange(-1);
+        if (req_song >= 0) pending_song_.queue(req_song);
         if (flute_active) {
-            if (req_song >= 0) flute_.start_song(req_song);
+            if (const int play = pending_song_.poll(true); play >= 0) flute_.start_song(play);
             if (touching) {
                 flute_.stop_song();
                 st::set_flute_override(-1, false);
@@ -1446,6 +1459,7 @@ public:
                 if (pr.blow) blow_sample = true;
             }
         } else {
+            pending_song_.poll(false);
             st::set_flute_override(-1, false);
             st::clear_duet_override();
             flute_.reset();
@@ -1505,8 +1519,62 @@ public:
         ntr::set_mic_blow(blow);
         ntr::set_mic_sample(blow_sample);
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
+        bool menu_open_now = false;
+        {
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
+            menu_open_now = s_.menu_open;
+        }
+        const uint32_t open_key = pressed & (ntr::KeyStart | ntr::KeySelect);
+        // As in Phantom Hourglass, only while the player controls Link or drives the train: over a message (a song's too,
+        // which is no conversation), the maps or the save's question, the touches it makes on the Menu bar would land there.
+        // (The game holds Link while its own Menu bar is up, too: there it may open, and those touches go straight to the bar.)
+        const bool showcase_asked = s_.adventure_menu.load() && !s_.europe && !menu_open_now && open_key != 0 &&
+                                    !s_.adventure_open.load();
+        const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
+                                    !shop_.active && !map_open();
+        const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && land_bar_up();
+        const bool showcase_want = showcase_asked && showcase_quiet && (train || link_free || showcase_bar);
+        if (showcase_bar) showcase_from_bar_ = true;
+        if (showcase_asked && !showcase_want)  // (why not: the log)
+            std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
+                         "seq %d shop %d map %d) (frame %llu)\n", int(link_free), int(train), int(cutscene),
+                         int(dialogue), int(talking), int(flute_active), int(item), int(seq_busy), int(shop_.active),
+                         int(map_open()), (unsigned long long)f);
+        const st::showcase::Tab showcase_open_tab =
+            (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection : showcase_last_tab_;
+        if (showcase_want) {
+            pressed &= ~(ntr::KeyStart | ntr::KeySelect);
+            held &= ~(ntr::KeyStart | ntr::KeySelect);
+            play_.reset();  // (Button actions saw the Select going down: let go, it would open the game's Collection)
+        }
+        // (the key that closed the panel, still down: the game does not see it until it is let go, or its own
+        // Start menu would open as the panel closes)
+        showcase_hold_back_ &= held;
+        held &= ~showcase_hold_back_, pressed &= ~showcase_hold_back_;
+        if (showcase_hold_back_ & ntr::KeySelect) play_.reset();  // (nor its Select, let go, the game's Collection)
         rt_->set_buttons(held, pressed);
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
+        // As in Phantom Hourglass: a touch begun on the land Menu bar's Collection opens the adventure menu instead
+        // (on its Collection), and the game does not see that touch (nor a touch still down as the menu closed) until
+        // it is let go. The bar is told by its picture (land_bar_up()): Spirit Tracks draws it on a background, not
+        // with sprites.
+        bool bar_open = false;
+        {
+            const bool begun = touching && !showcase_last_touch_;
+            showcase_last_touch_ = touching;
+            if (begun && !seq_busy && s_.adventure_menu.load() && !s_.europe && !menu_open_now && !cutscene &&
+                !dialogue && !flute_active && !train && !s_.adventure_open.load() && tx >= kBarCollection[0] &&
+                tx < kBarCollection[2] && ty >= kBarCollection[1] && ty < kBarCollection[3] && land_bar_up()) {
+                bar_open = true;
+                showcase_from_bar_ = true;
+            }
+            if (bar_open) showcase_touch_eaten_ = true;
+            if (seq_busy) showcase_touch_eaten_ = false;  // (the panel's own taps on the game's screen)
+            if (showcase_touch_eaten_) {
+                if (touching) touching = false;
+                else showcase_touch_eaten_ = false;
+            }
+        }
         if (touching)
             rt_->touch(std::clamp(tx, 0, kW - 1), std::clamp(ty, 0, kH - 1));
         else
@@ -1536,6 +1604,7 @@ public:
                 gl_->release();
             }
             while (s_.paused.load() && !s_.quit.load()) SDL_Delay(50);
+            showcase_uploaded_ = false;  // (the presenter's pictures went with its context)
             if (gl_ && !gl_->acquire()) {
                 std::string error;
                 if (gl_->recover(error)) {
@@ -1548,8 +1617,125 @@ public:
                 }
             }
         }
+        if ((showcase_want || bar_open) && have_last_)
+            showcase_run(bar_open ? st::showcase::Tab::Collection : showcase_open_tab, train);
         pace();
         return !s_.quit.load();
+    }
+
+    // Spirit Tracks's Adventure Menu Showcase / Collection panel (st_showcase.hpp): pauses between frames,
+    // redraws the last picture with the 640x360 panel over it, handles Equip / PlaySong (via PendingSong) / Close.
+    void showcase_run(st::showcase::Tab tab, bool on_train) {
+        namespace sc = st::showcase;
+        const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const uint32_t misc_ptr = st::addresses().misc_adv_manager;
+        showcase_inv_ = sc::read(peek, misc_ptr);
+        if (!showcase_inv_.valid || !have_last_) {
+            showcase_from_bar_ = false;
+            return;
+        }
+        showcase_scene_.on_train = on_train;
+        const int course = st::warp::current_course();
+        showcase_scene_.place = on_train ? std::string("Spirit Train")
+                                         : (course >= 0 ? std::string(st::warp::course_label(course)) : "");
+        showcase_.open(tab);
+        s_.adventure_open = true;
+        ntr::pad::overlay_open = true;
+        s_.adventure_tap = false;
+        ntr::pad::overlay_back = false;
+        s_.pressed.exchange(0);
+        uint32_t last_held = s_.held_buttons.load() | ntr::KeyStart | ntr::KeySelect;
+        const auto busy = [this] {
+            return s_.quit.load() || s_.paused.load() || s_.restart.load() || s_.state_save.load() || s_.state_load.load();
+        };
+        std::fprintf(stderr, "showcase: open on %s%s\n", sc::tab_name(tab), showcase_from_bar_ ? " (the Menu bar)" : "");
+        sc::Action done = sc::Action::None;
+        // A scripted run: the script's steps go on while the menu is open, counted in the menu's own frames (frames_
+        // goes on with them), so a test can turn the tabs, take shots and close it; the player's input is not read.
+        const bool scripted = !script_.empty();
+        while (!busy()) {
+            sc::Menu::In in;
+            uint32_t held = 0, script_pressed = 0;
+            if (scripted) {
+                const uint64_t f = ++frames_;
+                bool quit = false;
+                for (const ScriptStep& st : script_) {
+                    if (st.frame == f) {
+                        if (st.quit) quit = true;
+                        if (!st.shot.empty()) shot(st.shot);
+                    }
+                    if (f >= st.frame && f < st.frame + st.frames) {
+                        held |= st.buttons;
+                        if (f == st.frame) script_pressed |= st.buttons;
+                    }
+                }
+                if (quit) {
+                    s_.quit = true;
+                    break;
+                }
+            } else {
+                held = s_.held_buttons.load();
+            }
+            in.pressed = (scripted ? script_pressed : s_.pressed.exchange(0)) | (held & ~last_held);
+            last_held = held;
+            in.held = held;
+            in.stick_x = float(s_.pointer_stick_x.load()) / 1000.0f;
+            in.stick_y = float(s_.pointer_stick_y.load()) / 1000.0f;
+            in.back = ntr::pad::overlay_back.exchange(false);
+            if (s_.adventure_tap.exchange(false)) {
+                int w = 0, h = 0;
+                SDL_GetWindowSizeInPixels(window_, &w, &h);
+                const sc::Fit f = sc::fit(w, h);
+                in.tap = true;
+                in.tap_x = f.to_canvas_x(s_.adventure_tap_x.load());
+                in.tap_y = f.to_canvas_y(s_.adventure_tap_y.load());
+            }
+            const sc::Menu::Out out = showcase_.step(in, showcase_inv_, on_train);
+            if (out.action == sc::Action::Equip) {
+                int n = 0;
+                const auto writes = sc::equip_writes(showcase_inv_, out.item, n);
+                for (int i = 0; i < n; i++) rt_->poke32(writes[size_t(i)].address, writes[size_t(i)].value);
+                if (n) std::fprintf(stderr, "showcase: equipped %s\n", sc::item_name(out.item));
+                showcase_inv_ = sc::read(peek, misc_ptr);
+            } else if (out.action == sc::Action::PlaySong) {
+                pending_song_.queue(out.song);
+                std::fprintf(stderr, "showcase: queued flute song %d (%s)\n", out.song, sc::song_name(out.song));
+                done = out.action;
+                break;
+            } else if (out.action != sc::Action::None) {
+                done = out.action;
+                break;
+            }
+            if (gl_) draw(last_, false);
+            SDL_Delay(scripted ? 16 : gl_ ? 1 : 16);  // (a scripted run's menu frames at about the game's rate)
+        }
+        showcase_last_tab_ = showcase_.tab();
+        showcase_hold_back_ = last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB);
+        showcase_.close();
+        s_.adventure_open = false;
+        ntr::pad::overlay_open = false;
+        next_ = {}, perf_end_ = {};
+        showcase_touch_eaten_ = true;  // (a touch still down is not the game's until let go)
+        // As in Phantom Hourglass, the game's own screen asked for, by a touch sequence on the land Menu bar (its
+        // Menu button first unless the bar is up already: the panel was opened from it): Save, Map, Rail Map, or the
+        // Spirit Flute at the item bar's right end, whose song the queued one then plays (PendingSong). On the train
+        // the bar is another (not measured yet): the song waits for the flute, the rest stays closed.
+        int bx = -1, by = kBarY;
+        switch (done) {
+            case sc::Action::OpenSave: bx = kBarSaveX; break;
+            case sc::Action::OpenMap: bx = kBarMapX; break;
+            case sc::Action::OpenRailMap: bx = kBarRailMapX; break;
+            case sc::Action::PlaySong: bx = kFluteSlotX, by = kFluteSlotY; break;
+            default: break;
+        }
+        if (bx >= 0 && !on_train) {
+            seq_.cancel();
+            seq_.wait(6);
+            if (!showcase_from_bar_) seq_.tap(kMenuButtonX, kMenuButtonY, 3), seq_.wait(40);  // (the bar slides in)
+            seq_.tap(bx, by, 3);
+        }
+        std::fprintf(stderr, "showcase: closed%s\n", bx >= 0 && !on_train ? ", opening the game's screen" : "");
+        showcase_from_bar_ = false;
     }
 
     void on_audio(const int16_t* samples, size_t frames) override {
@@ -2392,6 +2578,9 @@ private:
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
         }
+        if (s_.adventure_open.load())
+            st::showcase::draw(*gl_, s_.adventure_art, showcase_uploaded_, showcase_, showcase_inv_, showcase_scene_, w,
+                               h);
 #ifndef __ANDROID__
         if (menu_open) {
             // The slots' pictures, read again when a slot changed. (On a thread of its own, as the trophy icons below: this
@@ -2451,6 +2640,7 @@ private:
             ms.pointer_speed = view.pointer_speed;
             ms.choice_select = view.choice_select;
             ms.start_hold = view.start_hold;
+            ms.adventure_menu = view.adventure_menu;
             ms.aim_mode = view.aim_mode;
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
@@ -2777,6 +2967,38 @@ private:
         return t;
     }
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
+    st::showcase::PendingSong pending_song_;  // ...and a song queued before the flute opens
+    st::showcase::Menu showcase_;             // ST Adventure Menu Showcase / Collection panel
+    st::showcase::Inventory showcase_inv_;
+    st::showcase::Scene showcase_scene_;
+    st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Collection;
+    // (the touch screen's Menu button and, in the item bar it opens, the Spirit Flute's place: DS pixels)
+    static constexpr int kMenuButtonX = 227, kMenuButtonY = 181, kFluteSlotX = 235, kFluteSlotY = 145;
+    // (the land Menu bar, open: its buttons' middles on one row, and the Collection button's box x0, y0, x1, y1)
+    static constexpr int kBarY = 175, kBarSaveX = 29, kBarMapX = 140, kBarRailMapX = 191;
+    static constexpr int kBarCollection[4] = {58, 158, 112, 192};
+    bool showcase_from_bar_ = false, showcase_touch_eaten_ = false, showcase_last_touch_ = false;
+    // The land Menu bar is up: its wood edges above and below the green strip of buttons (the touch screen's picture,
+    // read back once, on a touch begun on its Collection).
+    bool land_bar_up() {
+        std::vector<uint32_t> px;
+        int w = 0, h = 0;
+        screens(px, w, h);
+        if (w <= 0 || h <= 0 || px.size() < size_t(w) * size_t(h)) return false;
+        const int k = std::max(1, h / (kH * 2)), ox = std::max(0, (w - kW * k) / 2);
+        const auto at = [&](int x, int y) { return px[size_t((kH + y) * k + k / 2) * size_t(w) + size_t(ox + x * k + k / 2)]; };
+        const auto near = [](uint32_t p, int r, int g, int b) {
+            return std::abs(int(p >> 16 & 255) - r) < 28 && std::abs(int(p >> 8 & 255) - g) < 28 &&
+                   std::abs(int(p & 255) - b) < 28;
+        };
+        int wood = 0, green = 0;
+        for (const int x : {52, 58, 108, 114}) wood += int(near(at(x, 162), 112, 48, 24)) + int(near(at(x, 190), 112, 48, 24));
+        static const int kGreen[4][2] = {{64, 168}, {108, 168}, {64, 176}, {114, 176}};
+        for (const auto& g : kGreen) green += int(near(at(g[0], g[1]), 144, 224, 0) || near(at(g[0], g[1]), 120, 200, 0));
+        return wood >= 6 && green >= 3;
+    }
+    bool showcase_uploaded_ = false;  // the atlas given to the presenter (again after its context goes)
+    uint32_t showcase_hold_back_ = 0;  // the keys down as the panel closed, kept from the game until let go
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
     st::actions::Screen last_screen_ = st::actions::Screen::Other;  // (the debug log's)
     // A cutscene with nothing to touch (the controller's pointer stays away; zeldaret/st): a cutscene scene (the scene
@@ -3659,6 +3881,7 @@ int main(int argc, char** argv) {
     fs::path rom_path, save_path, data_dir, script_path, load_state_arg, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
+    bool adventure_menu_arg = false;  // --adventure-menu
     bool fullscreen_arg = false, unpaced = false, dev_arg = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
     int migrate_arg = 0;
@@ -3711,6 +3934,7 @@ int main(int argc, char** argv) {
         else if (a == "--gx-check") gx_check_arg = true;
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--textures" && has) textures_arg = argv[++i];
+        else if (a == "--adventure-menu") adventure_menu_arg = true;
         else if (a == "--pad-mode" && has) {
             const std::string m = argv[++i];
             pad_mode_arg = m == "auto" ? 0 : m == "controller" ? 1 : m == "touch" ? 2 : -2;
@@ -3879,6 +4103,7 @@ int main(int argc, char** argv) {
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
+    if (adventure_menu_arg) settings.adventure_menu = true;
     if (wide21_arg) settings.wide_mode = 2;
     if (wide1610_arg) settings.wide_mode = 3;
     if (textures_arg == "pixels" || textures_arg == "off" || textures_arg == "0") settings.tex_filter = 0;
@@ -3966,6 +4191,7 @@ int main(int argc, char** argv) {
     // The menu's pictures and the action prompt's bubble, from this ROM (nothing of the game's art is in the program:
     // rom_art.hpp).
     shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks);
+    if (!is_europe) shared.adventure_art.build(rom);  // (the USA release's file names)
 #ifndef __ANDROID__
     shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
 #endif
@@ -4205,6 +4431,7 @@ int main(int argc, char** argv) {
         ms.pointer_speed = settings.pointer_speed;
         ms.choice_select = settings.choice_select;
         ms.start_hold = settings.start_hold;
+        ms.adventure_menu = settings.adventure_menu;
         ms.aim_mode = settings.aim_mode;
         ms.aim_speed = settings.aim_speed;
         ms.item_hold = settings.item_hold;
@@ -4290,6 +4517,7 @@ int main(int argc, char** argv) {
         settings.pointer_speed = ms.pointer_speed;
         settings.choice_select = ms.choice_select;
         settings.start_hold = ms.start_hold;
+        settings.adventure_menu = ms.adventure_menu;
         settings.aim_mode = ms.aim_mode;
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
@@ -4643,6 +4871,13 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+                    if (shared.adventure_open.load() && !menu_open) {  // (the adventure menu: a finger is its tap)
+                        if (e.type == SDL_EVENT_FINGER_DOWN) {
+                            shared.adventure_tap_x = int(fx), shared.adventure_tap_y = int(fy);
+                            shared.adventure_tap = true;
+                        }
+                        if (!finger_down || e.tfinger.fingerID != finger) break;
+                    }
                     if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw),
                                           float(win_ph)))
                         break;
@@ -4798,6 +5033,18 @@ int main(int argc, char** argv) {
 #ifndef __ANDROID__
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (testing) break;  // (a test run's input is its script's alone)
+                    if (shared.adventure_open.load() && e.button.button == SDL_BUTTON_LEFT) {
+                        if (e.button.which == SDL_TOUCH_MOUSEID) break;  // (a finger is its own tap, above)
+                        int ww = 0, wh = 0, lw = 0, lh = 0;
+                        SDL_GetWindowSizeInPixels(window, &ww, &wh);
+                        SDL_GetWindowSize(window, &lw, &lh);
+                        const float sx = lw > 0 ? float(ww) / float(lw) : 1.0f;
+                        const float sy = lh > 0 ? float(wh) / float(lh) : 1.0f;
+                        shared.adventure_tap_x = int(e.button.x * sx);
+                        shared.adventure_tap_y = int(e.button.y * sy);
+                        shared.adventure_tap = true;
+                        break;
+                    }
                     if (menu.open && e.button.button == SDL_BUTTON_LEFT) {
                         // (marked here: a row that closes the menu publishes it closed before the stylus is read)
                         press_from_menu = true;
@@ -5081,6 +5328,8 @@ int main(int argc, char** argv) {
         shared.pad_play = settings.pad_play && !rom_patched && !menu_open;
         shared.train = settings.train;
         shared.action_prompt = settings.action_prompt;
+        shared.adventure_menu = settings.adventure_menu;
+        shared.europe = is_europe;
         shared.prompt_style = settings.prompt_style;
         {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
             st::dialogue::set_enabled(settings.button_text && !rom_patched);
@@ -5254,6 +5503,8 @@ int main(int argc, char** argv) {
             settings.pointer_speed = want, changed = true;
         if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
         if (const int want = ntr::pad::start_hold.exchange(-1); want >= 0) settings.start_hold = want != 0, changed = true;
+        if (const int want = ntr::pad::adventure_menu.exchange(-1); want >= 0 && (want != 0) != settings.adventure_menu)
+            settings.adventure_menu = want != 0, changed = true;
         if (const int want = ntr::pad::clock_hour.exchange(-3); want >= -1 && want <= 23) settings.clock = want, changed = true;
         if (ntr::pad::pad_map_new.exchange(false)) {
             std::lock_guard<std::mutex> lock(ntr::pad::pad_map_mutex);
@@ -5686,7 +5937,7 @@ int main(int argc, char** argv) {
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
-        if (menu_open) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
+        if (menu_open || settings.adventure_menu) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
         if (moved_touch) {
             touching = true;
             shared.touch_x = moved_x;
