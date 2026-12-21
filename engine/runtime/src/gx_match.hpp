@@ -48,6 +48,7 @@ bool same_opcodes(const std::vector<Entry>& a, const std::vector<Entry>& b);
 // object drawn in two scenes gets the same key even when its matrices (or vertices) moved.
 struct Chunk {
     uint64_t key = 0;
+    uint64_t shape = 0;  // the key without the textures and palettes: the same object with another texture
     size_t first = 0, entries = 0;
     // Spatial summary of matrix commands in this chunk (in 1.19.12 fixed point), used by align() to tell repeated
     // identical-key models apart (e.g. grass tufts when one enters or leaves the frustum).
@@ -60,6 +61,49 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e);
 // Chunks of `a` and `b` that line up: the longest common subsequence of their keys (weighted by size), as pairs of
 // indices. Empty when the scenes are too large to align.
 std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const std::vector<Chunk>& b);
+
+// The chunks of streams `a` and `b` that are the same object, whatever order the game drew them in: each chunk is
+// known by its model (its vertex data) and where it stands in the world (its first draw's origin, the scene's camera
+// taken out). Chunks of the same shape, size and model closer than half a unit are paired, nearest first; the rest
+// keep the pairing by order (align(), or the same index for the same opcodes), leaving out chunks known to be
+// different objects (a row of statues). Returns pairs (a's chunk, b's chunk) in b's order.
+// With `found` / `placed`: how many of b's chunks were found again by place, of how many with a place.
+std::vector<std::pair<size_t, size_t>> chunk_pairs(const std::vector<Entry>& a, const std::vector<Entry>& b,
+                                                   const std::vector<Chunk>& ca, const std::vector<Chunk>& cb,
+                                                   size_t* found = nullptr, size_t* placed = nullptr);
+
+// A camera as the DS loads it: a point p is drawn at p r + t.
+struct Camera {
+    double r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    double t[3] = {0, 0, 0};
+};
+// The scene's camera (its first whole load in a position mode). False when it has none.
+bool scene_camera(const std::vector<Entry>& e, Camera& c);
+// Whether the camera jumped from `a` to `b` (a cut: blend does not blend across it): its eye moved more than 16 units
+// (as `b` sees it), or an element of its 3x3 part more than 0.5 (a turn of some 30 degrees). (Not its translation as
+// loaded, which moves by the eye's distance from the world's origin times the turn.)
+bool camera_cut(const std::vector<Entry>& a, const std::vector<Entry>& b);
+// The share of b's objects (chunks with a place) found again where they were in `a`, in the world (0 to 1): high when
+// a cut stays in the same place, about 0 across a fade to somewhere else.
+double same_place(const std::vector<Entry>& a, const std::vector<Entry>& b);
+// A camera `s` (0 to 1) of the way from `a` to `b`, each turning about the point it looks at (straight ahead at view
+// depth `depth_a` / `depth_b`): the rotation along the shortest arc, the point looked at and its depth in straight lines.
+Camera camera_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s);
+// A camera `s` (0 to 1) of the way from `a` to `b` keeping what each looks at (`depth` ahead) in view: the eye and
+// that point each go in a straight line, the up from the rotation along the shortest arc.
+Camera camera_look_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s);
+// False when that path would bring the point looked at too close to the eye (a turn about the same spot).
+bool camera_look_fits(const Camera& a, double depth_a, const Camera& b, double depth_b);
+// How far the camera turns from `a` to `b` (degrees, the shortest arc) and how far its eye moves (world units).
+// False when either has no rotation to read.
+bool camera_change(const Camera& a, const Camera& b, double& turn, double& moved);
+// The view-space transform that makes `game` into `want` (for apply_view: p game rot + move = p want).
+void view_from(const Camera& game, const Camera& want, double rot[3][3], double move[3]);
+// Every whole matrix loaded in a position mode is followed by the view-space affine transform `rot` (3x3, rows) and
+// `move` (a point p is then drawn at (p M) rot + move). Identity loads (some particles) stay on screen.
+void apply_view(std::vector<Entry>& e, const double rot[3][3], const double move[3]);
+// The view depth of what is drawn in the middle of the picture (the train, Link), or NaN.
+double middle_depth_of(const std::vector<Entry>& e);
 
 // Blends the matrix parameters of `out` (a copy of `b`) back towards `a` by (den - num) / den, where the two streams
 // match (the same opcodes, or aligned chunks). Object matrices (position mode, other than the camera) have their 3x3

@@ -1265,6 +1265,11 @@ final class GameMenu {
                     NativeInput.nativeSetFrameRate(i);
                     activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
                 });
+        choiceRow(list, "graphics.smooth_cuts", null, new String[] {"Cut", "Smooth"},
+                prefs.getBoolean("smooth_cuts", false) ? 1 : 0, null, i -> {
+                    prefs.edit().putBoolean("smooth_cuts", i == 1).apply();
+                    NativeInput.nativeSetSmoothCuts(i == 1);
+                });
 
         final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
         final int wideMode = prefs.getBoolean("wide", false) ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1)))

@@ -28,6 +28,7 @@ ph GRAPHICS main graphics.resolution choice Resolution
 ph GRAPHICS main graphics.textures choice Texture filter
 ph GRAPHICS main graphics.fixes choice 3D fixes
 ph GRAPHICS main graphics.frame_rate choice 3D frame rate
+ph GRAPHICS main graphics.smooth_cuts choice Camera cuts
 ph GRAPHICS main graphics.wide choice Widescreen
 ph GRAPHICS main graphics.cinema_bars choice Cinema bars
 ph GRAPHICS main graphics.cinema_dof choice Depth of field
@@ -130,6 +131,7 @@ st GRAPHICS main graphics.resolution choice Resolution
 st GRAPHICS main graphics.textures choice Texture filter
 st GRAPHICS main graphics.fixes choice 3D fixes
 st GRAPHICS main graphics.frame_rate choice 3D frame rate
+st GRAPHICS main graphics.smooth_cuts choice Camera cuts
 st GRAPHICS main graphics.wide choice Widescreen
 st GRAPHICS main graphics.cinema_bars choice Cinema bars
 st GRAPHICS main graphics.cinema_dof choice Depth of field

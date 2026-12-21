@@ -185,6 +185,9 @@ final class MenuRows {
                 "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
                         + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
+        add("graphics.smooth_cuts", GRAPHICS, MAIN, "", "Camera cuts", CHOICE,
+                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+                        + "the game draws it.", false, BOTH_GAMES, "");
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");

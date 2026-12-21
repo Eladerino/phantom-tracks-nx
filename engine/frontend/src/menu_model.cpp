@@ -484,6 +484,10 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "Movimiento 3D más fluido: cada escena 3D se mezcla con la anterior para superar los 30 fps del "
                   "juego. No: como lo dibuja el juego. Añade un cuadro de latencia y más carga."));
     out.push_back(std::move(r));
+    r = choice(kRowSmoothCuts, "graphics.smooth_cuts", "Camera cuts", {"Cut", "Smooth"}, s.smooth_cuts ? 1 : 0,
+               "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+               "the game draws it.");
+    out.push_back(std::move(r));
 #ifdef __SWITCH__
     r = choice(kRowWide, "graphics.wide", tr("Widescreen", "Pantalla ancha"), {"4:3"}, 0,
                tr("The DS's own shape.", "La proporción propia de la DS."));
@@ -1041,6 +1045,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFrameRate:
             s.frame_rate = std::clamp(c, 0, 5);
             s.interp = s.frame_rate > 0;
+            break;
+        case kRowSmoothCuts:
+            s.smooth_cuts = c == 1;
             break;
         case kRowWide:
 #ifdef __SWITCH__
