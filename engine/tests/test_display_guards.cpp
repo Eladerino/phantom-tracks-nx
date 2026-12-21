@@ -23,9 +23,9 @@ int main() {
         CHECK(effective_wide_extra(Renderer::Compute, asked, false) == asked);
     }
     // Layout and One camera: only Switch Single and One camera change, and only in the derived value.
-    for (const Layout l : {Layout::Bottom, Layout::Top, Layout::Both, Layout::Single}) {
+    for (const Layout l : {Layout::Bottom, Layout::Top, Layout::Both, Layout::Single, Layout::Auto}) {
         CHECK(effective_layout(l, false) == l);
-        CHECK(effective_layout(l, true) == (l == Layout::Single ? Layout::Bottom : l));
+        CHECK(effective_layout(l, true) == (l == Layout::Single || l == Layout::Auto ? Layout::Bottom : l));
     }
     CHECK(effective_one_camera(true, false) && !effective_one_camera(false, false));
     CHECK(!effective_one_camera(true, true) && !effective_one_camera(false, true));
@@ -38,11 +38,11 @@ int main() {
             if (enabled[size_t(c)]) return c;
         return -1;
     };
-    CHECK((screen_row_enabled(true) == std::array<bool, 4>{true, true, true, false}));
-    CHECK((screen_row_enabled(false) == std::array<bool, 4>{true, true, true, true}));
+    CHECK((screen_row_enabled(true) == std::array<bool, 5>{true, true, true, false, false}));
+    CHECK((screen_row_enabled(false) == std::array<bool, 5>{true, true, true, true, true}));
     CHECK((two_screen_row_enabled(true) == std::array<bool, 2>{true, false}));
     CHECK((two_screen_row_enabled(false) == std::array<bool, 2>{true, true}));
-    for (const Layout l : {Layout::Bottom, Layout::Top, Layout::Both, Layout::Single}) {
+    for (const Layout l : {Layout::Bottom, Layout::Top, Layout::Both, Layout::Single, Layout::Auto}) {
         CHECK(screen_row_enabled(true)[size_t(screen_row_chosen(l, true))]);
         CHECK(screen_row_chosen(l, false) == int(l));
     }
@@ -61,7 +61,12 @@ int main() {
     CHECK(choose_screen_layout(Layout::Top, 0, true) == Layout::Bottom);
     CHECK(choose_screen_layout(Layout::Bottom, 3, false) == Layout::Single);
     CHECK(choose_screen_layout(Layout::Single, 0, false) == Layout::Bottom);
-    for (const bool sw : {true, false}) CHECK(!choose_screen_layout(Layout::Bottom, -1, sw) && !choose_screen_layout(Layout::Bottom, 4, sw));
+    for (const bool sw : {true, false}) CHECK(!choose_screen_layout(Layout::Bottom, -1, sw) && !choose_screen_layout(Layout::Bottom, 5, sw));
+    // Auto as Single: refused on Switch, a saved Auto kept by Touch there; picked as any other on PC.
+    CHECK(!choose_screen_layout(Layout::Bottom, 4, true) && !choose_screen_layout(Layout::Auto, 0, true));
+    CHECK(choose_screen_layout(Layout::Auto, 1, true) == Layout::Top);
+    CHECK(choose_screen_layout(Layout::Bottom, 4, false) == Layout::Auto);
+    CHECK(minimap_edit_available(true, Layout::Auto, true) && !minimap_edit_available(true, Layout::Auto, false));
     CHECK(!choose_one_camera(0, true) && !choose_one_camera(1, true));
     CHECK(choose_one_camera(1, false) == true && choose_one_camera(0, false) == false);
 

@@ -1026,8 +1026,11 @@ final class GameMenu {
         final String now = prefs.getString("language", "auto");
         int chosen = 0;
         for (int i = 0; i < values.length; i++) if (values[i].equals(now)) chosen = i;
-        choiceRow(list, "game.language", null, names, chosen, null,
-                i -> prefs.edit().putString("language", values[i]).apply());
+        choiceRow(list, "game.language", null, names, chosen, null, i -> {
+            final String v = values[i];
+            prefs.edit().putString("language", v).apply();
+            NativeInput.nativeSetUiSpanish("es".equals(v) || ("auto".equals(v) && "es".equals(Locale.getDefault().getLanguage())));
+        });
         actionRow(list, "game.lid", null, null, false, () -> {
             close();
             NativeInput.nativePulseLid();
@@ -1036,6 +1039,22 @@ final class GameMenu {
             prefs.edit().putBoolean("menu_pause", on).apply();
             NativeInput.nativeSetMenuHold(on);  // (the menu is open: at once)
         });
+        {
+            final int cur = prefs.getInt("clock", -1);
+            final int shownHour = cur >= 0 && cur <= 23 ? cur : java.util.Calendar.getInstance().get(java.util.Calendar.HOUR_OF_DAY);
+            final String val = cur >= 0 && cur <= 23 ? String.format(Locale.US, "%02d:00", shownHour) : "Real";
+            stepperRow(list, "game.clock", null, val, cur >= 0 ? "Real" : "Fix", true, d -> {
+                final int next = (shownHour + (d < 0 ? 23 : 1)) % 24;
+                prefs.edit().putInt("clock", next).apply();
+                NativeInput.nativeSetClockHour(next);
+                rebuild("game.clock");
+            }, () -> {
+                final int next = cur >= 0 ? -1 : shownHour;
+                prefs.edit().putInt("clock", next).apply();
+                NativeInput.nativeSetClockHour(next);
+                rebuild("game.clock");
+            });
+        }
 
         if (ph) {
             toggleRow(list, "ship.controls", null, prefs.getBoolean("ship_controls", true), on -> {
@@ -1097,7 +1116,7 @@ final class GameMenu {
 
     private void displayTab(LinearLayout list) {
         // (Single: both screens made into one picture, scene by scene; LinkFarore's single-screen design)
-        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both", "Single"},
+        choiceRow(list, "display.screen", null, new String[] {"Touch screen", "Top screen", "Both", "Single", "Auto"},
                 pad.screen(), null, i -> {
                     pad.setScreen(i);
                     prefs.edit().putInt("screen", i).apply();
@@ -1142,6 +1161,12 @@ final class GameMenu {
             prefs.edit().putBoolean("subtitles", on).apply();
             NativeInput.nativeSetSubtitles(on);
         });
+        if (ph) {
+            toggleRow(list, "display.showcase", null, prefs.getBoolean("showcase", false), on -> {
+                prefs.edit().putBoolean("showcase", on).apply();
+                NativeInput.nativeSetShowcase(on);
+            });
+        }
         {
             // (both games; Phantom Hourglass's is its USA release's only: games/ph/frontend/src/ph_prompt.hpp)
             final boolean eurOnly = ph && LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath,
@@ -1240,6 +1265,11 @@ final class GameMenu {
                     NativeInput.nativeSetFrameRate(i);
                     activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
                 });
+        choiceRow(list, "graphics.smooth_cuts", null, new String[] {"Cut", "Smooth"},
+                prefs.getBoolean("smooth_cuts", false) ? 1 : 0, null, i -> {
+                    prefs.edit().putBoolean("smooth_cuts", i == 1).apply();
+                    NativeInput.nativeSetSmoothCuts(i == 1);
+                });
 
         final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
         final int wideMode = prefs.getBoolean("wide", false) ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1)))
@@ -1311,6 +1341,10 @@ final class GameMenu {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
         });
+        toggleRow(list, "controls.start_hold", null, prefs.getBoolean("start_hold", false), on -> {
+            prefs.edit().putBoolean("start_hold", on).apply();
+            NativeInput.nativeSetStartHold(on);
+        });
         if (ph) {
             // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
             final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
@@ -1320,6 +1354,13 @@ final class GameMenu {
                         NativeInput.nativeSetFreeCam(on);
                     });
             if (eur) cam.disable("USA release only: off on this Europe ROM.");
+            // (the adventure menu: the USA release's Select check and Menu bar, games/ph/frontend/src/ph_adventure.hpp)
+            final Item adv = toggleRow(list, "controls.adventure_menu", null,
+                    !eur && prefs.getBoolean("adventure_menu", false), on -> {
+                        prefs.edit().putBoolean("adventure_menu", on).apply();
+                        NativeInput.nativeSetAdventureMenu(on);
+                    });
+            if (eur) adv.disable("USA release only: off on this Europe ROM.");
             toggleRow(list, "controls.rumble", null, prefs.getBoolean("rumble", false), on -> {
                 prefs.edit().putBoolean("rumble", on).apply();
                 NativeInput.nativeSetRumble(on);

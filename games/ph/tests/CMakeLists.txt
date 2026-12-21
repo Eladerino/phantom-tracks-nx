@@ -25,6 +25,21 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Host fibers (runtime/src/fiber.cpp): locals, floats and call depth kept across switches; run on every CI host,
+# macOS on Intel included (build-tools-macos.yml).
+add_executable(test_fiber ${NTR_ENGINE_DIR}/tests/test_fiber.cpp ${NTR_ENGINE_DIR}/runtime/src/fiber.cpp)
+target_include_directories(test_fiber PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME fiber COMMAND test_fiber)
+
+# Mouse edge clamping (frontend/src/stylus.hpp) and player/stick touch arbitration (frontend/src/touch_turns.hpp).
+add_executable(test_stylus ${NTR_ENGINE_DIR}/tests/test_stylus.cpp)
+target_include_directories(test_stylus PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME stylus COMMAND test_stylus)
+
+add_executable(test_touch_turns ${NTR_ENGINE_DIR}/tests/test_touch_turns.cpp)
+target_include_directories(test_touch_turns PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME touch_turns COMMAND test_touch_turns)
+
 # The temple's crest door: the lid closed for the player when a sea chart is opened there (frontend/src/ph_crest.hpp).
 add_executable(test_crest test_crest.cpp)
 target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
@@ -34,6 +49,15 @@ add_test(NAME crest COMMAND test_crest)
 add_executable(test_shop test_shop.cpp)
 target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME shop COMMAND test_shop)
+
+# PH Showcase: SandMotion, SandGlass, and ROM sprite/font helpers (frontend/src/sand_glass.hpp, rom_sprites.cpp).
+add_executable(test_sand_glass test_sand_glass.cpp ${NTR_ENGINE_DIR}/frontend/src/rom_sprites.cpp)
+target_include_directories(test_sand_glass PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME sand_glass COMMAND test_sand_glass)
+
+add_executable(test_pause test_pause.cpp)
+target_include_directories(test_pause PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME pause COMMAND test_pause)
 
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
@@ -193,6 +217,16 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
 
+# The adventure menu (frontend/src/ph_adventure.hpp, ph_adventure_art.hpp): its memory reads, the item put in hand, the
+# tabs, cursor and taps, and the game's font and backgrounds (rom_art.hpp). PH_TEST_ROM: also the ROM's pieces.
+add_executable(test_adventure test_adventure.cpp ${NTR_GAME_DIR}/frontend/src/ph_adventure.cpp
+                              ${NTR_GAME_DIR}/frontend/src/ph_adventure_art.cpp
+                              ${NTR_ENGINE_DIR}/frontend/src/rom_art.cpp)
+target_include_directories(test_adventure PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src
+                                                  ${NTR_ENGINE_DIR}/runtime/include)
+target_link_libraries(test_adventure PRIVATE ntr_texfilter)
+add_test(NAME adventure COMMAND test_adventure)
+
 # The 3D texture filters (third_party/texfilter): sizes, the RGB6A5 range, on / off transparency, the soft
 # see-through fallback.
 add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
@@ -242,3 +276,7 @@ add_test(NAME seam_lines COMMAND test_seam_lines)
 add_executable(test_display_guards ${NTR_ENGINE_DIR}/tests/test_display_guards.cpp)
 target_include_directories(test_display_guards PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME display_guards COMMAND test_display_guards)
+# Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
+add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
+target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME auto_layout COMMAND test_auto_layout)

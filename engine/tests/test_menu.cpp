@@ -10,6 +10,7 @@
 #include <cctype>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <fstream>
 #include <map>
 #include <random>
@@ -21,6 +22,7 @@
 #include "hd_text.hpp"
 #include "menu.hpp"
 #include "menu_detail.hpp"
+#include "tr.hpp"
 #include "ui_text.hpp"
 
 #define STB_TRUETYPE_IMPLEMENTATION
@@ -293,6 +295,27 @@ void choices() {
     CHECK(choose_row(kRowLanguage, 3, s) == MenuResult::Changed && s.language == 3);
     CHECK(choose_row(kRowLanguage, 0, s) == MenuResult::Changed && s.language == -1);
 
+    // DS clock: Real (-1) by default; < / > step 0..23 wrapping; Fix/Real toggles between -1 and shown hour.
+    {
+        CHECK(s.clock == -1);
+        const MenuRow* r = find(s, kRowClock);
+        CHECK(r && r->value == "Real");
+        const std::time_t now_t = std::time(nullptr);
+        const int now_h = std::localtime(&now_t) ? std::localtime(&now_t)->tm_hour : 12;
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == (now_h + 1) % 24);
+        s.clock = 12;
+        r = find(s, kRowClock);
+        CHECK(r && r->value == "12:00");
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == 13);
+        CHECK(choose_row(kRowClock, 0, s) == MenuResult::Changed && s.clock == 12);
+        s.clock = 23;
+        CHECK(choose_row(kRowClock, 2, s) == MenuResult::Changed && s.clock == 0);
+        CHECK(choose_row(kRowClock, 0, s) == MenuResult::Changed && s.clock == 23);
+        CHECK(choose_row(kRowClock, 3, s) == MenuResult::Changed && s.clock == -1);
+        CHECK(choose_row(kRowClock, 3, s) == MenuResult::Changed && s.clock == now_h);
+        s.clock = -1;
+    }
+
     // The renderers: software has no resolution, textures or widescreen.
     s.gpu = false;
     CHECK(choose_row(kRowResolution, 2, s) == MenuResult::None);
@@ -389,7 +412,8 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.adventure_menu",
+                          "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
@@ -405,7 +429,8 @@ void carried_rows() {
         d.game = game;
         d.gpu = true;
         for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
-                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText), int(kRowZeldaMove)}) {
+                       int(kRowAdventureMenu), int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText),
+                       int(kRowZeldaMove)}) {
             const MenuRow* r = find(d, id);
             if (!r) continue;  // (a row the other game has)
             CHECK(r->chosen == 0);
@@ -413,7 +438,7 @@ void carried_rows() {
         CHECK(d.button_icons && find(d, kRowButtonIcons) && find(d, kRowButtonIcons)->chosen == 1);
         CHECK(!d.one_camera && find(d, kRowTwoScreen) && find(d, kRowTwoScreen)->chosen == 0);
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
+              !d.free_cam && !d.adventure_menu && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
     }
 
     MenuState s;
@@ -454,38 +479,44 @@ void carried_rows() {
     CHECK(find(s, kRowFrameRate)->chosen == 1);
     s.interp = false;
 
-    // Screen: Single; no minimap to place then.
+    // Screen: Single / Auto; no minimap to place then.
     {
         const MenuRow* r = find(s, kRowScreen);
-        CHECK(r && r->choices.size() == 4 && r->choices[3] == "Single");
+        CHECK(r && r->choices.size() == 5 && r->choices[3] == "Single" && r->choices[4] == "Auto");
     }
     s.minimap = true;
     CHECK(choose_row(kRowScreen, 3, s) == MenuResult::Changed && s.layout == Layout::Single);
-    CHECK(choose_row(kRowScreen, 4, s) == MenuResult::None && s.layout == Layout::Single);
+    CHECK(choose_row(kRowScreen, 4, s) == MenuResult::Changed && s.layout == Layout::Auto);
+    CHECK(choose_row(kRowScreen, 5, s) == MenuResult::None && s.layout == Layout::Auto);
     CHECK(choose_row(kRowMinimapEdit, 0, s) == MenuResult::None);
     CHECK(find(s, kRowMinimapEdit) && !find(s, kRowMinimapEdit)->usable());
-    CHECK(find(s, kRowScreen)->chosen == 3);
+    CHECK(find(s, kRowScreen)->chosen == 4);
     s.layout = Layout::Bottom;
 
     // Phantom Hourglass's options, on the USA release.
     s.game = MenuGame::PhantomHourglass;
     s.europe = false;
+    CHECK(find(s, kRowShowcase) && !s.showcase);
+    CHECK(choose_row(kRowShowcase, 1, s) == MenuResult::Changed && s.showcase);
+    CHECK(choose_row(kRowShowcase, 0, s) == MenuResult::Changed && !s.showcase);
     CHECK(choose_row(kRowSailSpeed, 2, s) == MenuResult::Changed && s.sail_speed == 2);
     CHECK(find(s, kRowSailSpeed)->chosen == 2);
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
+    CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::Changed && s.adventure_menu);
     CHECK(choose_row(kRowRumble, 1, s) == MenuResult::Changed && s.rumble);
     CHECK(choose_row(kRowActionPrompt, 1, s) == MenuResult::Changed && s.action_prompt);
     CHECK(choose_row(kRowButtonText, 1, s) == MenuResult::Changed && s.button_text);
     CHECK(choose_row(kRowButtonIcons, 0, s) == MenuResult::Changed && !s.button_icons);
-    for (int id : {int(kRowFreeCam), int(kRowActionPrompt)}) CHECK(find(s, id)->usable() && find(s, id)->chosen == 1);
+    for (int id : {int(kRowFreeCam), int(kRowAdventureMenu), int(kRowActionPrompt)})
+        CHECK(find(s, id)->usable() && find(s, id)->chosen == 1);
     // ...and on the Europe release: normal sailing, no free camera, no action prompt (the USA addresses); the settings
     // are kept for a USA ROM. The sea camera, rumble and button names work on both.
     s.europe = true;
     {
         const MenuRow* r = find(s, kRowSailSpeed);
         CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->enabled[2]);
-        for (int id : {int(kRowFreeCam), int(kRowActionPrompt)}) {
+        for (int id : {int(kRowFreeCam), int(kRowAdventureMenu), int(kRowActionPrompt)}) {
             const MenuRow* t = find(s, id);
             CHECK(t && !t->usable() && t->chosen == 0);
         }
@@ -493,6 +524,7 @@ void carried_rows() {
     }
     CHECK(choose_row(kRowSailSpeed, 1, s) == MenuResult::None && s.sail_speed == 2);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::None);
+    CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::None);
     CHECK(choose_row(kRowSailSpeed, 0, s) == MenuResult::Changed && s.sail_speed == 0);
     CHECK(choose_row(kRowFreeCam, 0, s) == MenuResult::Changed && !s.free_cam);
     s.europe = false;
@@ -506,6 +538,7 @@ void carried_rows() {
         };
         CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
+        CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
     }
 
@@ -517,7 +550,8 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble)}) CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowAdventureMenu), int(kRowRumble)})
+        CHECK(!find(s, id));
 
     // Two-screen scenes (Single's boss fights): in Display after Screen, both games.
     for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
@@ -1106,6 +1140,47 @@ void crisp_letters() {
     }
 }
 
+void spanish_ui() {
+    CHECK(!ui_spanish());
+    CHECK(std::string(menu_tab_name(MenuTab::Game)) == "GAME");
+    set_ui_spanish(true);
+    CHECK(ui_spanish());
+    CHECK(std::string(menu_tab_name(MenuTab::Game)) == "JUEGO");
+    CHECK(std::string(menu_tab_name(MenuTab::Display)) == "PANTALLA");
+    CHECK(std::string(menu_tab_name(MenuTab::Graphics)) == "GRÁFICOS");
+    CHECK(std::string(menu_tab_name(MenuTab::Controls)) == "CONTROLES");
+    CHECK(std::string(menu_tab_name(MenuTab::States)) == "GUARDADOS");
+    CHECK(std::string(menu_tab_name(MenuTab::Trophies)) == "TROFEOS");
+
+    for (MenuGame g : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState s;
+        s.game = g;
+        for (MenuTab t : {MenuTab::Game, MenuTab::Display, MenuTab::Graphics, MenuTab::Controls, MenuTab::Info}) {
+            const auto rows = build_rows(s, t, MenuPage::Main, -1);
+            CHECK(!rows.empty());
+            for (const MenuRow& r : rows) {
+                CHECK(!r.label.empty());
+                for (uint32_t cp : utf8_codepoints(r.label)) CHECK(cp != 0xFFFDu);
+            }
+        }
+        const auto game_r = build_rows(s, MenuTab::Game, MenuPage::Main, -1);
+        CHECK(game_r[0].key == std::string("game.resume") && game_r[0].label == "Continuar");
+    }
+
+    AchievementsSnapshot snap;
+    snap.unlocked_count = 3, snap.total_count = 67, snap.unlocked_points = 15, snap.total_points = 610;
+    const auto fn = menu_detail::filter_names(snap);
+    CHECK(fn[0] == "Todos");
+    const auto sw = menu_detail::summary_words(snap);
+    CHECK(sw[2] == "15 de 610 puntos");
+
+    set_ui_spanish(false);
+    CHECK(!ui_spanish());
+    CHECK(std::string(menu_tab_name(MenuTab::Game)) == "GAME");
+    MenuState s;
+    CHECK(build_rows(s, MenuTab::Game, MenuPage::Main, -1)[0].label == "Resume");
+}
+
 int main(int argc, char** argv) {
     load_font();
     if (argc == 3 && std::strcmp(argv[1], "--write") == 0) {
@@ -1131,6 +1206,7 @@ int main(int argc, char** argv) {
     button_words();
     continue_offer();
     crisp_letters();
+    spanish_ui();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

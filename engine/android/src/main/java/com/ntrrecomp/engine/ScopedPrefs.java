@@ -136,6 +136,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "fps", false);
                 putBoolean(ctx, registry, 0, "subtitles", false);
                 putBoolean(ctx, registry, 0, "hd_text", false);
+                putBoolean(ctx, registry, 0, "showcase", false);
             } else {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putInt("screen", sh.getInt("screen", 0));
@@ -144,6 +145,7 @@ final class ScopedPrefs {
                 e.putBoolean("fps", sh.getBoolean("fps", false));
                 e.putBoolean("subtitles", sh.getBoolean("subtitles", false));
                 e.putBoolean("hd_text", sh.getBoolean("hd_text", false));
+                e.putBoolean("showcase", sh.getBoolean("showcase", false));
                 e.apply();
             }
         } else if (category == 1) { // Graphics
@@ -195,6 +197,7 @@ final class ScopedPrefs {
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "free_cam", false);
+                putBoolean(ctx, registry, 0, "adventure_menu", false);
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putInt(ctx, registry, 0, "prompt_style", 0);
@@ -214,6 +217,7 @@ final class ScopedPrefs {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
+                    e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
                 }
                 if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));

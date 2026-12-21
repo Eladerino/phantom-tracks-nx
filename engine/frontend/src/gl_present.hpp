@@ -15,6 +15,7 @@
 #include "hd_text.hpp"
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
+#include "rom_sprites.hpp"
 
 namespace ntr {
 
@@ -71,6 +72,20 @@ public:
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
     void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
     void fill(const Rect& where, uint32_t argb);
+    // A soft drop shadow around `box`, fading out over `reach` pixels.
+    void soft_shadow(const Rect& box, float reach, uint32_t argb);
+    // The game's own sprites (rom_sprites.hpp): the atlas uploaded once, then one drawn into `dst` in its colours (at
+    // `alpha`), or as a silhouette in `silhouette_argb` (not obtained yet). Turned by `angle` (radians, clockwise) about its middle.
+    void set_sprite_atlas(const SpriteAtlas& atlas);
+    // One of its sprites has changed: `rgba` (0xAABBGGRR, r.w x r.h).
+    void update_sprite(const SpriteRect& r, const uint32_t* rgba);
+    void sprite(const SpriteRect& src, const Rect& dst, bool silhouette, uint32_t silhouette_argb, float alpha = 1.0f,
+                float angle = 0);
+    // The game's own font (rom_sprites.hpp): text at `scale` pixels a font pixel, its box's top left at (x, y); returns
+    // the width. Without the font, the 8x8 characters at about that size.
+    void set_rom_font(const RomFont& font);
+    float rom_text(float x, float y, float scale, const std::string& s, uint32_t argb);
+    float rom_text_width(float scale, const std::string& s) const;
     // Lettering (the Single layout's title prompt, key hints, shop lists): the HD font with its capitals `cap`
     // pixels high, the top of the capitals at `y`; filled `fill` (the upper half `fill_top`, two-tone as
     // LinkFarore's title lettering), outlined `outline_px` thick in `outline` (0: none), times `alpha`. UTF-8.
@@ -98,7 +113,10 @@ public:
     void clip(const Rect* where);
     // The menu's pictures (the ROM's art, rom_art.hpp): `slot` 0-8, 0xAARRGGBB rows (w = 0: none). Drawn with sharp
     // pixels, `alpha` over the picture's own.
-    void set_ui_image(int slot, int w, int h, const uint32_t* argb);
+    // `smooth`: an already enlarged picture (the adventure menu's xBR atlas), drawn smooth at any size (with smaller
+    // copies for drawing it smaller). max_texture(): the largest picture the GPU takes (0 before begin()).
+    void set_ui_image(int slot, int w, int h, const uint32_t* argb, bool smooth = false);
+    int max_texture() const { return max_texture_; }
     void ui_image(int slot, const Rect& where, float alpha = 1.0f);
     bool has_ui_image(int slot) const { return slot >= 0 && slot < kUiImages && ui_image_tex_[slot]; }
     // A part of one (u0, v0)-(u1, v1), 0-1 across it: a cell of a picture of many (the trophy icons).
@@ -107,6 +125,9 @@ public:
     // begin() sets that). The menu fading in.
     void ui_layer(float alpha, float dy);
     void end();
+    // What is drawn so far this picture, the whole window (before end(): a scripted run's picture of a menu drawn
+    // over the game). 0xAARRGGBB rows, top to bottom.
+    bool read_window(std::vector<uint32_t>& out, int& width, int& height);
     // How long the last end()'s swap took (ms): long when the GPU is behind (the frame timing log, perf_log.hpp).
     double last_swap_ms() const { return swap_ms_; }
     // How many draw calls the last frame took, its wait for a free window buffer and its screens' upload (ms): the
@@ -146,7 +167,7 @@ private:
     // A quad in color_, drawn at once, or with the others of a Batch: a text's letters in one draw, not one each (a
     // page of HD text was hundreds of draws, each with its own buffer write). A batch keeps one mode, texture and
     // scissor: flush() before those change.
-    void quad(const Rect& r, float u0, float v0, float u1, float v1);
+    void quad(const Rect& r, float u0, float v0, float u1, float v1, float angle = 0);  // (angle: turned about its middle)
     void set_color(uint32_t argb);
     void flush();
     struct Batch {
@@ -191,17 +212,22 @@ private:
     std::unordered_map<uint16_t, HdAtlasGlyph> hd_glyphs_;
     // The menu's text atlas (ui_text): glyphs by (size, codepoint), packed as they are first drawn; full, it starts
     // again. Its pictures: a texture each.
-    static constexpr int kUiAtlasSize = 1024, kUiImages = 9;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee)
+    static constexpr int kUiAtlasSize = 1024, kUiImages = 10;  // (the menu's, the prompt's bubble, the trophy icons, the shop's rupee, PH's adventure menu)
     unsigned ui_font_tex_ = 0;
     int ui_pen_x_ = 1, ui_pen_y_ = 1, ui_row_h_ = 0;
     std::unordered_map<uint64_t, HdAtlasGlyph> ui_glyphs_;
     unsigned ui_image_tex_[kUiImages] = {};
     int ui_image_w_[kUiImages] = {};
+    bool ui_image_smooth_[kUiImages] = {};
+    int max_texture_ = 0;
     int u_rect_ = -1, u_radius_ = -1, u_border_ = -1, u_image_ = -1;
     // label(): its own atlas, capitals kLabelPx high, drawn scaled
     static constexpr int kLabelAtlas = 1024;
     static constexpr float kLabelPx = 56.0f;
     unsigned label_tex_ = 0;
+    unsigned sprite_tex_ = 0, rom_font_tex_ = 0;
+    int sprite_w_ = 0, sprite_h_ = 0;
+    RomFont rom_font_;
     unsigned image_tex_[kImageSlots] = {};
     int image_w_[kImageSlots] = {}, image_h_[kImageSlots] = {};
     int label_pen_x_ = 1, label_pen_y_ = 1, label_row_h_ = 0;

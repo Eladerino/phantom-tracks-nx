@@ -86,6 +86,10 @@ Phantom Hourglass only: A on a block holds it, pushing toward it pushes, away pu
 sideways or B lets go. L in the Temple of the Ocean King lobby cycles the checkpoint floor.
 Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
 on the right stick on land.
+The Adventure menu (off by default, USA only) replaces the game's Menu: Start (Enter) opens one
+menu with Items, Collection, Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection
+opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
+opens the game's map, chart, Cyclone Slate or save screen, and B, Start or the phone's Back closes it.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
@@ -98,7 +102,8 @@ play where that is allowed; B or a short idle dismisses it.
 
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
-close the bar). Spirit Tracks shops and bars use the pointer or mouse for now.
+close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
+then A to Buy, B for Quit; after a purchase A or B turns the item-get pages); its bars use the pointer or mouse for now.
 
 The optional action prompt (off by default) only labels what A will do. It changes no controls.
 
