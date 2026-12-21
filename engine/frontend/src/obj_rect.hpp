@@ -3,6 +3,7 @@
 // (engine/tests/test_menu_select.cpp).
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -60,6 +61,35 @@ inline void read_oam(Read16&& rd16, uint32_t base, std::vector<ObjRect>& out) {
         ObjRect r;
         if (obj_rect(uint16_t(rd16(a)), uint16_t(rd16(a + 2)), uint16_t(rd16(a + 4)), r)) out.push_back(r);
     }
+}
+
+// The speech bubble of a message among a screen's sprites (both games): see-through sprites of one palette and priority,
+// tiled into one solid block, wide and low on the screen. The game shows it a few frames before it makes the message's
+// text canvas (the bubble fades in empty) and one frame after it drops it, so the canvas alone does not tell when the
+// bubble is on the screen. A lone see-through sprite (the ship's view on the sea chart) is not one. False: none.
+inline bool speech_bubble(const std::vector<ObjRect>& objs, float& x0, float& y0, float& x1, float& y1) {
+    const auto part = [](const ObjRect& o) { return o.mode == 1 && !o.affine && o.palette >= 0; };
+    for (size_t i = 0; i < objs.size(); i++) {
+        const ObjRect& f = objs[i];
+        if (!part(f)) continue;
+        const auto same = [&](const ObjRect& o) { return part(o) && o.palette == f.palette && o.priority == f.priority; };
+        if (std::any_of(objs.begin(), objs.begin() + i, same)) continue;  // (this group was looked at)
+        float a = 256, b = 192, c = 0, d = 0;
+        for (const ObjRect& o : objs)
+            if (same(o)) a = std::min(a, o.x0), b = std::min(b, o.y0), c = std::max(c, o.x1), d = std::max(d, o.y1);
+        a = std::max(a, 0.0f), b = std::max(b, 0.0f), c = std::min(c, 256.0f), d = std::min(d, 192.0f);
+        if (c - a < 120.0f || b <= 60.0f || d - b < 32.0f) continue;
+        int cells = 0, covered = 0;  // (its middle of every 8 x 8)
+        for (float y = b + 4; y < d; y += 8)
+            for (float x = a + 4; x < c; x += 8, cells++)
+                covered += std::any_of(objs.begin(), objs.end(), [&](const ObjRect& o) {
+                    return same(o) && x >= o.x0 && x < o.x1 && y >= o.y0 && y < o.y1;
+                });
+        if (covered < cells) continue;
+        x0 = a, y0 = b, x1 = c, y1 = d;
+        return true;
+    }
+    return false;
 }
 
 // A hash of a sprite list (the debug log writes a list again only when it changed).

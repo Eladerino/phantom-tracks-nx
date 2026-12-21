@@ -95,6 +95,7 @@ std::vector<TextBox> g_line_visible[2];  // ... as shown, by screen layer
 std::atomic<bool> g_objs_on{false};        // set_touch_objs
 std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen layer (touch_objs) ...
 uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
+TextBox g_top_bubble{0, 0, 0, 0};            // the top screen's speech bubble, empty when none (top_speech_bubble)
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
 // The HD dialogue's font (RocknRoll One, #271).
@@ -282,6 +283,7 @@ void hd_text_reset() {
     g_visible[1].clear();
     g_obj_visible[0].clear();
     g_obj_visible[1].clear();
+    g_top_bubble = {0, 0, 0, 0};
 }
 
 namespace {
@@ -344,6 +346,12 @@ void text_lines(int layer, std::vector<TextBox>& out) {
     out = g_line_visible[layer];
 }
 
+bool top_speech_bubble(TextBox& out) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    out = g_top_bubble;
+    return out.x1 > out.x0;
+}
+
 void set_touch_objs(bool on) {
     if (g_objs_on.exchange(on) == on || on) return;
     std::lock_guard<std::mutex> lock(g_mutex);  // (off: nothing kept that a later look could take as now)
@@ -379,6 +387,12 @@ void text_boxes(int layer, std::vector<TextBox>& out) {
     out.clear();
     out.reserve(boxes.size());
     for (const auto& b : boxes) out.push_back({b.x0, b.y0, b.x1, b.y1});
+}
+bool top_speech_bubble(TextBox& out) {
+    st::TextBox b;
+    if (!st::top_speech_bubble(b)) return false;
+    out = {b.x0, b.y0, b.x1, b.y1};
+    return true;
 }
 const stbtt_fontinfo* hd_font_info() { return st::hd_font_info(); }
 const stbtt_fontinfo* ui_font_info() { return st::ensure_ui_font(); }
@@ -661,6 +675,16 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
         else
             objs.clear();
         st::g_obj_seq[layer]++;
+    }
+    // The top screen's speech bubble, from the same sprites: on the screen before its text box is known.
+    if (!unshown && layer == 0) {
+        st::g_top_bubble = {0, 0, 0, 0};
+        if (obj_on && !(bright_mode != 0 && bright_factor >= 16) && (st::hd_text_enabled() || st::g_subtitles.load(std::memory_order_relaxed))) {
+            static thread_local std::vector<ntr::ObjRect> objs;
+            ntr::read_oam([c](uint32_t a) { return ntr_rd16(c, a); }, engine == 0 ? 0x07000000u : 0x07000400u, objs);
+            auto& b = st::g_top_bubble;
+            if (!ntr::speech_bubble(objs, b.x0, b.y0, b.x1, b.y1)) b = {0, 0, 0, 0};
+        }
     }
 
     if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {

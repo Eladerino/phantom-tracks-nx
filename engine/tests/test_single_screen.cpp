@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstdio>
 
+#include "obj_rect.hpp"
 #include "hd_text.hpp"
 #include "single_screen.hpp"
 
@@ -365,8 +366,34 @@ static void test_dialogue_boxes() {
     CHECK(dialogue_boxes({{100, 10, 164, 26}}).empty());
 }
 
+static void test_speech_bubble() {
+    // The bubble's sprites as Phantom Hourglass shows them at sea ("Direct hit!"), four frames before its text canvas:
+    // eight 64 x 32 see-through ones, overlapping; with the ship's view (one see-through sprite) and a map marker.
+    const auto obj = [](float x, float y, float w, float h, int pal, int prio, int mode) {
+        ObjRect o;
+        o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = pal, o.priority = prio, o.mode = mode;
+        return o;
+    };
+    std::vector<ObjRect> v{obj(96, 34, 64, 64, 4, 3, 1), obj(12, 130, 16, 16, 9, 0, 0)};
+    float x0 = -1, y0 = -1, x1 = -1, y1 = -1;
+    CHECK(!speech_bubble({}, x0, y0, x1, y1) && !speech_bubble(v, x0, y0, x1, y1) && x0 == -1);
+    for (const float x : {176.0f, 16.0f, 69.0f, 123.0f})
+        for (const float y : {160.0f, 136.0f}) v.push_back(obj(x, y, 64, 32, 14, 0, 1));
+    CHECK(speech_bubble(v, x0, y0, x1, y1) && x0 == 16 && y0 == 136 && x1 == 240 && y1 == 192);
+    // Not one: a hole in it, sprites that are not see-through, a small one, or one at the top of the screen.
+    auto hole = v;
+    hole.erase(hole.begin() + 2);
+    CHECK(!speech_bubble(hole, x0, y0, x1, y1));
+    auto solid = v, top = v;
+    for (ObjRect& o : solid) o.mode = 0;
+    for (ObjRect& o : top) o.y0 -= 120, o.y1 -= 120;
+    CHECK(!speech_bubble(solid, x0, y0, x1, y1) && !speech_bubble(top, x0, y0, x1, y1));
+    CHECK(!speech_bubble({obj(20, 130, 64, 32, 14, 0, 1), obj(70, 130, 32, 32, 14, 0, 1)}, x0, y0, x1, y1));
+}
+
 int main() {
     test_dialogue_boxes();
+    test_speech_bubble();
     test_title();
     test_shop();
     test_boards();
