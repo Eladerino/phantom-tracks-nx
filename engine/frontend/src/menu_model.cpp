@@ -583,6 +583,15 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         out.push_back(std::move(m));
     }
 #endif
+    // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
+    r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
+               s.adventure_menu && !s.europe,
+               tr("Start, Select or the Menu bar's Collection open one menu with tabs: items, collection, map, "
+                  "chart/rail map and save.",
+                  "Start, Select o Colección abren un menú con pestañas: objetos, colección, mapa y guardado."));
+    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+                                "Solo edición EE. UU.: apagado en esta ROM europea.");
+    out.push_back(std::move(r));
     if (ph) {
         // (the USA release's addresses only, ph_freecam.hpp)
         r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
@@ -590,12 +599,6 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                       "En tierra, la palanca derecha gira la cámara alrededor de Link."));
         if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                     "Solo edición EE. UU.: apagado en esta ROM europea.");
-        out.push_back(std::move(r));
-        // (the USA release's addresses: the Select check and the Menu bar's buttons, ph_adventure.hpp)
-        r = toggle(kRowAdventureMenu, "controls.adventure_menu", "Adventure menu", s.adventure_menu && !s.europe,
-                   "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                   "collection, the map, the sea chart and the save.");
-        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
         out.push_back(std::move(r));
         out.push_back(toggle(kRowRumble, "controls.rumble", tr("Rumble", "Vibración"), s.rumble,
                              tr("The controller rumbles when Link is hurt.",

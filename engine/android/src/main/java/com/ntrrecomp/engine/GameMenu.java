@@ -1334,22 +1334,24 @@ final class GameMenu {
             prefs.edit().putBoolean("start_hold", on).apply();
             NativeInput.nativeSetStartHold(on);
         });
-        if (ph) {
-            // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
-            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
-            final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
-                    on -> {
-                        prefs.edit().putBoolean("free_cam", on).apply();
-                        NativeInput.nativeSetFreeCam(on);
-                    });
-            if (eur) cam.disable("USA release only: off on this Europe ROM.");
-            // (the adventure menu: the USA release's Select check and Menu bar, games/ph/frontend/src/ph_adventure.hpp)
+        final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
+        {
+            // (the adventure menu: both games, USA releases: ph_adventure.hpp and st_showcase.hpp)
             final Item adv = toggleRow(list, "controls.adventure_menu", null,
                     !eur && prefs.getBoolean("adventure_menu", false), on -> {
                         prefs.edit().putBoolean("adventure_menu", on).apply();
                         NativeInput.nativeSetAdventureMenu(on);
                     });
             if (eur) adv.disable("USA release only: off on this Europe ROM.");
+        }
+        if (ph) {
+            // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+            final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
+                    on -> {
+                        prefs.edit().putBoolean("free_cam", on).apply();
+                        NativeInput.nativeSetFreeCam(on);
+                    });
+            if (eur) cam.disable("USA release only: off on this Europe ROM.");
             toggleRow(list, "controls.rumble", null, prefs.getBoolean("rumble", false), on -> {
                 prefs.edit().putBoolean("rumble", on).apply();
                 NativeInput.nativeSetRumble(on);

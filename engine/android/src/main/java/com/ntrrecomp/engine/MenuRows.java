@@ -214,8 +214,8 @@ final class MenuRows {
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
                 "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
         add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
-                "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                        + "collection, the map, the sea chart and the save (USA release).", false, PH, "");
+                "Start, Select or the Menu bar's Collection open one menu with tabs: items, collection, map, "
+                        + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,
