@@ -737,7 +737,6 @@ struct Shared {
     std::atomic<bool> adventure_open{false};  // the Showcase panel is currently open
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
-    bool europe = false;                      // BKIP (USA-only features stay off on Europe ROMs)
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
@@ -1511,7 +1510,7 @@ public:
         ntr::set_mic_shout(shout);  // (a shout comes first: the engine plays nothing else with it)
         bool menu_open_now = false;
         {
-            std::lock_guard<std::mutex> lock(s_.video_mutex);
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
             menu_open_now = s_.menu_open;
         }
         const uint32_t open_key = pressed & (ntr::KeyStart | ntr::KeySelect);
