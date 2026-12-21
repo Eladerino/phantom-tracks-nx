@@ -536,10 +536,18 @@ Settings load_settings(const fs::path& p) {
     return s;
 }
 
-void save_settings(const fs::path& p, const Settings& s) {
+// The new text goes to a .part file beside settings.ini, the write is checked, and only then is it renamed over
+// the old file (as write_file_atomic does for saves): a failed write - a full disk, a read-only folder - leaves
+// the old settings.ini whole instead of truncated, and the result says whether the new one landed.
+bool save_settings(const fs::path& p, const Settings& s) {
     std::error_code ec;
     fs::create_directories(p.parent_path(), ec);
-    std::ofstream f(p, std::ios::trunc);
+    const fs::path part = p.string() + ".part";
+    std::ofstream f(part, std::ios::trunc);
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        return false;
+    }
     f << "# Phantom Hourglass recomp settings\n";
     f << "layout=" << (s.layout == Layout::Top ? "top" : s.layout == Layout::Both ? "both" : s.layout == Layout::Single ? "single" : s.layout == Layout::Auto ? "auto" : "bottom") << "\n";
     f << "fullscreen=" << (s.fullscreen ? 1 : 0) << "\n";
@@ -595,6 +603,19 @@ void save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set by hand)
     if (s.join_screens) f << "join_screens=1\n";  // (a test: written back only when set)
+    f.close();
+    if (!f) {
+        std::fprintf(stderr, "settings: cannot write %s\n", part.string().c_str());
+        fs::remove(part, ec);
+        return false;
+    }
+    fs::rename(part, p, ec);
+    if (ec) {
+        std::fprintf(stderr, "settings: cannot put %s in place: %s\n", p.string().c_str(), ec.message().c_str());
+        fs::remove(part, ec);
+        return false;
+    }
+    return true;
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
