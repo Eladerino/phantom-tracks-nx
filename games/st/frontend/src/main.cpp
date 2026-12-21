@@ -4839,6 +4839,13 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_FINGER_CANCELED: {
                     const float fx = e.tfinger.x * float(win_pw), fy = e.tfinger.y * float(win_ph);
                     touch_seen = true;
+                    if (shared.adventure_open.load() && !menu.open) {  // (the adventure menu: a finger is its tap)
+                        if (e.type == SDL_EVENT_FINGER_DOWN) {
+                            shared.adventure_tap_x = int(fx), shared.adventure_tap_y = int(fy);
+                            shared.adventure_tap = true;
+                        }
+                        if (!finger_down || e.tfinger.fingerID != finger) break;
+                    }
                     if (single_map_finger(e.type, uint64_t(e.tfinger.fingerID), fx, fy, float(win_pw),
                                           float(win_ph)))
                         break;
@@ -4995,6 +5002,7 @@ int main(int argc, char** argv) {
                 case SDL_EVENT_MOUSE_BUTTON_DOWN:
                     if (testing) break;  // (a test run's input is its script's alone)
                     if (shared.adventure_open.load() && e.button.button == SDL_BUTTON_LEFT) {
+                        if (e.button.which == SDL_TOUCH_MOUSEID) break;  // (a finger is its own tap, above)
                         int ww = 0, wh = 0, lw = 0, lh = 0;
                         SDL_GetWindowSizeInPixels(window, &ww, &wh);
                         SDL_GetWindowSize(window, &lw, &lh);
