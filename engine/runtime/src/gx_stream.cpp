@@ -150,7 +150,7 @@ void Streams::on_vblank(bool flushed) {
         if (!flushed) restore_real();
         restore_pending_ = false;
         if (next_blend) {
-            replay(prev_, later_blends_.front(), prev_);
+            replay(prev_, cut_.on ? viewed(later_blends_.front()) : later_blends_.front(), prev_);
             later_blends_.erase(later_blends_.begin());
             ++interpolated_;
         } else {
@@ -159,13 +159,21 @@ void Streams::on_vblank(bool flushed) {
     }
     // (Still set at this point of a frame that captured: GPU::StartScanline clears it after GPU3D::VBlank.)
     if (g_.GPU.CaptureEnable) capture_seen_ = true;
-    if (done_.empty()) return;
+    if (done_.empty()) {
+        // No new scene this frame: the one shown is the last again, its camera still on the way from the old shot.
+        // (The real scene was just put back above, so without this every other frame showed the game's camera.)
+        if (!flushed && cut_.on && !display_rate && !restore_pending_ && have_prev_ && prev_flushed_ &&
+            !prev_.start.empty())
+            replay(prev_, viewed(prev_.entries), prev_);
+        return;
+    }
     Scene scene = std::move(done_.back());
     done_.clear();
     scene.vblank = vblanks_;
     scene.serial = ++serial_;
     scene.swap = g_.GPU.ScreenSwap;
     scene.capture = capture_seen_;
+    scene.fade = fade_of(g_.GPU);
     capture_seen_ = false;
     if (pairs_.b && (!have_prev_ || pairs_.b != prev_.entries.data() || pairs_.nb != prev_.entries.size())) pairs_ = {};
     if (have_prev_) {
@@ -385,6 +393,19 @@ uint32_t Streams::render_between(double x, const std::function<uint32_t()>& rend
 // ---------------------------------------------------------------------------------------------------------------
 // Smooth camera cuts
 
+// How far engine A's screen (the 3D's) is faded to black or white, 0 (not) .. 16 (all): its master brightness, or its
+// 2D blend's brightness effect on the 3D layer (BG0), whichever is more.
+int fade_of(const melonDS::GPU& gpu) {
+    int fade = 0;
+    const uint16_t mb = gpu.MasterBrightnessA;
+    const int mode = (mb >> 14) & 3;
+    if (mode == 1 || mode == 2) fade = std::min(int(mb & 0x1F), 16);
+    const melonDS::GPU2D& a = gpu.GPU2D_A;
+    const int effect = (a.BlendCnt >> 6) & 3;
+    if ((effect == 2 || effect == 3) && (a.BlendCnt & 1)) fade = std::max(fade, std::min(int(a.EVY), 16));
+    return fade;
+}
+
 double Streams::cut_progress() const {
     const double at = display_rate ? double(vblanks_) + between_x_ : double(vblanks_);
     return std::clamp((at - double(cut_.start)) / double(kCutFrames), 0.0, 1.0);
@@ -394,6 +415,14 @@ void Streams::check_cut(const Scene& prev, const Scene& scene) {
     if (!smooth_cuts || prev.swap != scene.swap || prev.capture || scene.capture ||
         !camera_cut(prev.entries, scene.entries))
         return;
+    // A cut under a fade (to black or white, half way or more) stays a cut: the fade hides it, and a glide would show
+    // as the screen fades back in.
+    if (std::max(prev.fade, scene.fade) >= kCutFade) {
+        log("gx: camera cut at VBlank %llu, not smoothed (under a fade, %d/16 -> %d/16)\n", (unsigned long long)vblanks_,
+            prev.fade, scene.fade);
+        cut_.on = false;
+        return;
+    }
     const double place = same_place(prev.entries, scene.entries);
     Camera from, to;
     const bool cams = scene_camera(prev.entries, from) && scene_camera(scene.entries, to);

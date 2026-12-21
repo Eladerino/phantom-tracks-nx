@@ -23,7 +23,11 @@ struct Scene {
     uint64_t serial = 0;           // one more than the scene before
     bool swap = false;             // engine A (the 3D) was on the top screen then (POWCNT1 bit 15)
     bool capture = false;          // a display capture ran since the scene before (3D on both screens, effects)
+    int fade = 0;                  // how far the 3D's screen was faded to black or white then, 0..16 (fade_of)
 };
+
+// How far engine A's screen (the 3D's) is faded to black or white, 0..16 (gx_stream.cpp).
+int fade_of(const melonDS::GPU& gpu);
 
 class Streams {
 public:
@@ -41,6 +45,7 @@ public:
     // game's camera over kCutFrames frames instead of cutting. Not across a fade to somewhere else or two-screen 3D.
     bool smooth_cuts = false;
     static constexpr int kCutFrames = 42;  // 0.7 s
+    static constexpr int kCutFade = 8;     // a cut with the screen this far faded (of 16) stays a cut
     uint64_t dump_at_vblank = 0;  // debugging: write the first scene swapped in at or after this VBlank to a file
 
     // 3D at the display's refresh rate, between emulated frames. A displayed frame `x` (0 to 1) of an emulated frame
