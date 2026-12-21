@@ -1,6 +1,7 @@
 // The controller's selector for a shop's wares: a highlight on one of the things for sale (or the shop's buttons: Buy,
 // Quit), the D-pad (or the stick) moves it from one to the next, A taps the highlighted one - the game sees a stylus
-// tap on it, as if the player had touched it. B taps the shop's button furthest right (Quit: put it back, or leave).
+// tap on it, as if the player had touched it. B taps the shop's Quit button (put it back, or leave): the one marked
+// `quit`, else the button furthest right (Phantom Hourglass's Quit; Spirit Tracks puts Quit left of Buy).
 // The same in every game; plain logic, no SDL (engine/tests/test_shop_select.cpp).
 //
 // Each game finds its wares and says when the player is choosing among them (a shop open, nothing picked up yet,
@@ -21,12 +22,14 @@ namespace ntr {
 // A thing for sale, or one of the shop's buttons (Buy, Quit). `box`: where the game takes a touch on it (DS pixels),
 // for the highlight and for moving between them. `tap_x`, `tap_y`: where A touches it (DS pixels). `id`: the same
 // thing from frame to frame (the game's actor), so the highlight stays on it while the camera moves. `flat`: on the
-// 2D picture (a button: the wide HUD's moves move it), not the 3D one.
+// 2D picture (a button: the wide HUD's moves move it), not the 3D one. `quit`: the shop's Quit button (B's), where the
+// game knows it; unmarked, B's is the button furthest right.
 struct ShopWare {
     ChoiceBox box;
     int tap_x = 0, tap_y = 0;
     uint32_t id = 0;
     bool flat = false;
+    bool quit = false;
 };
 
 class ShopSelect {
@@ -57,7 +60,7 @@ public:
             bool shared = false;  // (any of them already up: the same set, moved or one gone)
             for (const ShopWare& w : wares) shared |= find(wares_, w.id) >= 0;
             if (wares_.empty() || !shared) {  // (wares come - or a new set, the buttons after a pick: the leftmost
-                                              // one, A not yet)
+                                              // one but a marked Quit, A not yet)
                 arm_ = kArmFrames;
                 swallow_ |= held & kKeys;  // (a key already held is not a press here)
                 id_ = leftmost(wares);
@@ -183,15 +186,18 @@ private:
         return -1;
     }
     static int quit(const std::vector<ShopWare>& wares) {
+        for (size_t i = 0; i < wares.size(); i++)
+            if (wares[i].quit) return int(i);
         int best = -1;
         for (size_t i = 0; i < wares.size(); i++)
             if (wares[i].flat && (best < 0 || wares[i].box.cx() > wares[size_t(best)].box.cx())) best = int(i);
         return best;
     }
-    static uint32_t leftmost(const std::vector<ShopWare>& wares) {
+    static uint32_t leftmost(const std::vector<ShopWare>& wares) {  // (not a marked Quit, if anything else is there)
         size_t best = 0;
         for (size_t i = 1; i < wares.size(); i++)
-            if (wares[i].box.cx() < wares[best].box.cx()) best = i;
+            if (wares[best].quit != wares[i].quit ? wares[best].quit : wares[i].box.cx() < wares[best].box.cx())
+                best = i;
         return wares[best].id;
     }
     static uint32_t nearest(const std::vector<ShopWare>& wares, float x, float y) {
