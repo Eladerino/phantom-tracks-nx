@@ -12,6 +12,7 @@
 #include "ntr/runtime.hpp"
 #include "pad_input.hpp"
 #include "rom_art.hpp"
+#include "tr.hpp"
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetButtons)(JNIEnv*, jclass, jint held) {
     const uint32_t was = ntr::pad::held.exchange(uint32_t(held));
@@ -72,6 +73,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdText)(JNIE
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetShowcase)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::showcase.store(on != JNI_FALSE ? 1 : 0);
+}
 // The Single layout's "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera.
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::one_camera.store(on != JNI_FALSE ? 1 : 0);
@@ -122,6 +127,18 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMenuHold)(JN
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::choice_select.store(on ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStartHold)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::start_hold.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeTakeStartMenuRequest)(JNIEnv*, jclass) {
+    return ntr::pad::start_menu_request.exchange(false) ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetClockHour)(JNIEnv*, jclass, jint hour) {
+    ntr::pad::clock_hour.store(int(hour));
 }
 
 // The menu's picture in `slot` (rom_art.hpp, from the player's ROM as the game started): {w, h, argb...}, or null.
@@ -222,6 +239,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFrameRate)(J
     const int idx = std::clamp(int(rateIndex), 0, 5);
     ntr::pad::frame_rate.store(idx);
     ntr::pad::interpolate.store(idx > 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmoothCuts)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::smooth_cuts.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetCinema)(JNIEnv*, jclass, jint bars, jint dof) {
@@ -350,6 +371,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeResetAchievemen
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFixes)(JNIEnv*, jclass, jint fixes) {
     ntr::pad::fixes.store(std::clamp(int(fixes), 0, 3));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetUiSpanish)(JNIEnv*, jclass, jboolean on) {
+    ntr::set_ui_spanish(on != JNI_FALSE);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetKeyMap)(JNIEnv* env, jclass, jstring map) {

@@ -25,6 +25,12 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Host fibers (runtime/src/fiber.cpp): locals, floats and call depth kept across switches; run on every CI host,
+# macOS on Intel included (build-tools-macos.yml).
+add_executable(test_fiber ${NTR_ENGINE_DIR}/tests/test_fiber.cpp ${NTR_ENGINE_DIR}/runtime/src/fiber.cpp)
+target_include_directories(test_fiber PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME fiber COMMAND test_fiber)
+
 # Mouse edge clamping (frontend/src/stylus.hpp) and player/stick touch arbitration (frontend/src/touch_turns.hpp).
 add_executable(test_stylus ${NTR_ENGINE_DIR}/tests/test_stylus.cpp)
 target_include_directories(test_stylus PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
@@ -43,6 +49,15 @@ add_test(NAME crest COMMAND test_crest)
 add_executable(test_shop test_shop.cpp)
 target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME shop COMMAND test_shop)
+
+# PH Showcase: SandMotion, SandGlass, and ROM sprite/font helpers (frontend/src/sand_glass.hpp, rom_sprites.cpp).
+add_executable(test_sand_glass test_sand_glass.cpp ${NTR_ENGINE_DIR}/frontend/src/rom_sprites.cpp)
+target_include_directories(test_sand_glass PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME sand_glass COMMAND test_sand_glass)
+
+add_executable(test_pause test_pause.cpp)
+target_include_directories(test_pause PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME pause COMMAND test_pause)
 
 # Local offline achievements evaluator & persistence (RetroAchievements set #14323).
 if(TARGET SDL3::Headers)
@@ -237,3 +252,8 @@ add_test(NAME prompt COMMAND test_prompt)
 add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME rub COMMAND test_rub)
+
+# Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
+add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
+target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME auto_layout COMMAND test_auto_layout)

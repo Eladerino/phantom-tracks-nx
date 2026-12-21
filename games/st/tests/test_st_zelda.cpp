@@ -1,9 +1,11 @@
 // Phantom Zelda's controls (frontend/src/st_zelda.cpp) on a made-up memory: the release gate, her path record and its
 // search, the stick's way through the camera, the walk step's hooks, the icons, and the controls (Free move's hand
-// over and walk, the call, Drawn path's pen, the line to a Warp eye, hopping off her shield).
+// over and walk, the call, Drawn path's pen, the line to a Warp eye, the Grab / Hit / Talk targets, hopping off her
+// shield).
 #include <cmath>
 #include <cstdio>
 #include <map>
+#include <string>
 
 #include "st_zelda.hpp"
 
@@ -67,6 +69,27 @@ uint32_t actor(Ram& r, int n, uint32_t id, float x, float y, float zz, uint32_t 
     const uint32_t end = r.get(kAM + 4);
     r.set(end, a), r.set(kAM + 4, end + 4);
     return a;
+}
+
+// A map object (its +0x3C -> +0x10 the ID; +0x16 its state; +0x1C bit 0 on).
+uint32_t mapobj(Ram& r, int n, uint32_t id, float x, float y, float zz, int state, bool on = true) {
+    const uint32_t a = 0x02130000 + 0x200 * uint32_t(n), prof = a + 0x180;
+    r.pos(a + 4, x, y, zz), r.set(a + 0x3C, prof), r.set(prof + 0x10, id);
+    r.set(a + 0x14, uint32_t(uint16_t(state)) << 16), r.set(a + 0x1C, on ? 1u : 0u);
+    const uint32_t end = r.get(kOM + 4);
+    r.set(end, a), r.set(kOM + 4, end + 4);
+    return a;
+}
+// The targets' words, in order ("Hit Talk").
+std::string words(Ram& r, uint32_t kind) {
+    z::Target tg[z::kMaxTargets];
+    const char* verb = nullptr;
+    const int n = z::line_targets(r.mem(), kind, tg, &verb);
+    std::string w;
+    for (int i = 0; i < n; i++) w += (i ? " " : "") + std::string(tg[i].verb ? tg[i].verb : "?");
+    if (n && (!verb || std::string(verb) != tg[0].verb)) w += " (verb!)";
+    if (!n && verb) w += "(verb!)";
+    return w;
 }
 
 ntr::ObjRect obj(float x, float y, int w, int h, int shape, int size, int palette) {
@@ -279,6 +302,76 @@ int main() {
         CHECK(seq.frames_left() == 29 && z::steer().warp == z::Controller::kWarp);
         int x = 0, y = 0;
         CHECK(first_touch(seq, x, y) && x == 128 && y == 98);
+    }
+    // Her line's other targets (ST-PC-Recomp v0.9.2 / v0.9.5). Crystal switches: "Hit" in a Phantom with a sword, not
+    // once struck (+0x16 1), nor in a Wrecker, which has none; the line ends on the switch's base (0.3 up).
+    {
+        const uint32_t PHTM = fcc('P', 'H', 'T', 'M'), PMTB = fcc('P', 'M', 'T', 'B'), PMTD = fcc('P', 'M', 'T', 'D');
+        Ram r;
+        world(r);
+        mapobj(r, 0, fcc('S', 'W', 'H', 'T'), 2, 0, 1, 0);
+        mapobj(r, 1, fcc('S', 'W', 'H', 'T'), -2, 0, 1, 1);  // (struck)
+        mapobj(r, 2, fcc('S', 'W', 'H', 'T'), 0, 0, 3, 0, false);  // (off)
+        CHECK(words(r, PHTM) == "Hit" && words(r, PMTB) == "Hit" && words(r, fcc('P', 'M', 'T', 'C')) == "Hit");
+        CHECK(words(r, PMTD) == "");
+        z::Target tg[z::kMaxTargets];
+        const char* verb = nullptr;
+        CHECK(z::line_targets(r.mem(), PHTM, tg, &verb) == 1 && std::fabs(tg[0].x - 2) < 1e-3f &&
+              std::fabs(tg[0].y - 0.3f) < 1e-3f && std::fabs(tg[0].z - 1) < 1e-3f);
+        // Her kind unknown (after a stair or a save state's load, no actor for her Phantom): her actor's +0x80 says
+        // she is in one, and "Hit" still shows; out of any Phantom, nothing.
+        CHECK(words(r, 0) == "");
+        r.set(kHer + 0x80, 1);
+        CHECK(z::in_phantom(r.mem()) && words(r, 0) == "Hit");
+    }
+    // The other Phantoms: "Talk" over each one shown (1.0 up), not the one she is in (alive, not shown); in any Phantom
+    // but a Wrecker. A switch and a Phantom in one room: each keeps its own word.
+    {
+        const uint32_t PHTM = fcc('P', 'H', 'T', 'M');
+        Ram r;
+        world(r);
+        actor(r, 0, PHTM, 9, 0, 9, 1);  // (the Phantom she is in)
+        actor(r, 1, fcc('P', 'M', 'T', 'D'), -3, 0, 2, 3);
+        actor(r, 2, fcc('P', 'H', 'E', 'Y'), 3, 0, 2, 3);  // (a Warp eye: no Talk, and no Warp outside a Warp Phantom)
+        CHECK(words(r, PHTM) == "Talk");
+        CHECK(words(r, fcc('P', 'M', 'T', 'D')) == "");
+        z::Target tg[z::kMaxTargets];
+        const char* verb = nullptr;
+        CHECK(z::line_targets(r.mem(), PHTM, tg, &verb) == 1 && std::fabs(tg[0].x + 3) < 1e-3f &&
+              std::fabs(tg[0].y - 1.0f) < 1e-3f);
+        mapobj(r, 0, fcc('S', 'W', 'H', 'T'), 2, 0, 1, 0);
+        CHECK(words(r, PHTM) == "Hit Talk");
+        CHECK(words(r, fcc('P', 'M', 'T', 'C')) == "Warp Hit Talk");
+    }
+    // The Tower's two-ringed doors: "Grab" on a free ring (+0x16 0), only when there is no Warp eye or torch.
+    {
+        Ram r;
+        world(r);
+        mapobj(r, 0, fcc('D', 'R', 'T', 'W'), 2, 0, 1, 0);
+        mapobj(r, 1, fcc('D', 'R', 'T', 'W'), -2, 0, 1, 1);  // (held)
+        CHECK(words(r, fcc('P', 'M', 'T', 'D')) == "Grab");
+        CHECK(words(r, fcc('P', 'M', 'T', 'B')) == "Grab");
+        mapobj(r, 2, fcc('S', 'K', 'D', 'I'), 0, 0, 3, 0);  // (an unlit torch)
+        CHECK(words(r, fcc('P', 'M', 'T', 'B')) == "Light");
+    }
+    // Free move: the target's own word shows over it. A crystal switch mid-view and another Phantom off to the side:
+    // "Hit" over the switch, and A draws her line to it.
+    {
+        Ram r;
+        world(r);
+        actor(r, 0, fcc('P', 'H', 'T', 'M'), 9, 0, 9, 1);
+        actor(r, 1, fcc('P', 'H', 'T', 'M'), -6, 0, -5, 3);
+        mapobj(r, 0, fcc('S', 'W', 'H', 'T'), 2, 0, 1, 0);
+        z::steer() = {}, z::steer().on = true, z::steer().mode = true;
+        z::Controller c;
+        ntr::TouchSeq seq;
+        z::In in = field(r, true);
+        in.free_move = true;
+        z::Out o = c.frame(r.mem(), in, seq);
+        CHECK(o.marker && o.verb && std::string(o.verb) == "Hit" && o.mx > 128);
+        in.action = true;
+        o = c.frame(r.mem(), in, seq);
+        CHECK(seq.busy() && z::steer().warp == z::Controller::kWarp);
     }
     // Drawn path: nothing at all without the key; the key held with the stick lays her path (a point every half unit)
     // while she waits; let go, she walks it; a quick press turns the view to her.

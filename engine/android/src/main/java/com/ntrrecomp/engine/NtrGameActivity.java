@@ -112,11 +112,13 @@ public class NtrGameActivity extends SDLActivity {
         args.add("--language");
         args.add(prefs.getString("language", "auto"));
         if (prefs.getBoolean("hd_text", false)) args.add("--hd-text");
+        if (prefs.getBoolean("showcase", false)) args.add("--showcase");
         final int frameRate = ScopedPrefs.getFrameRate(prefs);
         if (frameRate > 0) {
             args.add("--frame-rate");
             args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
         }
+        if (prefs.getBoolean("smooth_cuts", false)) args.add("--smooth-cuts");
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
         if (cinemaBars > 0 || cinemaDof > 0) {
@@ -222,6 +224,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmooth(prefs.getBoolean("smooth", false));
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
+        NativeInput.nativeSetShowcase(prefs.getBoolean("showcase", false));
         NativeInput.nativeSetOneCamera(prefs.getBoolean("one_camera", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
@@ -236,6 +239,13 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
+        {
+            final String lang = prefs.getString("language", "auto");
+            NativeInput.nativeSetUiSpanish("es".equals(lang)
+                    || ("auto".equals(lang) && "es".equals(java.util.Locale.getDefault().getLanguage())));
+        }
+        NativeInput.nativeSetStartHold(prefs.getBoolean("start_hold", false));
+        NativeInput.nativeSetClockHour(prefs.getInt("clock", -1));
         if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
         if (c.trainControls) NativeInput.nativeSetFluteAutoBlow(pad.autoBlow());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
@@ -255,6 +265,7 @@ public class NtrGameActivity extends SDLActivity {
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
@@ -278,6 +289,7 @@ public class NtrGameActivity extends SDLActivity {
         if (portrait()) pad.setScreen(NativeInput.SCREEN_BOTH);
         // (The Single layout is kept from last time, as a way to play; the others start on the touch screen.)
         else if (prefs.getInt("screen", 0) == NativeInput.SCREEN_SINGLE) pad.setScreen(NativeInput.SCREEN_SINGLE);
+        else if (prefs.getInt("screen", 0) == NativeInput.SCREEN_AUTO) pad.setScreen(NativeInput.SCREEN_AUTO);
         dual = new DualDisplay(this, prefs);
         clearBarBackgrounds();
         hideSystemBars();
@@ -603,8 +615,8 @@ public class NtrGameActivity extends SDLActivity {
                 // (A migration (Migrate in the launcher) writes no Continue point: only the in-game save carries over.)
                 .setMessage(getIntent() != null && getIntent().getIntExtra(EXTRA_MIGRATE_SLOT, 0) > 0
                         ? "Did you save in the game (Menu, Save)? That save is what carries over to your current ROM: "
-                          + "Start game loads it. (No Continue point is kept from this migration.)"
-                        : "Continue on the start screen picks up from here next time. (The game's own save "
+                          + "Play loads it. (No Resume point is kept from this migration.)"
+                        : "Resume on the start screen picks up from here next time. (The game's own save "
                           + "holds only what you saved in the game.)")
                 .setPositiveButton("Quit", (d, w) -> quitWithResume())
                 .setNegativeButton("Keep playing", null)
