@@ -102,7 +102,9 @@ inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect
     static thread_local std::vector<TextBox> canvases;
     canvases.clear();
     game::text_boxes(0, canvases);
-    const std::vector<DialogueBox> boxes = dialogue_boxes(canvases);
+    std::vector<DialogueBox> boxes = dialogue_boxes(canvases);
+    // (and the bubble's own sprites: it fades in before its canvas is made, and goes a frame after it)
+    if (TextBox b; game::top_speech_bubble(b)) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
     const int index = boxes.empty() ? -1 : find_layer(frame, top_without_sprites(frame));
     // (a layer picture is made before the screen's fade: in a fade it would stand out, so the box is lettered)
     if (index < 0 || whole.w <= 0 || whole.h <= 0 || master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f)

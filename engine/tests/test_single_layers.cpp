@@ -245,6 +245,13 @@ static void test_message_over_map() {
     m.update(msg, letters(msg[0]), true);
     m.reset();
     CHECK(!m.on());
+    // The bubble's sprites come before its box and letters, and go after them: on for all of it.
+    CHECK(m.update(none, {}, true, true) && m.update(none, {}, true, true));
+    CHECK(m.update(msg, {}, true, true) && m.update(msg, letters(msg[0]), true, true));
+    CHECK(m.update(none, {}, true, true) && !m.update(none, {}, true, false));
+    // (a bubble that never gets words does not keep the map away)
+    for (int i = 0; i < MessageOverMap::kHold; i++) CHECK(m.update(none, {}, true, true));
+    CHECK(!m.update(none, {}, true, true));
 }
 
 static void test_board() {

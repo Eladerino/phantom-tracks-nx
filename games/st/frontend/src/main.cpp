@@ -2123,7 +2123,8 @@ private:
                     std::vector<ntr::HdGlyph> top_letters;
                     st::text_boxes(0, top_boxes);
                     st::hd_text_draw_list(0, top_letters);
-                    map_message_.update(top_boxes, top_letters, count_game_frame);
+                    st::TextBox bubble;
+                    map_message_.update(top_boxes, top_letters, count_game_frame, st::top_speech_bubble(bubble));
                 } else {
                     map_message_.reset();
                 }

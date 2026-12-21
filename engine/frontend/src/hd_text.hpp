@@ -67,6 +67,9 @@ namespace game {
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);
 // The text canvases shown on `layer` this frame, empty ones included (dialogue_boxes).
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The top screen's speech bubble as it is on the screen (obj_rect.hpp, speech_bubble), its text canvas there or not:
+// false when none. Looked for while HD text or Top text on touch is on.
+bool top_speech_bubble(TextBox& out);
 // The embedded HD dialogue font (RocknRoll One), set up (nullptr if that failed).
 const stbtt_fontinfo* hd_font_info();
 // The menu's font (Inter Bold): the in-game menu and the screens' labels.
