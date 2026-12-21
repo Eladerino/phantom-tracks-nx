@@ -1525,9 +1525,21 @@ public:
             menu_open_now = s_.menu_open;
         }
         const uint32_t open_key = pressed & (ntr::KeyStart | ntr::KeySelect);
-        const bool showcase_want = s_.adventure_menu.load() && !s_.europe && !menu_open_now &&
-                                   open_key != 0 && !cutscene && !dialogue && !flute_active &&
-                                   !s_.adventure_open.load();
+        // As in Phantom Hourglass, only while the player controls Link or drives the train: over a message (a song's too,
+        // which is no conversation), the maps or the save's question, the touches it makes on the Menu bar would land there.
+        // (The game holds Link while its own Menu bar is up, too: there it may open, and those touches go straight to the bar.)
+        const bool showcase_asked = s_.adventure_menu.load() && !s_.europe && !menu_open_now && open_key != 0 &&
+                                    !s_.adventure_open.load();
+        const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
+                                    !shop_.active && !map_open();
+        const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && land_bar_up();
+        const bool showcase_want = showcase_asked && showcase_quiet && (train || link_free || showcase_bar);
+        if (showcase_bar) showcase_from_bar_ = true;
+        if (showcase_asked && !showcase_want)  // (why not: the log)
+            std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
+                         "seq %d shop %d map %d) (frame %llu)\n", int(link_free), int(train), int(cutscene),
+                         int(dialogue), int(talking), int(flute_active), int(item), int(seq_busy), int(shop_.active),
+                         int(map_open()), (unsigned long long)f);
         const st::showcase::Tab showcase_open_tab =
             (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection : showcase_last_tab_;
         if (showcase_want) {
