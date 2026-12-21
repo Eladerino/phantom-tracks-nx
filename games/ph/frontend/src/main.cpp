@@ -120,6 +120,7 @@
 #include "ui_text.hpp"
 #include "tr.hpp"
 #include "choice_select.hpp"
+#include "menu_chord.hpp"
 #include "start_hold.hpp"
 #include "shop_select.hpp"
 #include "ph_shop.hpp"
@@ -5099,6 +5100,9 @@ int main(int argc, char** argv) {
     // When this menu last opened or closed from a gamepad (the chord or Guide). Some pads and drivers also report
     // Guide for Select + Start (or the chord for Guide), so a second toggle this soon is the same press, not a new one.
     uint64_t menu_toggled_at = 0;
+    ntr::MenuChord menu_chord;  // a gamepad's Select and Start: held back from the game while they may be the chord
+    static_assert(ntr::MenuChord::kSelect == ntr::KeySelect && ntr::MenuChord::kStart == ntr::KeyStart &&
+                  ntr::MenuChord::kDpad == (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight));
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
 #ifndef __ANDROID__
     ntr::MenuRepeat menu_repeat;  // the menu: a direction held on a gamepad repeats
@@ -5279,8 +5283,8 @@ int main(int argc, char** argv) {
                         std::fprintf(stderr, "menu: %s (Select + Start)\n", menu.open ? "opened" : "closed");
                         // (The chord is this menu's, not the game's: neither button reaches the game until both are let
                         // go, a press of either still waiting for the game is taken back, and so is the tap on the
-                        // game's Menu button the first Start began. A Start the game took a frame or more before this
-                        // can't be taken back: it opened the game's own menu.)
+                        // game's Menu button. The first of the two waited in menu_chord.hpp: the game never had it, but
+                        // for a Start held for longer than its wait.)
                         menu_hold_back |= ntr::KeyStart | ntr::KeySelect;
                         shared.pressed &= ~(ntr::KeyStart | ntr::KeySelect);
                         menu_tap = 0;
@@ -5338,24 +5342,16 @@ int main(int argc, char** argv) {
                         l3_down_at = SDL_GetTicks(), l3_pad = e.gbutton.which;
                         break;
                     }
-                    // Start: also a tap on the game's Menu button, which is on the touch screen (issue #24).
-                    if (ds == ntr::kDsStart && !testing && !shared.adventure_ready.load()) menu_tap = 6;
-#else
-                    // The phone, as on PC: Start also taps the game's Menu button (not with Select held: that is the
-                    // app's menu, GameActivity.java).
-                    if (ntr::ds_of_pad(settings.buttons, b) == ntr::kDsStart && !testing) {
-                        const int select_pad = settings.buttons.pad[size_t(ntr::kDsSelect)];
-                        if (!(select_pad >= 0 && event_pad && SDL_GetGamepadButton(event_pad, SDL_GamepadButton(select_pad))) &&
-                            !shared.adventure_ready.load())
-                            menu_tap = 6;
-                    }
 #endif
                     if (b == SDL_GAMEPAD_BUTTON_RIGHT_STICK && !menu_open && !testing) {
                         const bool l3 = event_pad && SDL_GetGamepadButton(event_pad, SDL_GAMEPAD_BUTTON_LEFT_STICK);
                         if (!l3) shared.blow_pressed = true;  // (L3 + R3 is a shout, not a blow)
                     }
-                    if (!(on_boat && ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, b)))
-                        shared.pressed |= pad_button_bit(settings.buttons, b);  // (on the ship: the ship's)
+                    if (!(on_boat && ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, b))) {  // (on the ship: the ship's)
+                        const uint32_t bits = pad_button_bit(settings.buttons, b);
+                        shared.pressed |= bits & ~ntr::MenuChord::kBoth;
+                        menu_chord.press(bits);  // (Select and Start: the game's once they are not the menu's)
+                    }
                     break;
                 }
 #ifndef __ANDROID__
@@ -5562,6 +5558,9 @@ int main(int argc, char** argv) {
         // Buttons held (the keyboard's only while the menu is closed), fast-forward on the ` key.
         const bool* keys = SDL_GetKeyboardState(nullptr);
         shared.pad_connected = !pads.empty();
+#ifdef __ANDROID__
+        const bool chord_taken = ntr::pad::menu_chord.exchange(false);  // (before the buttons are read: it came after them)
+#endif
         uint32_t pad_held = 0, pad_buttons = 0;
         const ntr::VehicleBinds* boat_binds = on_boat ? &settings.boat_binds : nullptr;
         for (SDL_Gamepad* p : pads) {
@@ -5581,7 +5580,19 @@ int main(int argc, char** argv) {
             }
             shared.boat_buttons = bb;
         }
+#ifdef __ANDROID__
+        if (chord_taken) menu_hold_back |= ntr::KeyStart | ntr::KeySelect;
+#endif
+        // Select and Start: the game's only once they are not the chord that opens the menu (menu_chord.hpp).
+        const ntr::MenuChord::Out chord = menu_chord.update(
+            pad_held, menu_open ? ntr::MenuChord::kBoth : menu_hold_back, settings.start_hold, SDL_GetTicks());
         menu_hold_back &= pad_held;  // (each button the menu took is the game's again once it is let go)
+        pad_held = (pad_held & ~ntr::MenuChord::kBoth) | chord.held;
+        pad_buttons = (pad_buttons & ~ntr::MenuChord::kBoth) | chord.held;
+        shared.pressed |= chord.pressed & ~(settings.start_hold ? uint32_t(ntr::KeyStart) : 0u);
+        // Start: also a tap on the game's Menu button, which is on the touch screen (issue #24).
+        // (With "Hold Start for menu" on, below: when it turns out to be a tap.)
+        if ((chord.pressed & ntr::KeyStart) && !settings.start_hold && !testing && !shared.adventure_ready.load()) menu_tap = 6;
 #ifndef __ANDROID__
         // The menu: a direction held on a gamepad (the D-pad by the map, or the left stick) moves its choice, again and
         // again while it is held (a press let go between two looks still counts once).
@@ -5622,6 +5633,7 @@ int main(int argc, char** argv) {
             shared.pressed &= ~map_hold_back;
 #endif
         static ntr::StartHold start_hold_state;
+        static bool start_hold_was = false;
         if (settings.start_hold) {
             const bool start_down = (shared.held.load() & ntr::KeyStart) != 0;
 #ifdef __ANDROID__
@@ -5631,6 +5643,8 @@ int main(int argc, char** argv) {
 #endif
             const ntr::StartHold::Out sh = start_hold_state.update(start_down, mine, SDL_GetTicks());
             const uint32_t sbit = sh.start ? uint32_t(ntr::KeyStart) : 0u;
+            if (sh.start && !start_hold_was && !testing && !shared.adventure_ready.load()) menu_tap = 6;  // (and the Menu button's tap)
+            start_hold_was = sh.start;
             shared.held = (shared.held.load() & ~uint32_t(ntr::KeyStart)) | sbit;
             shared.held_buttons = (shared.held_buttons.load() & ~uint32_t(ntr::KeyStart)) | sbit;
             shared.pressed &= ~uint32_t(ntr::KeyStart);

@@ -499,6 +499,7 @@ public class NtrGameActivity extends SDLActivity {
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
                 startAlone = false;
+                NativeInput.nativeMenuChord();  // (the first of the two waits there: not the game's either)
                 if (menu.isOpen()) menu.close();
                 else menu.open();
                 // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which
