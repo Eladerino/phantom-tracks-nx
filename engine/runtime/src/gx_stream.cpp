@@ -540,6 +540,9 @@ void Worker::work() {
         result_.ok = true;
     }
     result_.ms = ms_since(t0);
+}
+
+// ---------------------------------------------------------------------------------------------------------------
 // Smooth camera cuts
 
 // How far engine A's screen (the 3D's) is faded to black or white, 0 (not) .. 16 (all): its master brightness, or its
