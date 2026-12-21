@@ -478,13 +478,13 @@ void test_halfway_replaced() {
     CHECK((drawn(late) == std::vector<uint32_t>{1, 8}));
 }
 
-// An older thing that cannot be drawn in the newer stream exactly (here it sets a material, state the next chunk
+// An older thing that cannot be drawn in the newer stream exactly (here it sets a light's colour, state the next chunk
 // would inherit): its gap is left as it is, so the newer thing is not hidden either (it would blink).
 void test_halfway_unsafe_gap_left() {
     auto a = scene(0, {{1, 0x1000}, {7, 0x5000}});
     for (size_t i = 0; i < a.size(); i++)
         if (a[i].op == 0x29 && a[i].param == 7) {
-            a.insert(a.begin() + ptrdiff_t(i) + 1, Entry{0x30, 0x7FFF7FFF});
+            a.insert(a.begin() + ptrdiff_t(i) + 1, Entry{0x33, 0x7FFF});
             break;
         }
     const auto b = scene(0x2000, {{1, 0x3000}, {8, 0x5000}});
@@ -494,6 +494,86 @@ void test_halfway_unsafe_gap_left() {
     CHECK(early.size() == b.size());
     CHECK((drawn(early) == std::vector<uint32_t>{1, 8}));
     CHECK(param(early, 0x1C, 0) == 0x1800);  // the rest still blended
+}
+
+// A row of things each drawn from the camera on the stack (POP 1, PUSH, then its own move), as Aboda's palm trees.
+// With attr_first, each sets its attributes between the POP and the PUSH.
+std::vector<Entry> row_scene(int32_t camera_x, const std::vector<Object>& objects, bool store_after_push = false,
+                             bool attr_first = false) {
+    std::vector<Entry> s;
+    const auto add = [&](uint8_t op, uint32_t p) { s.push_back({op, p}); };
+    add(0x10, 2);
+    const uint32_t camera[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, uint32_t(camera_x), 0, 0};
+    for (uint32_t p : camera) add(0x17, p);
+    add(0x11, 0);  // push the camera
+    if (store_after_push) add(0x13, 1);
+    for (const Object& o : objects) {
+        add(0x12, 1);  // back to the camera, and keep it there
+        if (attr_first) add(0x29, o.attr);
+        add(0x11, 0);
+        add(0x1C, uint32_t(o.x)), add(0x1C, 0), add(0x1C, 0);
+        add(0x30, 0x8000 | o.attr);  // its material (and vertex colour)
+        if (!attr_first) add(0x29, o.attr);
+        add(0x40, 0);
+        add(0x23, 0x00100010), add(0x23, 0x10);
+        add(0x41, 0);
+    }
+    add(0x12, 1);
+    add(0x50, 0);
+    return s;
+}
+
+// One of a row of things drawn from the matrix on the stack vanishes: before half way it is drawn from the older scene,
+// popping back to the camera as there, and the stack is left as it was.
+void test_halfway_vanishing_popped() {
+    const auto a = row_scene(0, {{1, 0x1000}, {2, 0x5000}});
+    const auto b = row_scene(0x2000, {{1, 0x3000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 2}));
+    CHECK(param(early, 0x1C, 1) == 0x5000);
+    CHECK(count_op(early, 0x11) == count_op(b, 0x11) + 1 && count_op(early, 0x12) == count_op(b, 0x12) + 1);
+    CHECK(early.back().op == 0x50);
+    // (The older stream's material before it, as there,) its own, then the newer stream's back (thing 1's), before the rest of the newer stream.
+    CHECK(param(early, 0x30, 2) == (0x8000 | 2) && param(early, 0x30, 3) == (0x8000 | 1));
+    // The first of the row, popping back to the camera pushed before them: the same.
+    const auto e = row_scene(0, {{2, 0x5000}, {1, 0x1000}});
+    auto early1 = b;
+    CHECK(ntr::gx::blend(e, b, early1, 1, 4).restored == 1);
+    CHECK((drawn(early1) == std::vector<uint32_t>{2, 1}));
+    // Several in a row (each popping back to what the one before it pushed again: the camera), attributes set before
+    // the PUSH.
+    const auto f = row_scene(0, {{1, 0x1000}, {2, 0x5000}, {3, 0x6000}}, false, true);
+    const auto g = row_scene(0x2000, {{1, 0x3000}}, false, true);
+    auto early3 = g;
+    CHECK(ntr::gx::blend(f, g, early3, 1, 4).restored == 2);
+    CHECK((drawn(early3) == std::vector<uint32_t>{1, 2, 3}));
+    // What the stack holds is not known after a STORE (it may have written over the pushed camera): left as it is.
+    const auto c = row_scene(0, {{2, 0x5000}, {1, 0x1000}}, true);
+    const auto d = row_scene(0x2000, {{1, 0x3000}}, true);
+    auto early2 = d;
+    const auto r2 = ntr::gx::blend(c, d, early2, 1, 4);
+    CHECK(r2.restored == 0 && r2.dropped == 0);
+    CHECK((drawn(early2) == std::vector<uint32_t>{1}));
+}
+
+// A skinned thing (one vertex list, another bone's matrix restored between its vertices) vanishes: its chunks are put
+// back together.
+void test_halfway_vanishing_skinned() {
+    auto a = scene(0, {{1, 0x1000}});
+    const std::vector<Entry> skinned = {
+        {0x14, 0}, {0x1C, 0x5000}, {0x1C, 0}, {0x1C, 0}, {0x29, 9}, {0x40, 0}, {0x23, 0x00100010}, {0x23, 0x10},
+        {0x14, 0}, {0x1C, 0x6000}, {0x1C, 0}, {0x1C, 0}, {0x23, 0x00200020}, {0x23, 0x20}, {0x41, 0}};
+    a.insert(a.end() - 1, skinned.begin(), skinned.end());
+    const auto b = scene(0x2000, {{1, 0x3000}});
+    auto early = b;
+    const auto r = ntr::gx::blend(a, b, early, 1, 4);
+    CHECK(r.restored == 1 && r.dropped == 0);
+    CHECK((drawn(early) == std::vector<uint32_t>{1, 9}));
+    CHECK(count_op(early, 0x23) == 3);
+    CHECK(param(early, 0x1C, 1) == 0x5000 && param(early, 0x1C, 2) == 0x6000);
+    CHECK(early.back().op == 0x50);
 }
 }  // namespace
 
@@ -574,6 +654,8 @@ int main() {
     test_halfway_vanishing();
     test_halfway_replaced();
     test_halfway_unsafe_gap_left();
+    test_halfway_vanishing_popped();
+    test_halfway_vanishing_skinned();
     test_pacer_even_pace();
     test_pacer_restarts();
     {
