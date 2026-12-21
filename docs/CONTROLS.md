@@ -85,7 +85,8 @@ keys.
 Phantom Hourglass only: A on a block holds it, pushing toward it pushes, away pulls, and
 sideways or B lets go. L in the Temple of the Ocean King lobby cycles the checkpoint floor.
 Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
-on the right stick on land.
+on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
+other rooms built for the DS's own view.
 The Adventure menu (off by default, USA only) replaces the game's Menu: Start (Enter) opens one
 menu with Items, Collection, Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection
 opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
