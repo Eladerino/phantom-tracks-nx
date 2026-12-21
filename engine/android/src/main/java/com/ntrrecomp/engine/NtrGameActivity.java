@@ -462,6 +462,7 @@ public class NtrGameActivity extends SDLActivity {
     };
 
     private boolean overlayBackDown;  // (the Back press that closed the adventure menu: its release is kept too)
+    private boolean phoneBackDown;    // the phone's Back went down here: its release is a Back press
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -477,6 +478,18 @@ public class NtrGameActivity extends SDLActivity {
             }
         }
         final boolean controller = fromController(event);
+        // Any other Back of the phone's (its button or its gesture), for the same reason: onBackPressed() from here, on
+        // the release, as Android does. A controller's Back is a button of its own (Select on some), and a mouse's right
+        // button can come as Back: SDL's, as before.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !controller && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) phoneBackDown = true;
+            } else if (event.getAction() == KeyEvent.ACTION_UP && phoneBackDown) {
+                phoneBackDown = false;
+                if (!event.isCanceled()) onBackPressed();
+            }
+            return true;
+        }
         if (pad != null && event.getKeyCode() != KeyEvent.KEYCODE_BACK && controller) pad.hideForController();
         if (controller && menu != null) {
             final int key = event.getKeyCode();
