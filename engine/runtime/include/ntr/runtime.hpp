@@ -74,6 +74,7 @@ struct VideoSettings {
     bool interpolate = false;        // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency)
     bool display_rate = false;       // with interpolate and a GL renderer: blend for each displayed frame instead,
                                      // through render_between() (3D at the display's refresh rate)
+    bool smooth_cuts = false;        // turn camera cuts within the same place into smooth camera moves (0.7 s)
     int wide_extra = 0;              // OpenGL/Compute: extra 3D pixels on each side of the 256-wide picture, at 1x (widescreen);
                                      // the game's projection must be widened to match (cfie::aspect)
     bool hud_edges = false;          // OpenGL: the HUD's sprite clusters sit at the edges of the wide picture, not in the middle
@@ -178,6 +179,7 @@ struct RuntimeOptions {
     bool trace_threads = false;
     bool perf = false;         // log emulation cost and interpreter use every 60 frames
     bool fps_probe = false;    // log how often the game makes a new 3D frame, display capture and 3D screen use
+    int clock = -2;            // the DS's clock at start (Runtime::set_clock: -2 kClockLeft)
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
     bool gx_check = false;     // replay each 3D scene's GX commands and check the polygon list comes out the same
     uint64_t gx_dump_at_frame = 0;  // write the first 3D scene swapped in at or after this frame to gx_scene.txt
@@ -239,6 +241,12 @@ public:
     // The ARM9 at 1, 2 or 4 times the DS's 67 MHz (from the next frame). The game is paced by VBlank, so a faster
     // CPU only waits longer in between.
     virtual void set_cpu_speed(int multiplier) = 0;
+
+    // The DS's clock (its RTC, which the game reads for the time and the date), from the next frame and again after
+    // each state loaded (a state carries the time it was taken at): kClockReal the computer's local time; 0 to 23
+    // today at that hour, from where it goes on by itself; kClockLeft as it is (melonDS's: 1 January 2000, midnight).
+    static constexpr int kClockReal = -1, kClockLeft = -2;
+    virtual void set_clock(int hour) = 0;
 
     // With VideoSettings::display_rate, from Host::on_frame: a frame shown `x` (0 to 1) of an emulated frame after
     // the current one, its 3D blended between the game's last two scenes. Returns a GL texture laid out like

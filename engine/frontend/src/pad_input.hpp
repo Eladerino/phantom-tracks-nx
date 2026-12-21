@@ -32,12 +32,14 @@ extern std::atomic<int> compute;           // the compute renderer asked for (1)
 extern std::atomic<bool> compute_failed;   // the compute renderer cannot run on this phone (the OpenGL one does)
 extern std::atomic<int> interpolate;       // the 3D at 60 fps asked for (1 on, 0 off); -1: no change
 extern std::atomic<int> frame_rate;        // 3D frame rate (0 off, 1 60, 2 120, 3 144, 4 165, 5 240); -1: no change
+extern std::atomic<int> smooth_cuts;       // smooth camera cuts (0 off, 1 on); -1: no change
 extern std::atomic<int> cinema_bars;       // cinema bars (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> cinema_dof;        // depth of field (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
+extern std::atomic<int> showcase;          // PH showcase panel (0 off, 1 on); -1: no change
 extern std::atomic<int> one_camera;        // the Single layout's two-screen scenes (0 two halves, 1 one camera); -1: no change
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
 extern std::atomic<int> train_opts;        // Spirit Tracks' Train controls (bits: 1 on, 2 reverse detent, 4 queued switches), or Phantom Hourglass's Ship controls (bit 1 on); -1: no change
@@ -56,6 +58,11 @@ extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no chan
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> free_cam;        // 0 off, 1 on
+extern std::atomic<int> adventure_menu;  // 0 off, 1 on
+// A menu the game draws over itself is open (Phantom Hourglass's adventure menu): the phone's Back closes it
+// (overlay_back, taken by the game thread) instead of asking to quit.
+extern std::atomic<bool> overlay_open;
+extern std::atomic<bool> overlay_back;
 extern std::atomic<int> rumble;          // 0 off, 1 on
 extern std::atomic<int> button_text;     // both games: button names in text (0 off, 1 on); -1: no change
 extern std::atomic<bool> button_text_rules;  // the game has rules for it (set by the game; the phone shows the row)
@@ -64,6 +71,9 @@ extern std::atomic<int> action_prompt;   // 0 off, 1 on
 extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prompt.hpp); -1: no change
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
+extern std::atomic<int> start_hold;     // Hold Start for menu (0 off, 1 on); -1: no change
+extern std::atomic<bool> start_menu_request;  // StartHold (start_hold.hpp) asked Android to open the menu
+extern std::atomic<int> clock_hour;     // DS clock (-1 Real, 0..23 hour); -3: no change
 // The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets
 // it through android_bridge.cpp; the PC's, the game's main thread).
 extern std::atomic<bool> menu_hold;
@@ -98,6 +108,7 @@ extern std::atomic<int> flute_pipe;     // held pipe button 0..5 (-1: none)
 extern std::atomic<int> flute_song;     // one-shot song auto-play request 0..4 (-1: none)
 extern std::atomic<int> flute_single;   // 1: single-screen flute/duet layout on, 0: off
 extern std::atomic<bool> flute_auto_duet;  // optional Lokomo duet auto-pass (default off)
+extern std::atomic<bool> flute_auto_blow;  // holding the flute's pipes blows by itself (default on)
 
 // Physical keyboard map ("key_map" as in settings.ini), new when key_map_new is set.
 extern std::mutex key_map_mutex;

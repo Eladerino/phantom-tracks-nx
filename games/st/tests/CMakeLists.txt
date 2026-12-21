@@ -25,6 +25,21 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Host fibers (runtime/src/fiber.cpp): locals, floats and call depth kept across switches; run on every CI host,
+# macOS on Intel included (build-tools-macos.yml).
+add_executable(test_fiber ${NTR_ENGINE_DIR}/tests/test_fiber.cpp ${NTR_ENGINE_DIR}/runtime/src/fiber.cpp)
+target_include_directories(test_fiber PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME fiber COMMAND test_fiber)
+
+# Mouse edge clamping (frontend/src/stylus.hpp) and player/stick touch arbitration (frontend/src/touch_turns.hpp).
+add_executable(test_stylus ${NTR_ENGINE_DIR}/tests/test_stylus.cpp)
+target_include_directories(test_stylus PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME stylus COMMAND test_stylus)
+
+add_executable(test_touch_turns ${NTR_ENGINE_DIR}/tests/test_touch_turns.cpp)
+target_include_directories(test_touch_turns PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME touch_turns COMMAND test_touch_turns)
+
 # The pad editor's button map: defaults, presets, rebinding with swaps, the settings file (no SDL needed).
 add_executable(test_button_map ${NTR_ENGINE_DIR}/tests/test_button_map.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
 target_include_directories(test_button_map PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
@@ -201,3 +216,14 @@ add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_z
                ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_st_zelda PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_zelda COMMAND test_st_zelda)
+
+# The shops for the controller's shop selector (frontend/src/st_shop.hpp): the wares and their places, the buttons, the
+# page arrow.
+add_executable(test_st_shop test_st_shop.cpp ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp)
+target_include_directories(test_st_shop PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME st_shop COMMAND test_st_shop)
+
+# Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
+add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
+target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME auto_layout COMMAND test_auto_layout)

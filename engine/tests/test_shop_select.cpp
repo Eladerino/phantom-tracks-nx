@@ -204,6 +204,31 @@ void list() {
     CHECK(o.touch && o.x == 160 && o.y == 180);
 }
 
+// A Quit button the game marks (Spirit Tracks: Quit left of Buy): B taps it, not the button furthest right.
+void marked_quit() {
+    ShopWare quit = ware(0x91, 100, 180), buy = ware(0x90, 160, 180);
+    quit.flat = buy.flat = quit.quit = true;
+    std::vector<ShopWare> w = counter();
+    w.push_back(quit);
+    ShopSelect s;
+    arm(s, w);
+    ShopSelect::Out o = s.step(w, ntr::KeyB, ntr::KeyB);
+    CHECK(o.touch && o.x == 100 && o.y == 180);
+    // One picked up: the buttons alone, a new set (a Quit of its own). The highlight starts on Buy, not the marked
+    // Quit left of it: A buys, B still quits.
+    for (int i = 0; i < ShopSelect::kTapFrames; i++) s.step(w, 0, 0);
+    ShopWare quit2 = quit;
+    quit2.id = 0x92;
+    const std::vector<ShopWare> b{quit2, buy};
+    for (int i = 0; i < ShopSelect::kArmFrames + 1; i++) s.step(b, 0, 0);
+    CHECK(highlighted(s) == 0x90);
+    o = s.step(b, ntr::KeyA, ntr::KeyA);
+    CHECK(o.touch && o.x == 160 && o.y == 180);
+    for (int i = 0; i < ShopSelect::kTapFrames; i++) s.step(b, 0, 0);
+    o = s.step(b, ntr::KeyB, ntr::KeyB);
+    CHECK(o.touch && o.x == 100 && o.y == 180);
+}
+
 // The wares' pictures: kept once the counter is at rest, not while one is held up; one sold: kept again.
 void pictures() {
     using ntr::ShopPictures;
@@ -249,6 +274,7 @@ int main() {
     follow();
     buttons();
     list();
+    marked_quit();
     pictures();
     if (failures == 0) std::printf("test_shop_select: all passed\n");
     return failures == 0 ? 0 : 1;

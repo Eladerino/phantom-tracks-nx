@@ -10,7 +10,7 @@ public final class NativeInput {
 
     /* Screens the game can show (frontend Layout). */
     // SCREEN_SINGLE: both screens made into one picture, scene by scene (frontend/src/single_screen.hpp).
-    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2, SCREEN_SINGLE = 3;
+    public static final int SCREEN_TOUCH = 0, SCREEN_TOP = 1, SCREEN_BOTH = 2, SCREEN_SINGLE = 3, SCREEN_AUTO = 4;
 
     /** Every DS button held on the pad now. */
     public static native void nativeSetButtons(int held);
@@ -52,6 +52,7 @@ public final class NativeInput {
 
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
+    public static native void nativeSetShowcase(boolean on);
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
@@ -125,6 +126,7 @@ public final class NativeInput {
 
     /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
     public static native void nativeSetFrameRate(int rateIndex);
+    public static native void nativeSetSmoothCuts(boolean on);
 
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
@@ -133,6 +135,10 @@ public final class NativeInput {
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
     public static native void nativeSetFreeCam(boolean on);
+    /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */
+    public static native void nativeSetAdventureMenu(boolean on);
+    /** Back: closes a menu the game draws over itself (the adventure menu) if one is open; false if none. */
+    public static native boolean nativeOverlayBack();
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
     public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
@@ -197,8 +203,23 @@ public final class NativeInput {
     /** Enable/disable optional Lokomo duet auto-pass. */
     public static native void nativeSetFluteAutoDuet(boolean on);
 
+    /** Holding the flute's pipes blows by itself (Auto Blow, default on). */
+    public static native void nativeSetFluteAutoBlow(boolean on);
+
     /** 3D fixes bitmask (0..3: bit 1 = fewer seams, bit 2 = stable textures). */
     public static native void nativeSetFixes(int fixes);
+
+    /** Set whether native UI text (achievements, etc.) uses Spanish. */
+    public static native void nativeSetUiSpanish(boolean on);
+
+    /** Hold Start for 1.5 s to open this menu; tap passes Start to the game. */
+    public static native void nativeSetStartHold(boolean on);
+
+    /** Returns true once when StartHold requests opening the in-game menu. */
+    public static native boolean nativeTakeStartMenuRequest();
+
+    /** DS clock: -1 for real local time, or 0..23 for that hour today. */
+    public static native void nativeSetClockHour(int hour);
 
     /** Physical keyboard mapping string ("key_map" as in settings.ini). */
     public static native void nativeSetKeyMap(String map);

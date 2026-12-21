@@ -23,7 +23,11 @@ struct Scene {
     uint64_t serial = 0;           // one more than the scene before
     bool swap = false;             // engine A (the 3D) was on the top screen then (POWCNT1 bit 15)
     bool capture = false;          // a display capture ran since the scene before (3D on both screens, effects)
+    int fade = 0;                  // how far the 3D's screen was faded to black or white then, 0..16 (fade_of)
 };
+
+// How far engine A's screen (the 3D's) is faded to black or white, 0..16 (gx_stream.cpp).
+int fade_of(const melonDS::GPU& gpu);
 
 class Streams {
 public:
@@ -37,6 +41,11 @@ public:
     bool interpolate = false;  // show a blended scene on frames where a new one arrives
     bool fill = true;          // with interpolate: blend every frame of a 3-4 frame step too (20 Hz scenes at 60)
     bool display_rate = false; // keep the last three scenes for render_between()
+    // Smooth cuts: when the camera jumps to another shot of the same place, the view goes from the old shot to the
+    // game's camera over kCutFrames frames instead of cutting. Not across a fade to somewhere else or two-screen 3D.
+    bool smooth_cuts = false;
+    static constexpr int kCutFrames = 42;  // 0.7 s
+    static constexpr int kCutFade = 8;     // a cut with the screen this far faded (of 16) stays a cut
     uint64_t dump_at_vblank = 0;  // debugging: write the first scene swapped in at or after this VBlank to a file
 
     // 3D at the display's refresh rate, between emulated frames. A displayed frame `x` (0 to 1) of an emulated frame
@@ -76,6 +85,9 @@ private:
     uint32_t render_pair(const Scene& a, const Scene& b, double t, const Scene& real,
                          const std::function<uint32_t()>& render);
     void restore_real();
+    std::vector<Entry> viewed(const std::vector<Entry>& e);  // `e` with an active smooth-cut transition applied
+    void check_cut(const Scene& prev, const Scene& scene);   // at a new scene: start a smooth-cut transition?
+    double cut_progress() const;                             // 0 to 1 of the transition at the frame being drawn
 
     melonDS::GPU3D& g_;
     // prev_: the latest scene (B); with display_rate, older_ the one before it (A) and oldest_ the one before that (Z).
@@ -99,6 +111,16 @@ private:
     std::vector<melonDS::Polygon> build_polygons_;
     uint32_t build_bank_ = 0;
     bool restore_pending_ = false;
+    struct Cut {
+        bool on = false;
+        bool look = false;   // aimed at what the cameras look at (camera_look_between), else turned about a point
+        uint64_t start = 0;  // the VBlank it began
+        Camera from;         // the shot it leaves
+        double from_depth = 0, to_depth = 0;
+        Camera last;         // the camera it showed last (where a transition that starts during one begins)
+        double last_depth = 0;
+    } cut_;
+    double between_x_ = 0;  // (render_between: x of the frame being drawn)
     std::vector<std::vector<Entry>> later_blends_;  // fill: remaining sub-frames of a 20 Hz step
     Pairs pairs_;  // cached chunk alignment across consecutive scenes and sub-frames
 

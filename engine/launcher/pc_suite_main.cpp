@@ -776,7 +776,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     };
 
     const std::string layout = get("layout", "bottom");
-    const int layout_idx = layout == "top" ? 1 : layout == "both" ? 2 : layout == "single" ? 3 : 0;
+    const int layout_idx = layout == "top" ? 1 : layout == "both" ? 2 : layout == "single" ? 3 : layout == "auto" ? 4 : 0;
 
     // Software or OpenGL: "compute" (the old default) is read as OpenGL; Compute is --renderer compute only.
     const int ren_idx = ntr::renderer_choice::from_setting(get("renderer", "opengl")).gpu ? 1 : 0;
@@ -818,12 +818,13 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
 
     std::vector<ntr::launcher::Option> opts = {
         // Display (0)
-        {"Screen layout", {"Touch", "Top", "Both", "Single"}, layout_idx, {true, true, true, true}, Kind::Stepper, int(Category::Display), "", "layout"},
+        {"Screen layout", {"Touch", "Top", "Both", "Single", "Auto"}, layout_idx, {true, true, true, true, true}, Kind::Stepper, int(Category::Display), "", "layout"},
         {"Fullscreen", {"Off", "On"}, is_on(get("fullscreen", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "", "fullscreen"},
         {"FPS counter", {"Off", "On"}, is_on(get("fps", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "", "fps"},
         {"FPS corner", {"Top left", "Top right", "Bottom left", "Bottom right"}, fps_corner, {}, Kind::Stepper, int(Category::Display), "", "fps_corner"},
         {"Subtitles", {"Off", "On"}, is_on(get("subtitles", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "Mirror top-screen dialogue on touch screen", "subtitles"},
         {"HD text", {"Off", "On"}, is_on(get("hd_text", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "Render dialogue in the RocknRoll One font", "hd_text"},
+        {"Showcase", {"Off", "On"}, is_on(get("showcase", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Display), "PH item, treasure, and hourglass progress panel", "showcase"},
 
         // Graphics (1)
         {"Renderer", {"Software", "OpenGL"}, ren_idx, {true, true}, Kind::Stepper, int(Category::Graphics), "", "renderer"},
@@ -876,9 +877,12 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move"},
                         std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 1), {}, Kind::Stepper,
                         int(Category::Game), "Zelda key + stick: draw her path, or walk her (USA release)", "zelda_move"});
-    if (game_id.empty() || game_id == "st")
+    if (game_id.empty() || game_id == "st") {
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
+        opts.push_back({"Spirit Flute Auto Blow", {"Off", "On"}, get("auto_blow", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
+                        int(Category::Game), "Holding the pipes blows by itself: just slide them", "auto_blow"});
+    }
     if (game_id.empty() || game_id == "ph") {
         opts.push_back({"Ship controls", {"Off", "On"}, get("ship_controls", "1") == "0" ? 0 : 1, {}, Kind::Toggle,
                         int(Category::Controls), "Go, stop, jump, cannon and view on the controller and keys", "ship_controls"});
@@ -888,6 +892,8 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Stepper, int(Category::Game), "Invert sea camera rotation (PH)", "sea_cam_invert"});
         opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
+        opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (PH, USA)", "adventure_menu"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
@@ -924,7 +930,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"blow_key", "16"}, {"lid_key", "6"}, {"zelda_key", "21"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"action_prompt", "0"},
+                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
                 {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
@@ -932,6 +938,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"sail_speed", "0"});
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"free_cam", "0"});
+                defs.push_back({"adventure_menu", "0"});
                 defs.push_back({"rumble", "0"});
             }
             return defs;
@@ -1526,6 +1533,10 @@ int main(int argc, char* argv[]) {
             v.update_ready = (upd->status.state == ntr::updater::State::ReadyToInstall);
             v.update_progress = upd->status.progress;
             if (upd->status.release) v.update_banner = "Update v" + upd->status.release->version;
+            // The Check for updates row's line was copied when the options were built, so it kept saying
+            // "Checking for updates..." until the page was left and built again. It follows the status here.
+            for (auto& o : v.options)
+                if (o.key == "check_updates") o.sublabel = v.launcher_update_status;
         };
         view.refresh_update(view);
 
@@ -1868,7 +1879,7 @@ int main(int argc, char* argv[]) {
                 auto write = [&](const std::string& k, const std::string& v) {
                     ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, scope, k, v);
                 };
-                if (key == "ov_layout") write("layout", chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : "bottom");
+                if (key == "ov_layout") write("layout", chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : chosen == 4 ? "auto" : "bottom");
                 else if (key == "ov_scale") { static constexpr const char* v[] = {"2", "4", "6", "8"}; write("scale", v[std::clamp(chosen, 0, 3)]); }
                 else if (key == "ov_fps") {
                     write("fps", chosen ? "1" : "0");
@@ -1897,7 +1908,7 @@ int main(int argc, char* argv[]) {
                 ntr::suite_cfg::save_ini(shared_ini_path, sh);
             } else if (key == "layout") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "layout",
-                                                 chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : "bottom");
+                                                 chosen == 1 ? "top" : chosen == 2 ? "both" : chosen == 3 ? "single" : chosen == 4 ? "auto" : "bottom");
             } else if (key == "renderer") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "renderer",
                                                  chosen == 0 ? "software" : "opengl");

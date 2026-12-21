@@ -736,7 +736,7 @@ public class NtrLauncherActivity extends Activity {
                         .setOnDismissListener(d -> migrationReady = false)
                         .setMessage("The game now opens at slot " + f.slot + " with that ROM (a quick build: it may run "
                                 + "slower). Save in the game (Menu, Save), then quit. Your save file then has that "
-                                + "progress, for your current ROM: load it with Start game.")
+                                + "progress, for your current ROM: load it with Play.")
                         .setPositiveButton("Open slot " + f.slot, (d, w) -> launchGame(
                                 new Intent(this, cfg.gameActivityClass).putExtra(NtrGameActivity.EXTRA_MIGRATE_SLOT, f.slot)
                                         .putExtra(NtrGameActivity.EXTRA_MIGRATE_ROM, old.getAbsolutePath())))
@@ -750,9 +750,10 @@ public class NtrLauncherActivity extends Activity {
         building = false;
         dialog.dismiss();
         refresh();
+        final String startAction = resume("state").isFile() ? "Press Resume or New / Start." : "Press Play.";
         new AlertDialog.Builder(this).setMessage(error == null
-                        ? "The game is ready (built in " + (ms / 1000) + " s). Press Start game."
-                        : error.startsWith("Built") ? error + "\n\nThe game is ready. Press Start game." : error)
+                        ? "The game is ready (built in " + (ms / 1000) + " s). " + startAction
+                        : error.startsWith("Built") ? error + "\n\nThe game is ready. " + startAction : error)
                 .setPositiveButton("OK", null)
                 .setNeutralButton(error != null && !error.startsWith("Built") ? "Report a bug" : null,
                         (d, w) -> BugReport.share(this, cfg))
@@ -779,7 +780,8 @@ public class NtrLauncherActivity extends Activity {
         if (dest.exists() && !dest.delete()) throw new IOException("cannot replace the game module");
         if (!tmp.renameTo(dest)) throw new IOException("cannot store the game module");
         GameBuilder.stamp(this, cfg);
-        return "Game module ready (" + (dest.length() >> 20) + " MB). Press Start game.";
+        final String startAction = resume("state").isFile() ? "Press Resume or New / Start." : "Press Play.";
+        return "Game module ready (" + (dest.length() >> 20) + " MB). " + startAction;
     }
 
     /** Dev saves > Import .zip: copied to the cache, then read by the builder library (save_pack.cpp, as on PC);

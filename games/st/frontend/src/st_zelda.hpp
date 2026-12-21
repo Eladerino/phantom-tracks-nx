@@ -6,11 +6,13 @@
 // The Zelda key (keyboard R; a controller's D-pad Up while she is there; the phone's ZELDA button):
 // - Drawn path (DS): the stylus works as on the DS. Hold the key and steer: a path leaves her swirl the way the stick
 //   points, written into her own path list as it grows, so the game draws its line; let go and she walks it while
-//   the stick is Link's again. Ended on a Warp Phantom's eyes or a Torch Phantom's unlit torch, the line to it is
-//   drawn instead (as the stylus would). A quick press turns the view to her and back; held while "Call" shows, it
+//   the stick is Link's again. Ended on one of the things her line can go to (line_targets: a Warp Phantom's eyes, a
+//   Torch Phantom's unlit torch, a free ring of a two-ringed door, a crystal switch, another Phantom), the line to it
+//   is drawn instead (as the stylus would). A quick press turns the view to her and back; held while "Call" shows, it
 //   calls her. With the key unused nothing changes.
 // - Free move: a press hands the stick to her and back (the view goes with it). While she has it, the stick walks her
-//   the way it walks Link and A draws the line to a Warp eye or a torch in view. Held while "Call" shows, it calls her.
+//   the way it walks Link and A draws the line to one of those things in view (its word over it: Warp, Light, Grab,
+//   Hit, Talk). Held while "Call" shows, it calls her.
 // - Riding her shield: A with the stick pushed hops off that way (the DS's double tap).
 //
 // How: her path record (P) holds her points (VecFx32, +0x880 begin, end, room 100; storage at +0x3D0), an offset for
@@ -20,7 +22,8 @@
 // last point, so the game ends the walk where she stands. The DS's path line (func_ov093_0216b60c) and its end marker
 // (func_ov093_021691e0) are skipped while she has the stick.
 //
-// Ported from LinkFarore's ST-PC-Recomp (commit 3c9ab82): runtime/src/assist_st.c zelda_icons, zelda_world,
+// Ported from LinkFarore's ST-PC-Recomp (commit 3c9ab82; the Grab and Hit targets from v0.9.2, Hit with her kind
+// unknown and the Talk target from v0.9.5): runtime/src/assist_st.c zelda_icons, zelda_world,
 // zelda_path_ok, zelda_path, zelda_npts, zelda_point, zelda_stick, hle_st_zelda_step, hle_st_zelda_pathdraw,
 // hle_st_zelda_pathmark, zelda_tap_view, zelda_kind, zelda_line_targets, zelda_line_to, zelda_pen_seen, zelda_drawn,
 // zelda_riding, zelda_hop_off and zelda_frame. Not ported: the "Ride" target of the action prompt (zelda_ride), and
@@ -83,9 +86,21 @@ bool riding(float lx, float ly, float lz, float hx, float hy, float hz);  // Lin
 
 // Which Phantom she is in (PHTM, PMTB Torch, PMTC Warp, PMTD Wrecker), 0 none known.
 uint32_t kind(const Mem& m);
-// What her line can be drawn to: a Warp Phantom's eyes ("Warp"), a Torch Phantom's unlit torches ("Light").
+// She is in a Phantom, whatever its kind: her actor's +0x80 is 1. After a stair or a save state's load the floor can
+// have no actor for the Phantom she is in, so kind() is 0 while she still is in one.
+bool in_phantom(const Mem& m);
+// What her line can be drawn to, each with its word (as on the DS, where a line ended on it does the same):
+// - "Warp": a Warp Phantom's eyes (in a Warp Phantom);
+// - "Light": a Torch Phantom's unlit torches (in a Torch Phantom);
+// - "Grab": a free ring of the Tower's two-ringed doors (map object DRTW, +0x16 0), when there is no Warp or Light;
+// - "Hit": a crystal switch not yet struck (map object SWHT, +0x16 0), in a Phantom with a sword (the plain, Torch and
+//   Warp Phantoms, or one of unknown kind): she walks over and strikes it;
+// - "Talk": another Phantom that is shown (actors PHTM, PMTB, PMTC, PMTD), in any Phantom but a Wrecker, which can't
+//   talk: she walks over and talks to it (she distracts it; some give hints).
+// `verb`: the first target's word (null: none).
 struct Target {
     float x = 0, y = 0, z = 0;
+    const char* verb = nullptr;
 };
 constexpr int kMaxTargets = 32;
 int line_targets(const Mem& m, uint32_t kind, Target* out, const char** verb);

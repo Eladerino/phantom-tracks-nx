@@ -96,32 +96,64 @@ uint32_t kind(const Mem& m) {
     return 0;
 }
 
+bool in_phantom(const Mem& m) {
+    const uint32_t a = m.r32(kLand + kHer);
+    return main_ram(a) && (m.r32(a + 0x80) & 0xFF) == 1;
+}
+
+namespace {
+// The map objects of one kind (its ID, the object's +0x3C -> +0x10), each with `pick` saying whether it counts.
+template <class Pick>
+void map_targets(const Mem& m, uint32_t id, float up, const char* verb, Target* out, int& n, Pick&& pick) {
+    const uint32_t mgr = m.r32(kMapObjs);
+    if (!in_ram(mgr)) return;
+    const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
+    for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
+        const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x3C) : 0;
+        if (!in_ram(pr) || m.r32(pr + 0x10) != id || !pick(a)) continue;
+        out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + up, q12(m.r32(a + 12)), verb};
+    }
+}
+// The actors whose ID (the actor's +0x90 -> +0x20) `pick` takes, shown (+0x58 & 3 == 3: alive and drawn).
+template <class Pick>
+void actor_targets(const Mem& m, float up, const char* verb, Target* out, int& n, Pick&& pick) {
+    const uint32_t mgr = m.r32(kActors);
+    if (!in_ram(mgr)) return;
+    const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
+    for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
+        const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x90) : 0;
+        if (!in_ram(pr) || (m.r32(a + 0x58) & 3) != 3 || !pick(m.r32(pr + 0x20))) continue;
+        out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + up, q12(m.r32(a + 12)), verb};
+    }
+}
+bool phantom_id(uint32_t id) {
+    return id == fcc('P', 'H', 'T', 'M') || id == fcc('P', 'M', 'T', 'B') || id == fcc('P', 'M', 'T', 'C') ||
+           id == fcc('P', 'M', 'T', 'D');
+}
+}  // namespace
+
 int line_targets(const Mem& m, uint32_t k, Target* out, const char** verb) {
     int n = 0;
     *verb = nullptr;
+    const bool in = k != 0 || in_phantom(m);
     if (k == fcc('P', 'M', 'T', 'C')) {  // a Warp Phantom: its eyes
-        *verb = "Warp";
-        const uint32_t mgr = m.r32(kActors);
-        if (!in_ram(mgr)) return 0;
-        const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
-        for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
-            const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x90) : 0;
-            if (!in_ram(pr) || m.r32(pr + 0x20) != fcc('P', 'H', 'E', 'Y') || (m.r32(a + 0x58) & 3) != 3) continue;
-            out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + 0.5f, q12(m.r32(a + 12))};
-        }
+        actor_targets(m, 0.5f, "Warp", out, n, [](uint32_t id) { return id == fcc('P', 'H', 'E', 'Y'); });
     } else if (k == fcc('P', 'M', 'T', 'B')) {  // a Torch Phantom: unlit torches
-        *verb = "Light";
-        const uint32_t mgr = m.r32(kMapObjs);
-        if (!in_ram(mgr)) return 0;
-        const uint32_t t = m.r32(mgr), e = m.r32(mgr + 4);
-        for (uint32_t q = t; in_ram(q) && q < e && q < t + 4 * kTableMax && n < kMaxTargets; q += 4) {
-            const uint32_t a = m.r32(q), pr = in_ram(a) ? m.r32(a + 0x3C) : 0;
-            if (!in_ram(pr) || m.r32(pr + 0x10) != fcc('S', 'K', 'D', 'I') || int16_t(m.r16(a + 0x16)) == 1 ||
-                !(m.r16(a + 0x1C) & 1))
-                continue;
-            out[n++] = {q12(m.r32(a + 4)), q12(m.r32(a + 8)) + 0.6f, q12(m.r32(a + 12))};
-        }
+        map_targets(m, fcc('S', 'K', 'D', 'I'), 0.6f, "Light", out, n, [&m](uint32_t a) {
+            return int16_t(m.r16(a + 0x16)) != 1 && (m.r16(a + 0x1C) & 1);
+        });
     }
+    if (n == 0)  // the Tower's two-ringed doors: a free ring (Link holds the other, or will)
+        map_targets(m, fcc('D', 'R', 'T', 'W'), 0.7f, "Grab", out, n, [&m](uint32_t a) {
+            return int16_t(m.r16(a + 0x16)) == 0 && (m.r16(a + 0x1C) & 1);
+        });
+    if (in && k != fcc('P', 'M', 'T', 'D'))  // crystal switches, struck with a Phantom's sword (+0x16: 1 struck)
+        map_targets(m, fcc('S', 'W', 'H', 'T'), 0.3f, "Hit", out, n, [&m](uint32_t a) {
+            return int16_t(m.r16(a + 0x16)) == 0 && (m.r16(a + 0x1C) & 1);
+        });
+    if (in && k != fcc('P', 'M', 'T', 'D'))  // the other Phantoms (the one she is in is not shown)
+        actor_targets(m, 1.0f, "Talk", out, n, phantom_id);
+    if (n) *verb = out[0].verb;
     return n;
 }
 
@@ -293,7 +325,7 @@ bool Controller::drawn(const Mem& m, const In& in, ntr::TouchSeq& seq, float mag
                 float sx, sy;
                 if (dx * dx + dz * dz < 1.2f * 1.2f && project(in.cam, tg[i].x, tg[i].y, tg[i].z, sx, sy)) {
                     pen_.target = i, pen_.tx = sx, pen_.ty = sy;
-                    out.marker = true, out.verb = verb, out.mx = sx, out.my = sy - 12;
+                    out.marker = true, out.verb = tg[i].verb, out.mx = sx, out.my = sy - 12;
                     break;
                 }
             }
@@ -464,7 +496,7 @@ Out Controller::frame(const Mem& m, const In& in, ntr::TouchSeq& seq) {
             if (sc < best_s) best_s = sc, best = i, bx = sx, by = sy;
         }
         if (best >= 0 && !seq.busy()) {
-            out.marker = true, out.verb = verb, out.mx = bx, out.my = by - 12;
+            out.marker = true, out.verb = tg[best].verb, out.mx = bx, out.my = by - 12;
             if (in.action && !prev_action_) {
                 line_to(seq, zx, zy, bx, by);
                 s.warp = kWarp, s.push = false;
