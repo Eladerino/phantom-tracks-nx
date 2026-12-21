@@ -96,6 +96,7 @@
 #include "st_hooks.hpp"
 #include "st_text.hpp"
 #include "st_train.hpp"
+#include "st_shop.hpp"
 #include "st_warp.hpp"
 #include "st_dialogue.hpp"
 #include "st_prompt.hpp"
@@ -722,6 +723,7 @@ struct Shared {
     // Phantom Zelda (st_zelda.hpp): the release has her controls, the setting, the Zelda key held (the keyboard's or
     // the phone's), a controller's D-pad Up held (the key while she is there), and the keyboard key (for the hint).
     std::atomic<bool> zelda_ok{false};
+    std::atomic<bool> shop_ok{false};  // the shop selector's addresses (st_shop.hpp): the USA release's
     std::atomic<int> zelda_move{0};
     std::atomic<bool> zelda_key{false}, zelda_pad_up{false};
     std::atomic<uint32_t> train_buttons{0};       // the train's actions held (VehicleButton bits; the main loop, by train_map)
@@ -913,7 +915,7 @@ public:
         have_last_ = false;
         st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
         prompt_chooser_.reset(), prompt_ = {};
-        shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
+        shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
         zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
     }
 
@@ -1221,10 +1223,11 @@ public:
                 train_choice_keys_ = 0;
             }
             if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
-            // The shop's selector (shop_select.hpp): dormant until ov015 shop hooks/offsets are verified.
+            // The shop's selector (shop_select.hpp, st_shop.hpp).
             shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
             held &= ~shop_.keys, pressed &= ~shop_.keys;
             if (shop_.active != last_shop_ && st::pad_debug())
@@ -1709,7 +1712,7 @@ public:
         if (ok) {
             st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
             prompt_chooser_.reset(), prompt_ = {};
-            shop_sel_.reset(), menu_sel_.reset(), menu_yield_.reset();
+            shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
             zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
@@ -2764,8 +2767,92 @@ private:
         std::fprintf(stderr, "pad: menu sprites %08x seq %u, %zu:%s (frame %llu)\n", h, seq, objs.size(),
                      ntr::obj_list_text(objs).c_str(), (unsigned long long)f);
     }
-    // Shop wares/buttons (shop_select.hpp): dormant until ov015 shop actor offsets & touch hooks are verified.
-    std::vector<ntr::ShopWare> shop_wares(uint64_t /*f*/) { return {}; }
+    // The shop's wares and buttons to choose from (st_shop.hpp), for the shop selector: at a shop's counter (the
+    // touch screen's UI 16, not merely the shop's room), no pointer up (the right stick brought it: its A is its own).
+    // While the player chooses (the close-up has placed the wares lately): the wares and Quit; once one is picked up
+    // (Quit and Buy shown), the two buttons alone, a new set: the highlight starts on Buy (A buys). Quit is marked: it
+    // is left of Buy here, and B is Quit's (puts the ware back, or leaves). A purchase turned down ("You already have
+    // a shield!"): the ware stays held up with Quit alone below it; Quit alone is offered, so A puts it back. After a
+    // purchase the item-get pages wait
+    // for a tap (a button does not turn them at the counter): with their page arrow up and no shop button shown, the
+    // arrow is the one thing offered, and A (or B) taps it - ST-PC-Recomp's "Continue".
+    std::vector<ntr::ShopWare> shop_wares(uint64_t f) {
+        std::vector<ntr::ShopWare> out;
+        if (!s_.shop_ok.load()) return out;
+        const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const int ui = st::shop::ui(peek);
+        st::shop::counter_wares(peek, shop_now_);
+        if (ui != st::shop::kCounterUi) shop_now_.clear();  // (in the shop's room, not at its counter)
+        st::prompt::Matrices cam;
+        const bool have_cam = st::prompt::read_glb(peek, cam);
+        shop_places_.frame(shop_now_, have_cam ? &cam : nullptr);
+        const float rest = shop_rest_.frame(shop_now_);
+        std::vector<ntr::ObjRect> top, touch;
+        uint32_t seq = 0;
+        st::touch_objs(0, top, seq);
+        st::touch_objs(1, touch, seq);
+        st::shop::Button arrow;
+        const bool seen = st::shop::page_arrow(touch, &arrow) || st::shop::page_arrow(top, &arrow);
+        if (seen) shop_arrow_ = arrow;
+        const bool page = shop_page_.frame(seen) && ui == st::shop::kCounterUi;
+        st::shop::Button found[2];
+        int nf = st::shop::buttons(touch, found);
+        if (nf == 0) nf = st::shop::buttons(top, found);  // (the touch screen's engine: the other every other frame)
+        const int nb = shop_buttons_.frame(shop_now_.empty() ? 0 : nf, found);
+        const bool cont = page && nb == 0 && nf == 0;  // (the item-get pages: no shop button anywhere)
+        const bool on = !pointer_.shown() && ((shop_places_.fresh() && !page) || cont);
+        if (st::pad_debug() && (int(shop_now_.size()) != last_shop_wares_ || nb != last_shop_buttons_ ||
+                                page != last_shop_page_ || on != last_shop_on_)) {
+            std::string w;
+            for (const auto& p : shop_places_.places())
+                w += " (" + std::to_string(int(p.x)) + "," + std::to_string(int(p.y)) + ")";
+            std::fprintf(stderr, "pad: shop: UI %d, %zu wares, at%s%s; %d buttons; page %d; %s (frame %llu)\n", ui,
+                         shop_now_.size(), w.c_str(), shop_places_.fresh() ? "" : " (stale)", nb, page ? 1 : 0,
+                         on ? "on" : "off", (unsigned long long)f);
+            last_shop_wares_ = int(shop_now_.size()), last_shop_buttons_ = nb, last_shop_page_ = page;
+            last_shop_on_ = on;
+        }
+        if (!on) return out;
+        if (cont) {
+            const st::shop::Button& a = shop_arrow_;
+            ntr::ShopWare s;
+            s.box = {a.x0 - 4, a.y0 - 4, a.x1 + 4, a.y1 + 4};
+            s.tap_x = int(a.x0 + a.x1) / 2, s.tap_y = int(a.y0 + a.y1) / 2;
+            s.id = 0xB0770003u, s.flat = true;  // (the page arrow: not an actor)
+            out.push_back(s);
+            return out;
+        }
+        const bool held_up = nb == 1 && st::shop::ware_raised(shop_now_, rest);  // (turned down: Quit alone)
+        for (const auto& p : shop_places_.places()) {
+            if (nb == 2 || held_up) break;  // (one picked up: the buttons alone)
+            ntr::ShopWare s;
+            s.box = {p.x - st::shop::kHalf, p.y - st::shop::kHalf, p.x + st::shop::kHalf, p.y + st::shop::kHalf};
+            s.tap_x = int(std::lround(p.x)), s.tap_y = int(std::lround(p.y)), s.id = p.actor;
+            out.push_back(s);
+        }
+        for (int i = 0; i < nb; i++) {
+            const st::shop::Button& b = shop_buttons_[i];
+            ntr::ShopWare s;
+            s.box = {b.x0, b.y0, b.x1, b.y1};
+            s.tap_x = int(b.x0 + b.x1 - 1) / 2, s.tap_y = int(b.y0 + b.y1 - 1) / 2;
+            // (not actors: Quit, Buy, a picked ware's Quit, a turned-down ware's Quit - each set its own, so the
+            // highlight starts afresh: on Buy, or Quit)
+            s.id = nb == 2 ? (i == 0 ? 0xB0770002u : 0xB0770001u) : held_up ? 0xB0770004u : 0xB0770000u;
+            s.flat = true, s.quit = i == 0;
+            out.push_back(s);
+        }
+        return out;
+    }
+    // What shop_wares() keeps from frame to frame, forgotten when it is not run or the game is restarted or loaded.
+    void shop_reset() { shop_places_.reset(), shop_rest_.reset(), shop_buttons_.reset(), shop_page_.reset(); }
+    std::vector<st::shop::Ware> shop_now_;
+    st::shop::Places shop_places_;
+    st::shop::Rest shop_rest_;
+    st::shop::ButtonHold shop_buttons_;
+    st::shop::PageWait shop_page_;
+    st::shop::Button shop_arrow_;  // (where the page arrow was last seen)
+    int last_shop_wares_ = -1, last_shop_buttons_ = -1;
+    bool last_shop_page_ = false, last_shop_on_ = false;
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
     ntr::ItemAim aim_;
     ntr::ItemHold hold_;  // (the Item hold setting's Toggle)
@@ -3955,6 +4042,7 @@ int main(int argc, char** argv) {
     const bool is_europe = std::strcmp(known->game_code, "BKIP") == 0;  // (German and Italian too)
     Shared shared;
     shared.zelda_ok = zelda_ok;
+    shared.shop_ok = st::shop::usable(known->game_code, known->revision);
     shared.view = settings;
     shared.europe = is_europe;
     shared.rom_patched = rom_patched;
