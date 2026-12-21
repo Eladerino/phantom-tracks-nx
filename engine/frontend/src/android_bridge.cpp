@@ -73,6 +73,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdText)(JNIE
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetShowcase)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::showcase.store(on != JNI_FALSE ? 1 : 0);
+}
 // The Single layout's "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera.
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::one_camera.store(on != JNI_FALSE ? 1 : 0);
@@ -235,6 +239,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFrameRate)(J
     const int idx = std::clamp(int(rateIndex), 0, 5);
     ntr::pad::frame_rate.store(idx);
     ntr::pad::interpolate.store(idx > 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmoothCuts)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::smooth_cuts.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetCinema)(JNIEnv*, jclass, jint bars, jint dof) {

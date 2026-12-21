@@ -331,6 +331,13 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                          s.subtitles,
                          tr("While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.",
                             "Cuando la pantalla superior está oculta, sus diálogos se muestran como subtítulos en la táctil.")));
+    if (s.game == MenuGame::PhantomHourglass) {
+        out.push_back(toggle(kRowShowcase, "display.showcase", tr("Showcase", "Vitrina"), s.showcase,
+                             tr("Your items, treasures, pure metals, spirits and Phantom Hourglass in a side strip while in "
+                                "the Temple of the Ocean King (where the window has room).",
+                                "Tus objetos, tesoros, metales puros, espíritus y el Reloj de Arena Fantasma en una franja "
+                                "lateral dentro del Templo del Rey del Mar (si la ventana tiene espacio).")));
+    }
     {
         // Both games (ph_prompt.hpp, st_prompt.hpp); Phantom Hourglass's is its USA release's only.
         const bool eur_only = s.game == MenuGame::PhantomHourglass && s.europe;
@@ -476,6 +483,10 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "faster. Off: as the game draws it. One frame more lag, and more work.",
                   "Movimiento 3D más fluido: cada escena 3D se mezcla con la anterior para superar los 30 fps del "
                   "juego. No: como lo dibuja el juego. Añade un cuadro de latencia y más carga."));
+    out.push_back(std::move(r));
+    r = choice(kRowSmoothCuts, "graphics.smooth_cuts", "Camera cuts", {"Cut", "Smooth"}, s.smooth_cuts ? 1 : 0,
+               "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+               "the game draws it.");
     out.push_back(std::move(r));
 #ifdef __SWITCH__
     r = choice(kRowWide, "graphics.wide", tr("Widescreen", "Pantalla ancha"), {"4:3"}, 0,
@@ -988,6 +999,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPicture: s.smooth = c == 1; break;
         case kRowHdText: s.hd_text = c == 1; break;
         case kRowSubtitles: s.subtitles = c == 1; break;
+        case kRowShowcase: s.showcase = c == 1; break;
         case kRowMinimap: s.minimap = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
@@ -1036,6 +1048,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFrameRate:
             s.frame_rate = std::clamp(c, 0, 5);
             s.interp = s.frame_rate > 0;
+            break;
+        case kRowSmoothCuts:
+            s.smooth_cuts = c == 1;
             break;
         case kRowWide:
 #ifdef __SWITCH__

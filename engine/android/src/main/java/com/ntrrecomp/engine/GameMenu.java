@@ -1161,6 +1161,12 @@ final class GameMenu {
             prefs.edit().putBoolean("subtitles", on).apply();
             NativeInput.nativeSetSubtitles(on);
         });
+        if (ph) {
+            toggleRow(list, "display.showcase", null, prefs.getBoolean("showcase", false), on -> {
+                prefs.edit().putBoolean("showcase", on).apply();
+                NativeInput.nativeSetShowcase(on);
+            });
+        }
         {
             // (both games; Phantom Hourglass's is its USA release's only: games/ph/frontend/src/ph_prompt.hpp)
             final boolean eurOnly = ph && LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath,
@@ -1258,6 +1264,11 @@ final class GameMenu {
                     prefs.edit().putInt("frame_rate", i).remove("interpolate").apply();
                     NativeInput.nativeSetFrameRate(i);
                     activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
+                });
+        choiceRow(list, "graphics.smooth_cuts", null, new String[] {"Cut", "Smooth"},
+                prefs.getBoolean("smooth_cuts", false) ? 1 : 0, null, i -> {
+                    prefs.edit().putBoolean("smooth_cuts", i == 1).apply();
+                    NativeInput.nativeSetSmoothCuts(i == 1);
                 });
 
         final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();

@@ -112,11 +112,13 @@ public class NtrGameActivity extends SDLActivity {
         args.add("--language");
         args.add(prefs.getString("language", "auto"));
         if (prefs.getBoolean("hd_text", false)) args.add("--hd-text");
+        if (prefs.getBoolean("showcase", false)) args.add("--showcase");
         final int frameRate = ScopedPrefs.getFrameRate(prefs);
         if (frameRate > 0) {
             args.add("--frame-rate");
             args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
         }
+        if (prefs.getBoolean("smooth_cuts", false)) args.add("--smooth-cuts");
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
         if (cinemaBars > 0 || cinemaDof > 0) {
@@ -222,6 +224,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmooth(prefs.getBoolean("smooth", false));
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
+        NativeInput.nativeSetShowcase(prefs.getBoolean("showcase", false));
         NativeInput.nativeSetOneCamera(prefs.getBoolean("one_camera", false));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
@@ -262,6 +265,7 @@ public class NtrGameActivity extends SDLActivity {
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));

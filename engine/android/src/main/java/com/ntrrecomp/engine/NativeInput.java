@@ -52,6 +52,7 @@ public final class NativeInput {
 
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
+    public static native void nativeSetShowcase(boolean on);
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
@@ -125,6 +126,7 @@ public final class NativeInput {
 
     /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
     public static native void nativeSetFrameRate(int rateIndex);
+    public static native void nativeSetSmoothCuts(boolean on);
 
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);

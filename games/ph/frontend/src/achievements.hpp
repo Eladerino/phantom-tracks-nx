@@ -6,6 +6,7 @@
 #include <atomic>
 #include <cstdint>
 #include <filesystem>
+#include <functional>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -44,6 +45,7 @@ using ntr::AchievementView;
 using ntr::AchievementsSnapshot;
 
 struct AchievementToast {
+    int number = 0;  // 1..67, so the banner can show the player's icon for it
     std::string title;
     std::string description;
     int points = 0;
@@ -76,11 +78,31 @@ public:
     // Thread-safe snapshot for PC menu & Android UI.
     AchievementsSnapshot snapshot() const;
 
+    // What the player has, as last read in Adventure (valid false before any): for the showcase.
+    struct Progress {
+        bool valid = false;
+        bool in_totok = false;     // inside the Temple of the Ocean King (kStageTotOK)
+        uint32_t item_flags[4]{};  // ItemManager::mItemFlags (word 0 bit 2 boomerang, 3 shovel, 4 bombs, 5 bow, ...)
+        uint8_t adv15 = 0;         // AdventureFlags byte 15: 0x40 Crimsonine, 0x20 Azurine, 0x80 Aquanine
+        uint32_t sand_frames = 0;  // the Phantom Hourglass's sand (90000 = 25:00)
+        uint32_t sand_left = 0;    // what is left of it (in the temple; else all of it)
+        int8_t treasure[8]{};      // each treasure type's count
+        uint16_t rupees = 0;
+        uint8_t gems[3]{};         // courage, power and wisdom gems, of 20 each
+    };
+    Progress progress() const {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return progress_;
+    }
+
     // Active toast banner (returns false if none is currently displayed).
     bool active_toast(uint64_t now_ms, AchievementToast& out) const;
 
-    // Draw the active golden trophy toast banner at the top of the window (OpenGL / GLES).
-    void draw_toast(GlPresenter& gl, int win_w, int win_h, float ui, uint64_t now_ms) const;
+    // Draw the active golden trophy toast banner at the top of the window (OpenGL / GLES). `icon`, if given, draws the
+    // player's own icon for trophy `number` in the square at (x, y) and returns false when it has none, so the banner
+    // falls back to its drawn trophy.
+    using ToastIcon = std::function<bool(int number, float x, float y, float size)>;
+    void draw_toast(GlPresenter& gl, int win_w, int win_h, float ui, uint64_t now_ms, const ToastIcon& icon = {}) const;
 
     // Static catalog of all 67 achievements.
     static const std::vector<AchievementDef>& catalog();
@@ -201,6 +223,7 @@ private:
     std::vector<int> progress_cur_;
     mutable std::vector<AchievementToast> toast_queue_;
     RuntimeTrackers tr_;
+    Progress progress_;
 };
 
 // The running game's achievements (nullptr when none): the Android app's achievements page reads them.
