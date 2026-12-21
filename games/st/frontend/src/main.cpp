@@ -1514,12 +1514,15 @@ public:
             std::lock_guard<std::mutex> lock(s_.video_mutex);
             menu_open_now = s_.menu_open;
         }
+        const uint32_t open_key = pressed & (ntr::KeyStart | ntr::KeySelect);
         const bool showcase_want = s_.adventure_menu.load() && !s_.europe && !menu_open_now &&
-                                   (pressed & ntr::KeyStart) != 0 && !cutscene && !dialogue && !flute_active &&
+                                   open_key != 0 && !cutscene && !dialogue && !flute_active &&
                                    !s_.adventure_open.load();
+        const st::showcase::Tab showcase_open_tab =
+            (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection : showcase_last_tab_;
         if (showcase_want) {
-            pressed &= ~ntr::KeyStart;
-            held &= ~ntr::KeyStart;
+            pressed &= ~(ntr::KeyStart | ntr::KeySelect);
+            held &= ~(ntr::KeyStart | ntr::KeySelect);
         }
         rt_->set_buttons(held, pressed);
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
@@ -1564,7 +1567,7 @@ public:
                 }
             }
         }
-        if (showcase_want && have_last_) showcase_run(showcase_last_tab_, train);
+        if (showcase_want && have_last_) showcase_run(showcase_open_tab, train);
         pace();
         return !s_.quit.load();
     }
@@ -5691,7 +5694,7 @@ int main(int argc, char** argv) {
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
-        if (menu_open) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
+        if (menu_open || settings.adventure_menu) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
         if (moved_touch) {
             touching = true;
             shared.touch_x = moved_x;
