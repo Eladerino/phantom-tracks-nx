@@ -2,6 +2,7 @@
 #include <cstdio>
 
 #include "button_map.hpp"
+#include "pad_triggers.hpp"
 #include "vehicle_binds.hpp"
 
 static int failures = 0;
@@ -99,7 +100,23 @@ static void test_settings() {
     CHECK(t == default_vehicle_binds(VehicleSet::Boat));
 }
 
+// Android controllers with plain buttons for L2 / R2: their mapping gains the triggers that drive
+static void test_button_triggers() {
+    using ntr::with_button_triggers;
+    CHECK(with_button_triggers("0500,Small Pad,a:b0,leftx:a0,platform:Android,") ==
+          "0500,Small Pad,a:b0,leftx:a0,platform:Android,lefttrigger:b15,righttrigger:b16,");
+    CHECK(with_button_triggers("0500,Pad,a:b0") == "0500,Pad,a:b0,lefttrigger:b15,righttrigger:b16,");
+    const char* axes = "0500,Pad,a:b0,lefttrigger:a4,righttrigger:a5,";
+    CHECK(with_button_triggers(axes) == axes);
+    const char* pro = "0500,Pro,a:b0,lefttrigger:b15,righttrigger:b16,";
+    CHECK(with_button_triggers(pro) == pro);
+    const char* joycon = "0500,Joy-Con (L),leftx:a1,paddle4:b15,";  // (sideways: b15 is a paddle)
+    CHECK(with_button_triggers(joycon) == joycon);
+    CHECK(with_button_triggers("").empty());
+}
+
 int main() {
+    test_button_triggers();
     test_defaults();
     test_bind();
     test_settings();

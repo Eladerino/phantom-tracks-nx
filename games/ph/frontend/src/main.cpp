@@ -85,6 +85,7 @@
 #include "renderer_choice.hpp"
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
+#include "pad_triggers.hpp"
 #include "stylus.hpp"
 #include "touch_turns.hpp"
 #include "perf_log.hpp"
@@ -4661,6 +4662,13 @@ int main(int argc, char** argv) {
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
             if (SDL_GetGamepadID(p) == id) return;
+#ifdef __ANDROID__
+        if (char* m = SDL_GetGamepadMappingForID(id)) {  // (L2 / R2 that are plain buttons: triggers too)
+            const std::string was = m, now = ntr::with_button_triggers(was);
+            SDL_free(m);
+            if (now != was) SDL_SetGamepadMapping(id, now.c_str());
+        }
+#endif
         if (SDL_Gamepad* p = SDL_OpenGamepad(id)) pads.push_back(p);
     };
     int pad_count = 0;
