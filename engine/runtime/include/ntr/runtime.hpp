@@ -212,6 +212,10 @@ struct RuntimeOptions {
     int master_volume = 100;
     int music_volume = 100;
     int sfx_volume = 100;
+    // Native subsystems (Track 2, opt-in): "melonds" (default), "compare", or "native".
+    // Empty reads NTR_SCHED / NTR_SPI from the environment and defaults to "melonds".
+    std::string sched_mode;
+    std::string spi_mode;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;

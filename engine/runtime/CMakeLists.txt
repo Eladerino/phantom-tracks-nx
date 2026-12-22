@@ -10,6 +10,11 @@ add_library(ntr_runtime STATIC
   src/gx_stream.cpp
   src/layer_jobs.cpp
   src/melon_platform.cpp
-  src/savestate.cpp)
+  src/savestate.cpp
+  src/sched.cpp
+  src/sched_owner.cpp
+  src/sched_shadow.cpp
+  src/spi.cpp
+  src/spi_shadow.cpp)
 target_include_directories(ntr_runtime PUBLIC include PRIVATE src)
 target_link_libraries(ntr_runtime PUBLIC melonds_core ntr_common)

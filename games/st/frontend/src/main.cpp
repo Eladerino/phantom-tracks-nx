@@ -4476,6 +4476,12 @@ int main(int argc, char** argv) {
     args.options.sync_cycles = 256, args.options.sync_after_frame = 1200;  // CPU sync interval, after boot
     args.options.mic_fast = true;  // the silent mic auto-sampler natively (the real one on any mismatch)
     args.options.fps_probe = fps_probe_arg;
+#ifdef __ANDROID__
+    if (std::error_code ec; fs::exists(data_dir / "sched_native", ec)) args.options.sched_mode = "native";
+    else if (fs::exists(data_dir / "sched_compare", ec)) args.options.sched_mode = "compare";
+    if (std::error_code ec; fs::exists(data_dir / "spi_native", ec)) args.options.spi_mode = "native";
+    else if (fs::exists(data_dir / "spi_compare", ec)) args.options.spi_mode = "compare";
+#endif
     args.options.gx_probe = gx_probe_arg;
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
