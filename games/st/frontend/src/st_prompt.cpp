@@ -156,9 +156,12 @@ Verb obj_verb(const Peek& peek, uint32_t o, float& head, float& tap_h) {
 }
 
 namespace {
-// An actor to strike, of this size: alive and shown, not grabbed, with a sphere a hit finds. The game keeps no mark of an
-// enemy that is known here, so it is whoever the prompt has no verb for, less what lies about, rolls or flies: drops, bombs,
-// boulders and Link's own shots (their IDs in zeldaret/st's ActorTable.inl).
+// An actor to strike, of this size: alive and shown, not grabbed, with a sphere a hit finds, and flag 0x40. That flag is
+// measured, not named in zeldaret/st: in 22 dungeon rooms and 23 saves the ChuChus, Keese, rats, Octoroks and the like all
+// had it, and no person, talk spot, door or the room's own unseen logic did (which lies in the middle of a room, "shown" and
+// with a sphere: A went for it before the person beside it). An enemy without it is still the pad's own aim's, with no
+// target near. Less what lies about, rolls or flies: drops, bombs, boulders and Link's own shots (their IDs in
+// ActorTable.inl).
 bool strikeable(const Peek& peek, uint32_t a, const Release& rel, float& size) {
     static constexpr uint32_t kThings[] = {
         fcc('R', 'U', 'P', 'E'), fcc('H', 'E', 'R', 'T'), fcc('S', 'P', 'A', 'R'), fcc('S', 'P', 'B', 'M'),
@@ -167,7 +170,7 @@ bool strikeable(const Peek& peek, uint32_t a, const Release& rel, float& size) {
         fcc('I', 'T', 'W', 'P'), fcc('E', 'V', 'I', 'C'), fcc('N', 'A', 'V', 'I'), fcc('K', 'E', 'Y', 'N'),
         fcc('K', 'E', 'Y', 'B'), fcc('K', 'E', 'Y', 'T'), fcc('S', 'Z', 'K', 'U'), fcc('R', 'L', 'S', 'T')};
     const uint32_t prof = peek(a + 0x90), sphere = peek(a + 0x30);
-    if ((peek(a + 0x58) & 0x103) != 3 || !in_ram(prof) || !in_ram(sphere)) return false;
+    if ((peek(a + 0x58) & 0x143) != 0x43 || !in_ram(prof) || !in_ram(sphere)) return false;
     const uint32_t id = peek(prof + 0x20);
     for (const uint32_t t : kThings)
         if (id == t) return false;

@@ -152,6 +152,20 @@ int main() {
     // A candle is blown at, which no tap does: A is the pads' own aim's, an enemy's or a step's.
     start(), put(kCandle + 0x18, 1.0, 0), actor(2, 2.0, 40);
     CHECK(taps(2.0, 40));
+    // An enemy against his side or his back is struck; not one a step off there or on another level, nor a rupee there. One
+    // ahead of him, as near, comes first.
+    for (const double deg : {62.0, -90.0, 180.0}) {
+        start(), actor(2, 1.2, deg);
+        CHECK(taps(1.2, deg));
+        start(), actor(2, 1.9, deg);
+        CHECK(!taps(1.9, deg));
+        start(), actor(0, 1.2, deg);
+        CHECK(!taps(1.2, deg));
+        start(), actor(2, 1.2, deg), wf(0x02300800 + 0x4C, -1.2);
+        CHECK(!taps(1.2, deg));
+        start(), actor(2, 0.5, deg), actor(2, 1.3, 0);
+        CHECK(taps(1.3, 0));
+    }
     // The Europe release: the pads' own aim alone.
     padhooks::set_release(true);
     start(), put(kPot + 0x18, 1.2, 0), actor(5, 2.5, 20);

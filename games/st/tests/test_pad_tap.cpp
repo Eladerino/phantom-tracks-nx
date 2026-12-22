@@ -86,7 +86,7 @@ static void place(uint32_t at, double x, double z) {
 }
 // An enemy: an actor with a hit sphere (its middle half a unit up) and no verb of the prompt's.
 static void add_enemy(double x, double z) {
-    add_actor("ENEM"), place(kActorAt, x, z);
+    add_actor("ENEM"), place(kActorAt, x, z), wr(kActorAt + 0x58, 0x43, 4);
     wr(kActorAt + 0x30, kActorAt + 0x300, 4), wr(kActorAt + 0x304, 2048, 4), wr(kActorAt + 0x30C, 1024, 4);
 }
 static void add_object() {
@@ -269,6 +269,16 @@ int main() {
     start(), add_enemy(0, 1), wr(kActorAt + 0x220, fcc("RUPE"), 4), add_object(), place(kObjectAt, 0.6, 1.2);
     CHECK(lands(press(), kLinkX + 10, kLinkY + 19 - 6));
     start(), add_enemy(0, 1), wr(kActorAt + 0x220, fcc("RUPE"), 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // The room's own unseen logic, in front of him: not an enemy before the pot beside it, and alone nothing to walk to.
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    add_object(), place(kObjectAt, 1.1, 1.0);
+    CHECK(lands(press(), kLinkX + 18, kLinkY + 16 - 6));
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 30));
+    // An enemy without the mark is still struck when there is nothing else.
+    start(), add_enemy(0, 1), wr(kActorAt + 0x58, 3, 4);
     CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
 
     // A rock in reach but off the touch screen: in front of him instead.

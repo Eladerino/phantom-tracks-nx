@@ -188,8 +188,10 @@ int g_facing = -1;  // the way he faces there (0 down the screen, 0x4000 right);
 // <= 0: none), mFlags +0x58 (Alive 1, Visible 2). Link and Phantom Zelda are players (PlayerActorBase, not an Actor:
 // include/Player), never in this table, so A is never for her.
 constexpr uint32_t kActorManager = 0x027E0CE4;
-constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58;
+constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58, kActorProfile = 0x90;
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// 'MLCK': the room's own logic, five of them unseen in the middle of a room, "shown" and with a hit sphere all the same.
+constexpr uint32_t kRoomLock = 0x4D4C434B;
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
 
@@ -219,9 +221,11 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
         const double size = double(int32_t(ntr_rd32(c, sphere + 0xC)));
         if (d < 1.0 || d > 7.0 * 4096) continue;
         const double cosine = (dx * fx + dz * fz) / d, edge = d - std::max(0.0, size);
+        const uint32_t prof = ntr_rd32(c, a + kActorProfile), id = guest(prof) ? ntr_rd32(c, prof + 0x20) : 0;
+        if (id == kRoomLock) continue;
         if (g_debug)
-            std::fprintf(stderr, "pad: A sees an actor (vtable %08x) at %.2f units (sphere %.2f), %.0f degrees off\n",
-                         unsigned(ntr_rd32(c, a)), d / 4096.0, size / 4096.0,
+            std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (sphere %.2f), %.0f degrees off\n", char(id >> 24),
+                         char(id >> 16), char(id >> 8), char(id), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
         if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
         const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
