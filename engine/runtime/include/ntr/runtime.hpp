@@ -21,6 +21,8 @@ struct GameCode {
     size_t function_count = 0;
     const NtrOverlayInfo* overlays = nullptr;
     size_t overlay_count = 0;
+    const NtrFuncEntry* arm7_functions = nullptr;
+    size_t arm7_function_count = 0;
 };
 
 // DS buttons (KEYINPUT bit order, with X and Y following L).
@@ -178,6 +180,8 @@ struct RuntimeOptions {
     bool trace_calls = false;
     bool trace_threads = false;
     bool perf = false;         // log emulation cost and interpreter use every 60 frames
+    std::string interp_census_path;  // optional output path (or env NTR_INTERP_CENSUS) for interpreter attribution census
+    bool arm7_recomp = false;  // opt-in recompiled ARM7 (env NTR_ARM7=recomp|interp, Android files/arm7_recomp); default off
     bool fps_probe = false;    // log how often the game makes a new 3D frame, display capture and 3D screen use
     int clock = -2;            // the DS's clock at start (Runtime::set_clock: -2 kClockLeft)
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
