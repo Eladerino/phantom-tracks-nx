@@ -45,6 +45,11 @@ add_executable(test_launcher_cli ${NTR_ENGINE_DIR}/tests/test_launcher_cli.cpp)
 target_include_directories(test_launcher_cli PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME launcher_cli COMMAND test_launcher_cli)
 
+# The launcher's launch options (frontend/src/launch_options.hpp, header only, GitHub issue #316).
+add_executable(test_launch_options ${NTR_ENGINE_DIR}/tests/test_launch_options.cpp)
+target_include_directories(test_launch_options PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME launch_options COMMAND test_launch_options)
+
 # Portable mode (frontend/src/suite_paths.hpp, header only): which data folder the launcher uses, the copy into it.
 add_executable(test_suite_paths ${NTR_ENGINE_DIR}/tests/test_suite_paths.cpp)
 target_include_directories(test_suite_paths PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
