@@ -135,6 +135,16 @@ struct Write {
 };
 std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count);
 
+// The HUD keeps the item's big picture (the orange one while the item is out) of its own, loaded when the game itself
+// changes the item: UICounter_Items::func_ov031_0210f7e4 notes the item at +0x190 and sets +0x194, and its next update
+// loads the picture. The same two writes, for an item just equipped. `ui_counters` and `items_vtable` are
+// st::addresses()'s; nothing to write (count 0) where that HUD is not up (the train, a scene changing: it loads the
+// picture itself when it is made).
+constexpr uint32_t kUiItems = 0x44;                               // UICounterManager::mpItems
+constexpr uint32_t kUiItemPicture = 0x190, kUiItemLoad = 0x194;  // (+0x195 is another flag, kept)
+std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32, int item, uint32_t ui_counters,
+                                 uint32_t items_vtable, int& count);
+
 // ---- tabbed panel layout & input (640 x 360 canvas, matching PH Adventure Menu) ----------------------------------------
 enum class Tab : int { Items, Collection, Map, RailMap, Saves, Count };
 const char* tab_name(Tab t);

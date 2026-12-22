@@ -36,6 +36,9 @@ struct Addresses {
     // The developer warp's "Go now" (st_warp.hpp): the warp handler a door calls, func_ov000_02071000 (zeldaret/st
     // config/<release>/arm9/overlays/ov000/symbols.txt).
     uint32_t warp_handler;
+    // The item in hand on the HUD (st_showcase.hpp, icon_writes): gpUICounterManager (ov024) and the vtable pointer its
+    // UICounter_Items holds (_ZTV15UICounter_Items + 8, ov031; symbols.txt of each release).
+    uint32_t ui_counters, ui_items_vtable;
 };
 
 // The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.

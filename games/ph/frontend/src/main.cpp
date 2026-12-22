@@ -1829,6 +1829,7 @@ public:
                 int n = 0;
                 const auto writes = adv::equip_writes(adv_inv_, out.item, n);
                 for (int i = 0; i < n; i++) rt_->poke32(writes[size_t(i)].address, writes[size_t(i)].value);
+                if (n) ph::padhooks::load_item_picture(out.item);
                 if (n) std::fprintf(stderr, "adventure menu: %s in hand\n", adv::item_name(out.item));
                 adv_inv_ = adv::read(peek);
             } else if (out.action != adv::Action::None) {

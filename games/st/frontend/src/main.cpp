@@ -1753,6 +1753,12 @@ public:
                 int n = 0;
                 const auto writes = sc::equip_writes(showcase_inv_, out.item, n);
                 for (int i = 0; i < n; i++) rt_->poke32(writes[size_t(i)].address, writes[size_t(i)].value);
+                if (n) {  // (its picture on the HUD too)
+                    int icons = 0;
+                    const auto icon = sc::icon_writes(peek, out.item, st::addresses().ui_counters,
+                                                      st::addresses().ui_items_vtable, icons);
+                    for (int i = 0; i < icons; i++) rt_->poke32(icon[size_t(i)].address, icon[size_t(i)].value);
+                }
                 if (n) std::fprintf(stderr, "showcase: equipped %s\n", sc::item_name(out.item));
                 showcase_inv_ = sc::read(peek, misc_ptr);
             } else if (out.action == sc::Action::PlaySong) {

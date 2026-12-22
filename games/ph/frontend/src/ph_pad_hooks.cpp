@@ -30,11 +30,14 @@ struct Addresses {
     // The same two calls in LinkStateFollow (ov005): the non-block arrow hold, a wall lever's pull (ph_pad_lever).
     // The check and CheckNotTouching are the very functions above, so only the sites are their own.
     uint32_t lever_site, lever_hold_site;
+    uint32_t item_picture;  // func_ov014_021537c8(item): loads the item button's big picture (Thumb)
 };
 constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C,
-                            0x0202B8E0, 0x02034B4C, 0x0210B0E4, 0x020B0718, 0x0210B284, 0x020B0A54, 0x0210BBC8, 0x0210BD74};
+                            0x0202B8E0, 0x02034B4C, 0x0210B0E4, 0x020B0718, 0x0210B284, 0x020B0A54, 0x0210BBC8, 0x0210BD74,
+                            0x02153724};
 constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C,
-                            0x0202B8F8, 0x02034B90, 0x0210B164, 0x020B0778, 0x0210B304, 0x020B0AB4, 0x0210BC48, 0x0210BDF4};
+                            0x0202B8F8, 0x02034B90, 0x0210B164, 0x020B0778, 0x0210B304, 0x020B0AB4, 0x0210BC48, 0x0210BDF4,
+                            0x021537C8};
 const Addresses* A = &kUsa;
 
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
@@ -72,6 +75,7 @@ bool g_adventure_select = false;  // Select opens the adventure menu, not the ga
 bool g_adventure_selected = false;  // ... and it was pressed  // the game reads its buttons as a clean dump does (a patched ROM's own checks set aside)
 float g_stick_x = 0, g_stick_y = 0;  // the analog stick, when pushed past kStickDead (else 0 0)
 constexpr float kStickDead = 0.25f, kStickWalk = 0.6f;
+int g_item_picture = -1;            // the item whose big picture is to be loaded (load_item_picture); -1 none
 bool g_debug = std::getenv("PH_PAD_DEBUG") != nullptr;  // (A's presses and taps in the log)
 uint32_t g_held = 0;
 uint64_t g_frame = 0;
@@ -256,6 +260,7 @@ void set_active(bool on) { g_active = on; }
 void set_clean_keys(bool on) { g_clean_keys = on; }
 void set_adventure_select(bool on) { g_adventure_select = on; }
 bool take_adventure_select() { return std::exchange(g_adventure_selected, false); }
+void load_item_picture(int item) { g_item_picture = item; }
 void set_debug(bool on) { g_debug = on; }
 bool debug() { return g_debug; }
 
@@ -671,7 +676,13 @@ void tst(NtrCpu* c, uint32_t value, uint32_t mask, bool rotated) {
 
 // Each frame's buttons: on a frame the game skips (r2 set), no new presses or releases (func_02037480), and no read.
 // (The patch reads them on every frame.)
+// The game's main loop is here once a frame, with nothing else of the frame begun: the place for load_item_picture's call.
 extern "C" int ph_keys_read(NtrCpu* c) {
+    if (const int item = std::exchange(g_item_picture, -1); item >= 0) {
+        const bool there = item_picture_loader_at([c](uint32_t a) { return ntr_rd32(c, a); }, A->item_picture);
+        if (there) call_kept(c, A->item_picture | 1u, uint32_t(item));
+        if (g_debug) std::fprintf(stderr, "item picture: %d %s\n", item, there ? "loaded" : "not loaded (no item screen here)");
+    }
     if (!g_clean_keys || R(2) == 0) return 0;
     ntr_wr16(c, R(0) + 2, 0);
     ntr_wr16(c, R(0) + 4, 0);
