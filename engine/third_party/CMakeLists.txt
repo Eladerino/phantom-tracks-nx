@@ -395,8 +395,211 @@ ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++
 ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
 file(READ ${MS}/SPU.cpp spu_src)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
-ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
-  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
+# SPU.cpp: host-only master and per-channel gain scaling (audio_gain.hpp) plus event batching (spu_batch).
+# Guest mixer left/right (and SPU Capture) are never modified so guest state stays exact.
+ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n" [=[
+int FfccSpuBatch = 1; // ffcc patch (spu_batch)
+static bool FfccSpuInner = false;
+bool FfccAudioPerChannel = false; // ffcc patch (audio_gain)
+u32 FfccAudioMasterGainQ16 = 65536u;
+u32 FfccAudioChannelGainQ16[16] = {
+    65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u,
+    65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u
+};
+void* FfccAudioContext = nullptr;
+void (*FfccAudioTickHook)(void*) = nullptr;
+void (*FfccAudioKeyOnHook)(void*, int ch, u32 src_addr) = nullptr;
+static inline s32 FfccScaleAudio(s32 sample, u32 gain_q16)
+{
+    return gain_q16 == 65536u ? sample : (s32)(((s64)sample * gain_q16) / 65536);
+}
+
+void SPU::Mix(u32 spucycles)
+{
+    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event
+    {
+        FfccSpuInner = true;
+        const int ffcc_n = FfccSpuBatch;
+        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);
+        FfccSpuInner = false;
+        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);
+        return;
+    }
+    if (FfccAudioTickHook) FfccAudioTickHook(FfccAudioContext); // ffcc patch (audio_gain)
+]=])
+ffcc_patch(spu_src SPU.cpp [=[
+    if (Cnt & (1<<15))
+    {
+        s32 ch0 = Channels[0].DoRun(spucycles);
+        s32 ch1 = Channels[1].DoRun(spucycles);
+        s32 ch2 = Channels[2].DoRun(spucycles);
+        s32 ch3 = Channels[3].DoRun(spucycles);
+
+        // TODO: addition from capture registers
+        Channels[0].PanOutput(ch0, left, right);
+        Channels[2].PanOutput(ch2, left, right);
+
+        if (!(Cnt & (1<<12))) Channels[1].PanOutput(ch1, left, right);
+        if (!(Cnt & (1<<13))) Channels[3].PanOutput(ch3, left, right);
+
+        for (int i = 4; i < 16; i++)
+        {
+            SPUChannel* chan = &Channels[i];
+
+            s32 channel = chan->DoRun(spucycles);
+            chan->PanOutput(channel, left, right);
+        }
+]=] [=[
+    s32 ffcc_hleft = 0, ffcc_hright = 0; // ffcc patch (audio_gain)
+    const bool ffcc_per_ch = FfccAudioPerChannel;
+    if (Cnt & (1<<15))
+    {
+        if (FfccAudioKeyOnHook)
+            for (int ffcc_i = 0; ffcc_i < 16; ffcc_i++)
+                if (Channels[ffcc_i].KeyOn) FfccAudioKeyOnHook(FfccAudioContext, ffcc_i, Channels[ffcc_i].SrcAddr);
+        s32 ch0 = Channels[0].DoRun(spucycles);
+        s32 ch1 = Channels[1].DoRun(spucycles);
+        s32 ch2 = Channels[2].DoRun(spucycles);
+        s32 ch3 = Channels[3].DoRun(spucycles);
+
+        // TODO: addition from capture registers
+        Channels[0].PanOutput(ch0, left, right);
+        Channels[2].PanOutput(ch2, left, right);
+        if (ffcc_per_ch)
+        {
+            Channels[0].PanOutput(FfccScaleAudio(ch0, FfccAudioChannelGainQ16[0]), ffcc_hleft, ffcc_hright);
+            Channels[2].PanOutput(FfccScaleAudio(ch2, FfccAudioChannelGainQ16[2]), ffcc_hleft, ffcc_hright);
+        }
+
+        if (!(Cnt & (1<<12)))
+        {
+            Channels[1].PanOutput(ch1, left, right);
+            if (ffcc_per_ch) Channels[1].PanOutput(FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]), ffcc_hleft, ffcc_hright);
+        }
+        if (!(Cnt & (1<<13)))
+        {
+            Channels[3].PanOutput(ch3, left, right);
+            if (ffcc_per_ch) Channels[3].PanOutput(FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]), ffcc_hleft, ffcc_hright);
+        }
+
+        for (int i = 4; i < 16; i++)
+        {
+            SPUChannel* chan = &Channels[i];
+
+            s32 channel = chan->DoRun(spucycles);
+            chan->PanOutput(channel, left, right);
+            if (ffcc_per_ch) chan->PanOutput(FfccScaleAudio(channel, FfccAudioChannelGainQ16[i]), ffcc_hleft, ffcc_hright);
+        }
+]=])
+ffcc_patch(spu_src SPU.cpp [=[
+        switch (Cnt & 0x0300)
+        {
+        case 0x0000: // left mixer
+            leftoutput = left;
+            break;
+        case 0x0100: // channel 1
+            {
+                s32 pan = 128 - Channels[1].Pan;
+                leftoutput = ((s64)ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0200: // channel 3
+            {
+                s32 pan = 128 - Channels[3].Pan;
+                leftoutput = ((s64)ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0300: // channel 1+3
+            {
+                s32 pan1 = 128 - Channels[1].Pan;
+                s32 pan3 = 128 - Channels[3].Pan;
+                leftoutput = (((s64)ch1 * pan1) >> 10) + (((s64)ch3 * pan3) >> 10);
+            }
+            break;
+        }
+
+        switch (Cnt & 0x0C00)
+        {
+        case 0x0000: // right mixer
+            rightoutput = right;
+            break;
+        case 0x0400: // channel 1
+            {
+                s32 pan = Channels[1].Pan;
+                rightoutput = ((s64)ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0800: // channel 3
+            {
+                s32 pan = Channels[3].Pan;
+                rightoutput = ((s64)ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0C00: // channel 1+3
+            {
+                s32 pan1 = Channels[1].Pan;
+                s32 pan3 = Channels[3].Pan;
+                rightoutput = (((s64)ch1 * pan1) >> 10) + (((s64)ch3 * pan3) >> 10);
+            }
+            break;
+        }
+]=] [=[
+        s32 ffcc_ch1 = ffcc_per_ch ? FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]) : ch1;
+        s32 ffcc_ch3 = ffcc_per_ch ? FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]) : ch3;
+        switch (Cnt & 0x0300)
+        {
+        case 0x0000: // left mixer
+            leftoutput = ffcc_per_ch ? ffcc_hleft : left;
+            break;
+        case 0x0100: // channel 1
+            {
+                s32 pan = 128 - Channels[1].Pan;
+                leftoutput = ((s64)ffcc_ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0200: // channel 3
+            {
+                s32 pan = 128 - Channels[3].Pan;
+                leftoutput = ((s64)ffcc_ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0300: // channel 1+3
+            {
+                s32 pan1 = 128 - Channels[1].Pan;
+                s32 pan3 = 128 - Channels[3].Pan;
+                leftoutput = (((s64)ffcc_ch1 * pan1) >> 10) + (((s64)ffcc_ch3 * pan3) >> 10);
+            }
+            break;
+        }
+
+        switch (Cnt & 0x0C00)
+        {
+        case 0x0000: // right mixer
+            rightoutput = ffcc_per_ch ? ffcc_hright : right;
+            break;
+        case 0x0400: // channel 1
+            {
+                s32 pan = Channels[1].Pan;
+                rightoutput = ((s64)ffcc_ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0800: // channel 3
+            {
+                s32 pan = Channels[3].Pan;
+                rightoutput = ((s64)ffcc_ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0C00: // channel 1+3
+            {
+                s32 pan1 = Channels[1].Pan;
+                s32 pan3 = Channels[3].Pan;
+                rightoutput = (((s64)ffcc_ch1 * pan1) >> 10) + (((s64)ffcc_ch3 * pan3) >> 10);
+            }
+            break;
+        }
+]=])
+ffcc_patch(spu_src SPU.cpp "    leftoutput = ((s64)leftoutput * MasterVolume) >> 7;\n    rightoutput = ((s64)rightoutput * MasterVolume) >> 7;\n"
+  "    if (FfccAudioMasterGainQ16 != 65536u) // ffcc patch (audio_gain)\n    {\n        leftoutput = FfccScaleAudio(leftoutput, FfccAudioMasterGainQ16);\n        rightoutput = FfccScaleAudio(rightoutput, FfccAudioMasterGainQ16);\n    }\n    leftoutput = ((s64)leftoutput * MasterVolume) >> 7;\n    rightoutput = ((s64)rightoutput * MasterVolume) >> 7;\n")
 ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
   "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
 ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)

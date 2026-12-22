@@ -208,6 +208,10 @@ struct RuntimeOptions {
     // (melonDS ffcc patch). Off by default; the runtime re-validates the sampler's layout every frame
     // and runs the real handler on any mismatch or on mic input.
     bool mic_fast = false;
+    // Host-only audio output gain percentages (0..100, default 100 = neutral; never modifies guest SPU capture).
+    int master_volume = 100;
+    int music_volume = 100;
+    int sfx_volume = 100;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
@@ -292,6 +296,12 @@ public:
     virtual void set_cinema(int bars, int depth_of_field) {
         (void)bars;
         (void)depth_of_field;
+    }
+    // Host-only audio gain sliders (0..100%, thread-safe from main/UI thread; smoothed over ~10 ms in SPU mix).
+    virtual void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) {
+        (void)master_percent;
+        (void)music_percent;
+        (void)sfx_percent;
     }
 };
 

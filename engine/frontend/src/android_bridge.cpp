@@ -66,6 +66,16 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmooth)(JNIE
     ntr::pad::smooth.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetScreenFilter)(JNIEnv*, jclass, jint filter,
+                                                                                 jint strength) {
+    ntr::pad::screen_filter.store(std::clamp(int(filter), 0, 10));
+    ntr::pad::filter_strength.store(std::clamp(int(strength), 0, 100));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMasterVolume)(JNIEnv*, jclass, jint percent) {
+    ntr::pad::master_volume.store(std::clamp(int(percent), 0, 100));
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdText)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::hd_text.store(on != JNI_FALSE ? 1 : 0);
 }

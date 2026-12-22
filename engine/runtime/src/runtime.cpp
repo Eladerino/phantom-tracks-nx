@@ -19,6 +19,7 @@
 #include "SPU.h"
 #include "gx_hook.hpp"
 #include "ntr/hash.hpp"
+#include "ntr/log_redaction.hpp"
 #include "ntr/rom.hpp"
 #include "runtime_internal.hpp"
 
@@ -30,6 +31,12 @@ extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, option rtc_batch)
 extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, option spu_batch)
 extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, option spi_instant)
 extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, option mic_fast)
+extern bool FfccAudioPerChannel;
+extern u32 FfccAudioMasterGainQ16;
+extern u32 FfccAudioChannelGainQ16[16];
+extern void* FfccAudioContext;
+extern void (*FfccAudioTickHook)(void*);
+extern void (*FfccAudioKeyOnHook)(void*, int ch, u32 src_addr);
 }
 
 namespace ntr {
@@ -37,10 +44,19 @@ namespace ntr {
 using melonDS::CPUExecuteMode;
 
 void log(const char* fmt, ...) {
-    va_list ap;
+    va_list ap, again;
     va_start(ap, fmt);
-    std::vfprintf(stderr, fmt, ap);
+    va_copy(again, ap);
+    const int n = std::vsnprintf(nullptr, 0, fmt, ap);
     va_end(ap);
+    if (n > 0) {
+        std::string line(size_t(n) + 1, '\0');
+        std::vsnprintf(line.data(), line.size(), fmt, again);
+        line.pop_back();
+        const std::string safe = redact_log_line(std::move(line));
+        std::fwrite(safe.data(), 1, safe.size(), stderr);
+    }
+    va_end(again);
     std::fflush(stderr);
 }
 
@@ -53,6 +69,8 @@ const char* last_fatal() { return g_last_fatal; }
     va_start(ap, fmt);
     std::vsnprintf(g_last_fatal, sizeof g_last_fatal, fmt, ap);
     va_end(ap);
+    const std::string safe = redact_log_line(g_last_fatal);
+    std::snprintf(g_last_fatal, sizeof g_last_fatal, "%s", safe.c_str());
     std::fprintf(stderr, "fatal: %s\n", g_last_fatal);
     std::fflush(stderr);
     std::abort();
@@ -96,6 +114,17 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
+    audio_gain_.set_gains(options.master_volume, options.music_volume, options.sfx_volume);
+    melonDS::FfccAudioPerChannel = false;
+    melonDS::FfccAudioMasterGainQ16 = 65536u;
+    melonDS::FfccAudioContext = &audio_gain_;
+    melonDS::FfccAudioTickHook = [](void* self) {
+        static_cast<AudioGainController*>(self)->tick(
+            melonDS::FfccAudioMasterGainQ16, melonDS::FfccAudioPerChannel, melonDS::FfccAudioChannelGainQ16);
+    };
+    melonDS::FfccAudioKeyOnHook = [](void* self, int ch, u32 src_addr) {
+        static_cast<AudioGainController*>(self)->on_key_on(ch, src_addr);
+    };
     melonDS::NDSArgs args;
     args.JIT = std::nullopt;
     args.OutputSampleRate = 48000.0;
@@ -182,6 +211,13 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
 RuntimeImpl::~RuntimeImpl() {
     melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
     melonDS::FfccPost3DContext = nullptr;
+    if (melonDS::FfccAudioContext == &audio_gain_) {
+        melonDS::FfccAudioTickHook = nullptr;
+        melonDS::FfccAudioKeyOnHook = nullptr;
+        melonDS::FfccAudioContext = nullptr;
+        melonDS::FfccAudioPerChannel = false;
+        melonDS::FfccAudioMasterGainQ16 = 65536u;
+    }
     if (!options.profile_path.empty()) {
         if (FILE* f = std::fopen(options.profile_path.c_str(), "w")) {
             std::fprintf(f, "# address first_frame last_frame calls cycles (%llu frames)\n", (unsigned long long)frames_);

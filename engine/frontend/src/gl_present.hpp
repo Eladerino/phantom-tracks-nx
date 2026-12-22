@@ -16,6 +16,7 @@
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
 #include "rom_sprites.hpp"
+#include "screen_filter.hpp"
 
 namespace ntr {
 
@@ -37,6 +38,10 @@ public:
 
     // One displayed frame: begin, draw, end (shows it).
     void begin(int width, int height);  // window pixels
+    void set_screen_filter(ScreenFilter filter, float strength) {
+        screen_filter_ = filter;
+        filter_strength_ = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
+    }
     // Layer 0 top, 1 bottom. `wide`: a widescreen picture's wide screen is shown whole (else its middle 256 pixels).
     // `held`: that screen's picture kept by hold_wide() instead (whole), not this frame's.
     // `v0`, `v1`: vertical UV crop bounds (0..1); `c0`, `c1` the same across, of the picture shown (its 256 pixels, or
@@ -145,6 +150,15 @@ public:
     bool read_continue_screen(const ntr::Frame& frame, int layer, std::vector<uint32_t>& out, int& width, int& height);
 
 private:
+    struct FilterProgram {
+        unsigned program = 0;
+        int u_view = -1, u_shift = -1, u_tex = -1, u_layer = -1, u_swap = -1, u_fade = -1;
+        int u_src = -1, u_grid = -1, u_dst = -1, u_opts = -1, u_crop = -1, u_tex_info = -1;
+        bool tried = false;
+    };
+    const FilterProgram* ensure_filter_program(ScreenFilter filter);
+    bool draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
+                              int grid_w, int grid_h, float layer_idx, int swap);
     void begin_to(unsigned framebuffer, int width, int height);  // begin(), into the window (0) or a framebuffer
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
@@ -207,8 +221,12 @@ private:
     mutable bool checked_frame_texture_valid_ = true;
     int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_color_ = -1, u_tex_ = -1, u_font_ = -1;
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
-    float shift_ = 0;  // (ui_layer's dy)
+    float shift_ = 0, fade_ = 1.0f;  // (ui_layer's dy and fade)
     int width_ = 1, height_ = 1;
+    bool offscreen_ = false;
+    ScreenFilter screen_filter_ = ScreenFilter::None;
+    float filter_strength_ = 1.0f;
+    FilterProgram filter_programs_[kScreenFilterCount]{};
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)

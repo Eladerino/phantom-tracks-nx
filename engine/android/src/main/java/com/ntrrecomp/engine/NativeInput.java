@@ -128,6 +128,12 @@ public final class NativeInput {
     public static native void nativeSetFrameRate(int rateIndex);
     public static native void nativeSetSmoothCuts(boolean on);
 
+    /** Screen post-processing filter (0 None..10 DS Colour) and effect strength (0..100%). */
+    public static native void nativeSetScreenFilter(int filter, int strength);
+
+    /** Host master audio volume (0..100%). */
+    public static native void nativeSetMasterVolume(int percent);
+
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
 
