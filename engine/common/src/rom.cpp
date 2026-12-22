@@ -156,8 +156,34 @@ Arm9Image Rom::load_arm7() const {
     return load_static(header_.arm7_rom_offset, header_.arm7_size, header_.arm7_ram_addr, header_.arm7_entry, "ARM7");
 }
 
-// The ARM9 and ARM7 binaries share the SDK's layout: module params (found by the "nitrocode" pair), an optional
-// BLZ-compressed static part, and autoload blocks copied to their run addresses by the startup code.
+namespace {
+
+// NitroSDK's ARM7 startup code has the same module params (autoload list, its end, autoload data, bss start and end) but
+// no "nitrocode" pair after them, so they are found by what they must describe: a list of whole 12-byte entries inside
+// the image, right after the data the entries add up to. Returns the offset, or 0.
+size_t find_plain_params(std::span<const uint8_t> raw, uint32_t ram_addr) {
+    const uint64_t end = uint64_t(ram_addr) + raw.size();
+    auto inside = [&](uint32_t a) { return a >= ram_addr && a <= end && !(a & 3); };
+    for (size_t off = 4; off + 0x14 <= std::min<size_t>(raw.size(), 0x1000); off += 4) {
+        const uint32_t list = rd32(raw, off), list_end = rd32(raw, off + 4), start = rd32(raw, off + 8);
+        if (!inside(list) || !inside(list_end) || !inside(start) || start >= list || list_end <= list) continue;
+        if ((list_end - list) % 12 || rd32(raw, off + 0x0C) > rd32(raw, off + 0x10)) continue;
+        uint64_t total = 0;
+        bool ok = true;
+        for (uint32_t e = list; e < list_end && ok; e += 12) {
+            const uint32_t run = rd32(raw, e - ram_addr);
+            ok = run >= 0x02000000u && run < 0x04000000u;
+            total += rd32(raw, e - ram_addr + 4);
+        }
+        if (ok && start + total == list) return off;
+    }
+    return 0;
+}
+
+}  // namespace
+
+// The ARM9 and ARM7 binaries share the SDK's layout: module params (found by the "nitrocode" pair where there is one),
+// an optional BLZ-compressed static part, and autoload blocks copied to their run addresses by the startup code.
 Arm9Image Rom::load_static(uint32_t rom_offset, uint32_t size, uint32_t ram_addr, uint32_t entry, const char* what) const {
     Arm9Image img;
     img.ram_addr = ram_addr;
@@ -173,6 +199,7 @@ Arm9Image Rom::load_static(uint32_t rom_offset, uint32_t size, uint32_t ram_addr
             break;
         }
     }
+    const bool plain = !found && (found = find_plain_params(raw, ram_addr)) != 0;
     if (!found) throw RomError(std::string(what) + " module params not found");
     Arm9ModuleParams& p = img.params;
     p.offset = uint32_t(found);
@@ -181,8 +208,10 @@ Arm9Image Rom::load_static(uint32_t rom_offset, uint32_t size, uint32_t ram_addr
     p.autoload_start = rd32(raw, found + 0x08);
     p.bss_start = rd32(raw, found + 0x0C);
     p.bss_end = rd32(raw, found + 0x10);
-    p.compressed_static_end = rd32(raw, found + 0x14);
-    p.sdk_version = rd32(raw, found + 0x18);
+    if (!plain) {  // (the short form ends at the bss)
+        p.compressed_static_end = rd32(raw, found + 0x14);
+        p.sdk_version = rd32(raw, found + 0x18);
+    }
 
     if (p.compressed_static_end) {
         uint32_t clen = p.compressed_static_end - img.ram_addr;

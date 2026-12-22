@@ -19,10 +19,12 @@ constexpr int kModMain = 0;
 constexpr int kModItcm = 1;
 constexpr int kModDtcm = 2;
 constexpr int kModArm7 = 3;
-// ARM7 (ARMv4T; Module::v4): kModArm7 is the ARM7 binary's autoload (its main code), kModArm7Static the part that stays
-// at the load address (startup).
+// ARM7 (ARMv4T; Module::v4): kModArm7 is the ARM7 binary's first autoload (its main code, in WRAM), kModArm7Static the
+// part that stays at the load address (startup), kModArm7Extra + n its further autoloads (the wireless code, in main RAM).
 constexpr int kModArm7Static = 5;
-inline bool is_arm7(int module) { return module == kModArm7 || module == kModArm7Static; }
+constexpr int kModArm7Extra = 6;
+constexpr int kModArm7End = 10;  // (exclusive)
+inline bool is_arm7(int module) { return module == kModArm7 || (module >= kModArm7Static && module < kModArm7End); }
 constexpr int kModOverlayBase = 100;
 // Code regions (regions.txt): code carried inside an overlay and copied elsewhere (ITCM) at run time. They are
 // overlay-like for the runtime, which tells them apart from what else lives at that address by probe words.

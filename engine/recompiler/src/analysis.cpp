@@ -18,6 +18,8 @@ std::string Function::c_name() const {
                                                  : nullptr;
     if (mod)
         std::snprintf(buf, sizeof buf, "fn_%s_%08x", mod, entry);
+    else if (is_arm7(module))
+        std::snprintf(buf, sizeof buf, "fn_arm7_%d_%08x", module - kModArm7Extra + 1, entry);
     else if (is_region(module))
         std::snprintf(buf, sizeof buf, "fn_rg%d_%08x", module - kModRegionBase, entry);
     else

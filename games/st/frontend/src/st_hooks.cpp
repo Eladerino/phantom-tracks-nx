@@ -398,6 +398,8 @@ void* find_hook(const char* name) {
         {"ntr_arm7_save_context", reinterpret_cast<void*>(&ntr_arm7_save_context)},
         {"ntr_arm7_load_context", reinterpret_cast<void*>(&ntr_arm7_load_context)},
         {"ntr_arm7_init_context", reinterpret_cast<void*>(&ntr_arm7_init_context)},
+        {"ntr_arm7_irq_handler", reinterpret_cast<void*>(&ntr_arm7_irq_handler)},
+        {"ntr_arm7_nested_switch", reinterpret_cast<void*>(&ntr_arm7_nested_switch)},
         {"st_text_obj_init", reinterpret_cast<void*>(&st_text_obj_init)},
         {"st_text_obj_deinit", reinterpret_cast<void*>(&st_text_obj_deinit)},
         {"st_text_clear", reinterpret_cast<void*>(&st_text_clear)},

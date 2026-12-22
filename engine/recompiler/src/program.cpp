@@ -84,7 +84,8 @@ Program load_program(const ntr::Rom& rom, bool arm7) {
         for (size_t i = 0; i < a7.autoloads.size(); i++) {
             const ntr::Autoload& a = a7.autoloads[i];
             Module m;
-            m.id = kModArm7;
+            m.id = i == 0 ? kModArm7 : kModArm7Extra + int(i) - 1;
+            if (!is_arm7(m.id)) throw std::runtime_error("ARM7: too many autoload blocks");
             m.name = i == 0 ? "arm7" : ("arm7_" + std::to_string(i));
             m.base = a.run_addr;
             m.v4 = true;

@@ -192,12 +192,15 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
         if (!found) return;
     }
 
+    if (arm7_ && !arm7_->begin_save()) return;  // (recompiled, it can be saved only while idle, which it mostly is)
+
     save_requested_ = false;
     save_wait_frames_ = 0;
     nds->ARM9Timestamp = u64(cpu.cycles);
-    if (arm7_ && arm7_recomp_) arm7_->sync_to_melon();
     melonDS::Savestate st(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for all of it)
-    if (!nds->DoSavestate(&st) || st.Error) {
+    const bool saved = nds->DoSavestate(&st) && !st.Error;
+    if (arm7_) arm7_->end_save();
+    if (!saved) {
         log("state: melonDS could not save its state\n");
         host.on_state_saved({});
         return;
@@ -286,20 +289,11 @@ bool RuntimeImpl::load_state_now(std::string& error) {
         nds->DoSavestate(&back);
         keep_sram();
         loading_state = false;
-    if (arm7_ && arm7_recomp_) {
-        arm7_->reset_for_load();
-        arm7_recomp_ = false;
-        log("state: ARM7 reset to melonDS interpreter after loading save state\n");
-    }
         nds->ARM9ClockShift = shift_now;
         return error = "melonDS could not load the save state", false;
     }
     loading_state = false;
-    if (arm7_ && arm7_recomp_) {
-        arm7_->reset_for_load();
-        arm7_recomp_ = false;
-        log("state: ARM7 reset to melonDS interpreter after loading save state\n");
-    }
+    if (arm7_) arm7_->reset_for_load();
 
     for (u32& v : cpu.r) v = r.u32v();
     cpu.n = r.u32v(), cpu.z = r.u32v(), cpu.c = r.u32v(), cpu.v = r.u32v(), cpu.q = r.u32v(), cpu.cpsr_ctrl = r.u32v();

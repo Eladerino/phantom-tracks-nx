@@ -23,11 +23,14 @@ public:
     bool started() const { return started_; }
     void run_until(u64 target, Fiber* caller);
 
-    // Sync ARM7 registers into melonDS (called before savestate capture).
-    void sync_to_melon() {
-        if (started_) to_melon();
-    }
-    // Discard ARM7 fibers when loading a save state so the loaded ARM7 PC resumes cleanly via interpreter.
+    // Save states (savestate.cpp). begin_save: puts the whole ARM7 -- its registers, and the real PCs of its parked
+    // threads in place of their fibers' tokens -- into melonDS for a moment, so that its state is one the interpreter
+    // could have saved. Only possible while the ARM7 waits in its idle thread's OS_Halt: false at other times. end_save
+    // puts the tokens back.
+    bool begin_save();
+    void end_save();
+    // After a state was loaded: drops the fibers. melonDS's interpreter goes on from the loaded state up to the next
+    // return from OS_Halt in the idle thread, where nothing is on a host stack or in the BIOS: there start() takes over.
     void reset_for_load();
 
     // ---- GuestCore ----
@@ -53,7 +56,11 @@ public:
     // ---- SDK services (hooks on the ARM7 SDK's OS functions) ----
     u32 cpsr() const { return ntr_get_cpsr(const_cast<NtrCpu*>(&cpu)); }
     u32 current_token() const { return kFiberToken7Base + current_fiber_ * 4; }
-    void mark_saved() { fibers_[current_fiber_].saved = true; }
+    void note_saved_context(u32 ctx, u32 lr) {
+        GuestFiber& f = fibers_[current_fiber_];
+        f.saved = f.voluntary = true;
+        f.ctx = ctx, f.resume_lr = lr;
+    }
     void resume_at(u32 pc);
     void discard_token(u32 pc);
     // OS_IrqHandler (ARM7, NitroSDK): lowest pending IRQ of IE/IF (or IE2/IF2 if table2 != 0), handler from table,
@@ -63,13 +70,15 @@ public:
     NtrCpu cpu{};
 
     static constexpr u32 kFiberToken7Base = 0xEF000000u;
+    static constexpr u32 kNoReturn = 0xFFFFFFFFu;  // interpret(): no address ends it
 
 private:
     bool is_token(u32 a) const { return a >= kFiberToken7Base && a < kFiberToken7Base + 0x01000000u; }
     void map_pages();
     void after_io_write(u32 addr);
     void yield();
-    void halt();
+    void halt(u32 return_pc);
+    bool take_over(u64 target);
     bool irq_pending() const;
     void take_irq();
     void swap_banks(u32 old_mode, u32 new_mode);
@@ -85,6 +94,11 @@ private:
     RecompNDS& nds_;
     const FunctionIndex& functions_;
     bool started_ = false;
+    bool loaded_ = false;       // a state was loaded: threads may start in the middle of a function
+    bool taking_over_ = false;  // a loaded state runs on melonDS's interpreter until take_over()
+    u32 halt_pc_ = 0;           // while the current thread waits in a halt call: its return address (bit 0 = Thumb)
+    struct Patch { u32 addr, token, real; };
+    std::vector<Patch> save_patches_;
     u64 target_ = 0;
     Fiber* caller_ = nullptr;
     u32 bank_usr_[2]{}, bank_fiq_[8]{}, bank_svc_[3]{}, bank_abt_[3]{}, bank_irq_[3]{}, bank_und_[3]{}, fiq_usr_[5]{};

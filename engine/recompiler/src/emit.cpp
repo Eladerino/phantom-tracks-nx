@@ -574,7 +574,7 @@ private:
             for (int i = 0; i < 16; i++) {
                 if (!(list & (1u << i))) continue;
                 std::string v = i == 15 ? hexc(a + 12) : user ? fmt("ntr_get_user_reg(c, %d)", i) : fmt("R(%d)", i);
-                if (i == int(rn)) v = "base";
+                if (i == int(rn) && !user) v = "base";  // (with ^, the user mode's own register, not this mode's base)
                 b += fmt("ntr_wr32(c, ea, %s); ea += 4; ", v.c_str());
             }
             if (w) b += fmt("R(%u) = %s; ", rn, wbv.c_str());

@@ -107,6 +107,8 @@ int main() {
         m7.id = recomp::kModArm7, m7.name = "arm7", m7.base = 0x03800000, m7.v4 = true;
         put32(m7.data, 0xE8BD8010);  // ldmia sp!, {r4, pc}
         put32(m7.data, 0xE12FFF1E);  // bx lr
+        put32(m7.data, 0xE94D6000);  // stmdb sp, {sp, lr}^
+        put32(m7.data, 0xE12FFF1E);  // bx lr
         p7.modules.push_back(m7);
         p7.game_code = "TEST", p7.rom_sha1 = "0";
         recomp::FunctionSeed s;
@@ -115,6 +117,9 @@ int main() {
         recomp::FunctionSeed s2;
         s2.module = recomp::kModArm7, s2.addr = 0x03800004, s2.size = 4, s2.thumb = false;
         p7.config.functions.push_back(s2);
+        recomp::FunctionSeed s3;
+        s3.module = recomp::kModArm7, s3.addr = 0x03800008, s3.size = 8, s3.thumb = false;
+        p7.config.functions.push_back(s3);
         const recomp::Analysis a7 = recomp::analyze(p7);
         recomp::EmitOptions o7;
         o7.shards = 1;
@@ -122,9 +127,10 @@ int main() {
         const std::string f7 = slurp(dir / "out7" / "funcs_000.c");
         const std::string t7 = slurp(dir / "out7" / "func_table.c");
         CHECK(f7.find("t &= ~3u;") != std::string::npos);  // ldmia {..., pc} must NOT interwork in ARMv4T
+        CHECK(f7.find("ntr_wr32(c, ea, ntr_get_user_reg(c, 13))") != std::string::npos);  // ^ stores the user mode's SP
         CHECK(t7.find("const NtrFuncEntry ntr_recomp_arm7_functions[]") != std::string::npos);
         CHECK(t7.find("const size_t ntr_recomp_function_count = 0;") != std::string::npos);
-        CHECK(t7.find("const size_t ntr_recomp_arm7_function_count = 2;") != std::string::npos);
+        CHECK(t7.find("const size_t ntr_recomp_arm7_function_count = 3;") != std::string::npos);
         fs::remove_all(dir);
     }
 
