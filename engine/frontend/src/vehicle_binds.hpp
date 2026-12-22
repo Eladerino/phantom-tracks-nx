@@ -50,12 +50,28 @@ int vehicle_action_of_pad(const VehicleBinds& b, VehicleSet set, int pad);
 uint32_t vehicle_pad_bits(const VehicleBinds& b, VehicleSet set, int pad);
 uint32_t vehicle_key_bits(const VehicleBinds& b, VehicleSet set, int scancode);
 
-// settings.ini: "train_map=up:82,down:81,left:80,right:79,west:44" (each action's controller button, as pad_map names
-// them, and key, in action order; "none" / 0 unbound). Parsing starts from the default, so a missing or bad entry
 // An action's controller button in words: the lever's are the triggers, always, with any button put on them.
 std::string vehicle_pad_text(const VehicleBinds& b, VehicleSet set, int action);
+
+// settings.ini: "train_map=up:82,down:81,left:80,right:79,west:44" (each action's controller button, as pad_map names
+// them, and key, in action order; "none" / 0 unbound). Parsing starts from the default, so a missing or bad entry
 // keeps the default for that action.
 std::string vehicle_binds_string(const VehicleBinds& b, VehicleSet set);
 void parse_vehicle_binds(const std::string& s, VehicleSet set, VehicleBinds& b);
+
+// Whether the vehicle's buttons and keys are its own now: not while the Adventure menu is up (they are the menu's: A
+// chooses, the D-pad moves), nor after it until a face button held as it closed is let go (the A that chose does not fire).
+class VehicleOwnButtons {
+public:
+    bool update(bool driving, bool menu_up, uint32_t held) {  // held: the DS buttons down
+        constexpr uint32_t kFace = 0x0C03;  // A, B, X, Y
+        if (menu_up) wait_ = true;
+        else if (!(held & kFace)) wait_ = false;
+        return driving && !wait_;
+    }
+
+private:
+    bool wait_ = false;
+};
 
 }  // namespace ntr

@@ -115,7 +115,22 @@ static void test_button_triggers() {
     CHECK(with_button_triggers("").empty());
 }
 
+// The Adventure menu up over the ship or the train: their buttons are the menu's until it closes and A is let go
+static void test_menu_over_vehicle() {
+    constexpr uint32_t kA = 1;  // (the DS button A)
+    ntr::VehicleOwnButtons own;
+    CHECK(own.update(true, false, 0));
+    CHECK(own.update(true, false, kA));   // (driving: A fires)
+    CHECK(!own.update(true, true, 0));           // the menu opens
+    CHECK(!own.update(true, true, kA));   // A chooses
+    CHECK(!own.update(true, false, kA));  // it closes, A still down: no shot
+    CHECK(own.update(true, false, 0));
+    CHECK(own.update(true, false, kA));
+    CHECK(!own.update(false, false, 0));         // (on foot)
+}
+
 int main() {
+    test_menu_over_vehicle();
     test_button_triggers();
     test_defaults();
     test_bind();

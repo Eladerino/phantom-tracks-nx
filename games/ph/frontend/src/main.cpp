@@ -5150,6 +5150,7 @@ int main(int argc, char** argv) {
     // Guide for Select + Start (or the chord for Guide), so a second toggle this soon is the same press, not a new one.
     uint64_t menu_toggled_at = 0;
     ntr::MenuChord menu_chord;  // a gamepad's Select and Start: held back from the game while they may be the chord
+    ntr::VehicleOwnButtons vehicle_own;
     static_assert(ntr::MenuChord::kSelect == ntr::KeySelect && ntr::MenuChord::kStart == ntr::KeyStart &&
                   ntr::MenuChord::kDpad == (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight));
     int menu_tap = 0;  // a gamepad's Start: main-loop turns left of a tap on the game's Menu button
@@ -5236,7 +5237,9 @@ int main(int argc, char** argv) {
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
         // On the ship (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the ship's.
-        const bool on_boat = ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Boat);
+        // (not while the adventure menu is up: they are the menu's)
+        const bool on_boat = vehicle_own.update(ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Boat),
+                                                shared.adventure_open.load(), shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
