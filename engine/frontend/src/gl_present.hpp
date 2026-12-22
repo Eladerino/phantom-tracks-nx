@@ -16,6 +16,7 @@
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
 #include "rom_sprites.hpp"
+#include "screen_bend.hpp"
 #include "screen_filter.hpp"
 
 namespace ntr {
@@ -38,10 +39,26 @@ public:
 
     // One displayed frame: begin, draw, end (shows it).
     void begin(int width, int height);  // window pixels
-    void set_screen_filter(ScreenFilter filter, float strength) {
+    // `flat`: this frame's scene is not drawn by screen() (the Single layout's own boards), so no filter bends it.
+    void set_screen_filter(ScreenFilter filter, float strength, bool flat = false) {
+        flat_ = flat;
         screen_filter_ = filter;
         filter_strength_ = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
     }
+    // How much the filter bends the screens (screen_bend.hpp): its strength with CRT Plus, else 0. Touches go through it.
+    float screen_bend();
+    // While one lives, fill(), text and pictures drawn on the screen shown at `screen` go where the bent screen shows
+    // their place. (Not round_rect, soft_shadow and triangle: move their box, unbend_box.)
+    class BentOver {
+    public:
+        BentOver(GlPresenter& gl, const Rect& screen) : gl_(gl) { gl.over_ = screen, gl.over_bend_ = gl.screen_bend(); }
+        ~BentOver() { gl_.over_bend_ = 0; }
+        BentOver(const BentOver&) = delete;
+        BentOver& operator=(const BentOver&) = delete;
+
+    private:
+        GlPresenter& gl_;
+    };
     // Layer 0 top, 1 bottom. `wide`: a widescreen picture's wide screen is shown whole (else its middle 256 pixels).
     // `held`: that screen's picture kept by hold_wide() instead (whole), not this frame's.
     // `v0`, `v1`: vertical UV crop bounds (0..1); `c0`, `c1` the same across, of the picture shown (its 256 pixels, or
@@ -226,6 +243,9 @@ private:
     bool offscreen_ = false;
     ScreenFilter screen_filter_ = ScreenFilter::None;
     float filter_strength_ = 1.0f;
+    bool flat_ = false;
+    Rect over_;            // (BentOver)
+    float over_bend_ = 0;
     FilterProgram filter_programs_[kScreenFilterCount]{};
     bool gpu_ok_ = false;
     int errors_logged_ = 0;

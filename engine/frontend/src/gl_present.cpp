@@ -336,6 +336,8 @@ void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, fl
             v[i + 1] = cy + dx * s + dy * c;
         }
     }
+    if (over_bend_ > 0.0f)
+        for (int i = 0; i < 24; i += 4) unbend_point(over_, over_bend_, v[i], v[i + 1]);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
@@ -454,6 +456,11 @@ const GlPresenter::FilterProgram* GlPresenter::ensure_filter_program(ScreenFilte
     fp.u_crop = glGetUniformLocation(prog, "uCrop");
     fp.u_tex_info = glGetUniformLocation(prog, "uTexInfo");
     return &fp;
+}
+
+float GlPresenter::screen_bend() {
+    if (offscreen_ || flat_ || screen_filter_ != ScreenFilter::CrtPlus || filter_strength_ <= 0.0f) return 0.0f;
+    return ensure_filter_program(screen_filter_) ? filter_strength_ : 0.0f;
 }
 
 bool GlPresenter::draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
@@ -722,6 +729,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     const int sc_h = std::clamp(int(std::ceil(cr.h)), 0, height_ - sc_y);
     glEnable(GL_SCISSOR_TEST);
     glScissor(sc_x, sc_y, sc_w, sc_h);
+    const BentOver bent(*this, cr);
 
     glUniform1i(u_mode_, 2);
     glActiveTexture(GL_TEXTURE1);

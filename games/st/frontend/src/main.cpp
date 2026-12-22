@@ -805,6 +805,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<float> touch_bend{0.0f};  // how much the screen filter bends the frame shown (GlPresenter::screen_bend)
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<int> auto_mode{int(ntr::AutoView::BigSmall)}, auto_main{1};
     std::atomic<bool> auto_swapped{false};
@@ -2000,6 +2001,21 @@ private:
 
     void draw_pointer(const ntr::Rect& bottom, int extra, const ntr::HintKeys& keys,
                       const ntr::HudMove* moves = nullptr, int count = 0) {
+        // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
+        const auto label = [&] {
+            const st::prompt::Shown p = prompt_;
+            if (!p.on) return;
+            float x = p.x, y = p.y;
+            ntr::unbend_ds(bottom, extra, gl_->screen_bend(), x, y);
+            ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), x, y,
+                                    ntr::prompt::label_key(s_.pad_play.load(), keys.act), ntr::prompt::verb_name(p.verb),
+                                    s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
+        };
+        if (!draw_marks(bottom, extra, keys, moves, count)) label();
+    }
+    // draw_pointer's marks on the picture. False: none, so the action prompt may show.
+    bool draw_marks(const ntr::Rect& bottom, int extra, const ntr::HintKeys& keys, const ntr::HudMove* moves, int count) {
+        const ntr::GlPresenter::BentOver bent(*gl_, bottom);
         draw_zelda(bottom, extra, keys.zelda);
         ntr::ChoiceBox b;
         const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
@@ -2007,26 +2023,19 @@ private:
             ntr::HighlightRect rects[ntr::kHighlightRects];
             const int n = ntr::choice_highlight(b, bottom, extra, rects, moves, count);
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            return;
+            return true;
         }
         if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
             const bool flat = shop_sel_.highlighted_flat();
             const int n = ntr::choice_highlight(w, bottom, extra, rects, flat ? moves : nullptr, flat ? count : 0);
             for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            return;
+            return true;
         }
-        if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_);  // (the item-aware aiming's marks)
-        if (!s_.pointer_shown.load()) {
-            // The action prompt (st_prompt.hpp): its label and look are Phantom Hourglass's (action_prompt.hpp).
-            if (const st::prompt::Shown p = prompt_; p.on)
-                ntr::prompt::draw_label(*gl_, bottom, extra, std::max(1.0f, SDL_GetWindowDisplayScale(window_)), p.x,
-                                        p.y, ntr::prompt::label_key(s_.pad_play.load(), keys.act),
-                                        ntr::prompt::verb_name(p.verb),
-                                        s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
-            return;
-        }
+        if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_), true;  // (the item-aware aiming's marks)
+        if (!s_.pointer_shown.load()) return false;
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
+        return true;
     }
 
     // The vehicle's touch controls (touch_zones.hpp), as the main loop laid them out for the fingers: the train's
@@ -2500,7 +2509,8 @@ private:
         gl_->begin(w, h);
         gl_->set_screen_filter(
             ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
-            float(std::clamp(view.filter_strength, 0, 100)) / 100.0f);
+            float(std::clamp(view.filter_strength, 0, 100)) / 100.0f, single && single_.custom);
+        s_.touch_bend = gl_->screen_bend();
         ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
         ntr::HintHits hint_hits;  // (where this frame's key hints are)
         {
@@ -6074,6 +6084,7 @@ int main(int argc, char** argv) {
         if (finger_down && !menu_open && !press_from_menu && !map_capture && !zones_on)
             down = true, mx = finger_x, my = finger_y;
         const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const float bend = shared.touch_bend.load();  // (a touch is on what the bent picture shows: screen_bend.hpp)
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
         bool on_touch = false;
@@ -6135,10 +6146,12 @@ int main(int argc, char** argv) {
                 zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph),
                                                      views.bottom_shown ? views.bottom : ntr::Rect{}, o));
                 out = zones.take();
-                for (int i = 0; i < out.taps; i++)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
-                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
+                for (int i = 0; i < out.taps; i++) {
+                    float px = out.tap_points[size_t(i)].first, py = out.tap_points[size_t(i)].second;
+                    ntr::bend_point(views.bottom, bend, px, py);
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
+                }
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
@@ -6150,7 +6163,11 @@ int main(int argc, char** argv) {
             float ax = 0, ay = 0;
             const bool over = mouse_here && !flute_single && views.bottom_shown && views.bottom.w > 0 &&
                               views.bottom.contains(hover_x, hover_y);
-            if (over) ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, hover_x, hover_y, ax, ay);
+            if (over) {
+                float px = hover_x, py = hover_y;
+                ntr::bend_point(views.bottom, bend, px, py);
+                ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, ax, ay);
+            }
             shared.aim_mouse_x = int(std::lround(ax * 16.0f)), shared.aim_mouse_y = int(std::lround(ay * 16.0f));
             shared.aim_mouse_valid = over;
             shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
@@ -6209,6 +6226,7 @@ int main(int argc, char** argv) {
         if (on_touch) {
             touching = true;
             int tx = 0, ty = 0;
+            ntr::bend_point(touch_rect, bend, mx, my);  // (CRT Plus: the point seen there)
             if (flute_single)
                 ntr::to_ds_crop(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, ntr::kFluteCropY, kH - 1, tx, ty,
                                 hud.data(), hud_count);

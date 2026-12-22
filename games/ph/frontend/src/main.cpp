@@ -852,6 +852,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<float> touch_bend{0.0f};  // how much the screen filter bends the frame shown (GlPresenter::screen_bend)
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::atomic<int> auto_mode{int(ntr::AutoView::BigSmall)}, auto_main{1};
@@ -2517,7 +2518,8 @@ private:
         gl_->begin(w, h);
         gl_->set_screen_filter(
             ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
-            float(std::clamp(view.filter_strength, 0, 100)) / 100.0f);
+            float(std::clamp(view.filter_strength, 0, 100)) / 100.0f, single && single_.custom);
+        s_.touch_bend = gl_->screen_bend();
         ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
         ntr::HintHits hint_hits;  // (where this frame's key hints are)
         {
@@ -2579,32 +2581,38 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
             draw_vehicle_zones();
-            ntr::ChoiceBox b;
-            const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
-            if (lit) {  // the choice selector's highlight, or the menu selector's
-                ntr::HighlightRect rects[ntr::kHighlightRects];
-                const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
-                                                    wide_bot ? frame_hud_count : 0);
-                for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
-                ntr::HighlightRect rects[ntr::kHighlightRects];
-                const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
-                const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
-                                                    flat && wide_bot ? frame_hud.data() : nullptr,
-                                                    flat && wide_bot ? frame_hud_count : 0);
-                for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
-                ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
-            } else if (s_.pointer_shown.load()) {
-                ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
+            {
+                const ntr::GlPresenter::BentOver bent(*gl_, v.bottom);
+                ntr::ChoiceBox b;
+                const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
+                if (lit) {  // the choice selector's highlight, or the menu selector's
+                    ntr::HighlightRect rects[ntr::kHighlightRects];
+                    const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
+                                                        wide_bot ? frame_hud_count : 0);
+                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
+                    ntr::HighlightRect rects[ntr::kHighlightRects];
+                    const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
+                    const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
+                                                        flat && wide_bot ? frame_hud.data() : nullptr,
+                                                        flat && wide_bot ? frame_hud_count : 0);
+                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
+                    ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
+                } else if (s_.pointer_shown.load()) {
+                    ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
+                }
             }
             // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
             // with Button actions (A acts in front of Link), else a touch on it does.
-            if (prompt_.on && !s_.pointer_shown.load())  // (the label and its look: the same in both games)
-                ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
+            if (prompt_.on && !s_.pointer_shown.load()) {  // (the label and its look: the same in both games)
+                float x = prompt_.x, y = prompt_.y;
+                ntr::unbend_ds(v.bottom, bot_extra, gl_->screen_bend(), x, y);
+                ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, x, y,
                                         ntr::prompt::label_key(s_.pad_play.load(), hint_keys.act, single),
                                         ph::prompt::verb_name(prompt_.verb),
                                         s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
+            }
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
@@ -3237,8 +3245,8 @@ private:
         namespace pp = ph::pause;
         const float sx = r.w / (256.0f + 2.0f * float(extra)), sy = r.h / 192.0f, u = std::min(sx, sy);
         for (const pp::Button& b : pp::kButtons) {
-            const float x = r.x + float(b.x0 + extra) * sx, y = r.y + float(b.y0) * sy;
-            const float w = float(b.x1 - b.x0) * sx, h = float(b.y1 - b.y0) * sy;
+            const auto [x, y, w, h] = ntr::unbend_box(r, gl_->screen_bend(), {r.x + float(b.x0 + extra) * sx,
+                r.y + float(b.y0) * sy, float(b.x1 - b.x0) * sx, float(b.y1 - b.y0) * sy});
             // (a dark edge a pixel round and three below: the game's own button's outline and shadow stay under it)
             gl_->round_box({x - u, y - u, w + 2 * u, h + 4 * u}, h * 0.16f, pp::kEdge);
             gl_->round_box({x, y, w, h}, h * 0.18f, pp::kRim);
@@ -6282,6 +6290,7 @@ int main(int argc, char** argv) {
         // (Single: the layout, or a boss fight's one camera in another layout, as the game thread laid the frame out)
         const bool single_now = shared.single_now.load() && !ntr::second::active();
         const int wide_extra = settings.wide && !story ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const float bend = shared.touch_bend.load();  // (a touch is on what the bent picture shows: screen_bend.hpp)
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
         bool on_touch = false;
@@ -6334,10 +6343,12 @@ int main(int argc, char** argv) {
                 o.throttle_left = (vflags & 4) != 0;
                 zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
                 out = zones.take();
-                for (int i = 0; i < out.taps; i++)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
-                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
+                for (int i = 0; i < out.taps; i++) {
+                    float px = out.tap_points[size_t(i)].first, py = out.tap_points[size_t(i)].second;
+                    ntr::bend_point(views.bottom, bend, px, py);
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
+                }
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
@@ -6349,7 +6360,11 @@ int main(int argc, char** argv) {
             float ax = 0, ay = 0;
             const bool over = mouse_here && views.bottom_shown && views.bottom.w > 0 &&
                               views.bottom.contains(hover_x, hover_y);
-            if (over) ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, hover_x, hover_y, ax, ay);
+            if (over) {
+                float px = hover_x, py = hover_y;
+                ntr::bend_point(views.bottom, bend, px, py);
+                ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, ax, ay);
+            }
             shared.aim_mouse_x = int(std::lround(ax * 16.0f)), shared.aim_mouse_y = int(std::lround(ay * 16.0f));
             shared.aim_mouse_valid = over;
             shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
@@ -6408,6 +6423,7 @@ int main(int argc, char** argv) {
         if (on_touch) {
             touching = true;
             int tx = 0, ty = 0;
+            ntr::bend_point(touch_rect, bend, mx, my);  // (CRT Plus: the point seen there)
             ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;

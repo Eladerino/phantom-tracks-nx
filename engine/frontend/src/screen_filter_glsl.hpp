@@ -3,6 +3,8 @@
 // and uFade. Avoids unsigned integer shifts and implicit int-to-float literals for Adreno 5xx GLES 3.00 safety.
 #pragma once
 
+#include "screen_bend.hpp"
+
 namespace ntr {
 
 namespace detail {
@@ -286,7 +288,7 @@ void main() {
 )";
 
 // 8: CRT Plus (curvature, phosphor mask, scanline beams, bloom, vignette)
-inline constexpr const char* kFilterCrtPlus = R"(
+inline constexpr const char* kFilterCrtPlus = NTR_BEND_TEXT(NTR_BEND_FUNCTION) R"(
 vec3 to_lin(vec3 c) { return pow(max(c, 0.0), vec3(2.2)); }
 vec3 to_srgb(vec3 c) { return pow(clamp(c, 0.0, 1.0), vec3(1.0 / 2.2)); }
 
@@ -299,7 +301,7 @@ void main() {
     }
     vec2 cc = luv * 2.0 - 1.0;
     float r2 = dot(cc, cc);
-    cc *= 1.0 + 0.10 * strength * r2;
+    cc *= bend_scale(cc.x, cc.y, strength);  // (screen_bend.hpp: the touch bends the same)
     vec2 uv = cc * 0.5 + 0.5;
     if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) {
         oColor = vec4(0.0, 0.0, 0.0, uFade);
