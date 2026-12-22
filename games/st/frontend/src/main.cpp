@@ -2751,6 +2751,13 @@ private:
                     menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
                 }
                 menu_art_.section = s_.menu_pictures.section;
+                // (the game's own menu pieces, on one sheet: the Switch's menu in the game's look)
+                if (const ntr::RomPicture& sheet = s_.menu_pictures.pieces; !sheet.empty()) {
+                    gl_->set_ui_image(ntr::MenuArt::kArtPieces, sheet.w, sheet.h, sheet.argb.data());
+                    menu_art_.pieces_w = sheet.w, menu_art_.pieces_h = sheet.h;
+                    menu_art_.piece = s_.menu_pictures.piece_box;
+                    menu_art_.panel_fill = s_.menu_pictures.panel_fill;
+                }
             }
             menu.open = true;
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),

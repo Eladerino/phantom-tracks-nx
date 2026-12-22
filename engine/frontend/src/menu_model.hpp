@@ -111,6 +111,35 @@ struct MenuState {
 // The pictures the menu can show from the player's own ROM (rom_art.hpp), as the presenter's UI images (slot = the
 // index here). A picture missing (no ROM art): the menu draws its own instead.
 enum MenuArtSlot { kArtEmblem0, kArtEmblem1, kArtEmblem2, kArtCursor, kArtSection0, kArtSection1, kArtSlots };
+
+// The game's own menu pieces, for the Switch menu drawn in the game's style (rom_art.cpp reads them; menu_draw.cpp
+// stretches them). All of them sit on one sheet, the presenter's slot MenuArt::kArtPieces.
+enum MenuPiece {
+    kPieceRowLit,    // the chosen row's plate (Phantom Hourglass: the pause screen's gold plaque; Spirit Tracks: a yellow list bar)
+    kPieceRow,       // every other row's plate (Spirit Tracks: a teal list bar)
+    kPieceHead,      // a section head's plate
+    kPieceTab,       // a tab
+    kPieceTabOn,     // the open tab (none: kPieceTab with the open tab's colours)
+    kPieceTabRod,    // the open tab's scroll rod, at its left end
+    kPiecePanel,     // the panel's backdrop (Phantom Hourglass: the item screen's gold panel; Spirit Tracks: the options board's wood)
+    kPieceRowsPane,  // under the rows (Phantom Hourglass: one of the item screen's slots)
+    kPieceBubble,    // the help pane: the game's speech bubble, its tail closed
+    kPieceTitle,     // the game's name sits on it (Phantom Hourglass: the item screen's banner; Spirit Tracks: the depot's name plate)
+    kPieceValue,     // under a value (Spirit Tracks: the options board's slot)
+    kPieceArrowL,    // a choice's arrows, on the row chosen
+    kPieceArrowR,
+    kPieceOn,        // beside a switch that is on (Phantom Hourglass: a rupee)
+    kPieceDim,       // the pause screen's dimming, over the game
+    kMenuPieces
+};
+// Where a piece is on the sheet, and how it stretches: its two ends kept (`l`, `r` pixels), the columns m0 to m1
+// repeated between them (0, 0: the piece is not stretched). For a backdrop, m0 / m1 are the corner's size.
+struct MenuPieceBox {
+    int x = 0, y = 0, w = 0, h = 0;
+    int l = 0, r = 0, m0 = 0, m1 = 0;
+    bool mirror_left = false;  // its left end is its right end turned around (a list bar whose left end shows a letter)
+};
+
 struct MenuArt {
     std::array<int, kArtSlots> w{}, h{};  // each picture's size in its own pixels (0: none)
     // The section heads the section pictures go beside ("TRAIN"; "": none).
@@ -121,6 +150,15 @@ struct MenuArt {
     // The player's trophy icons (trophy_icons.hpp), one picture in the presenter's slot kArtTrophyIcons: its grid of
     // cells, and each trophy's cell by its number (-1 none; lock_cell: its locked look).
     static constexpr int kArtTrophyIcons = 7;  // (6: the action prompt's bubble, action_prompt.hpp)
+    // The game's menu pieces (MenuPiece): their sheet in the presenter's slot kArtPieces (8: the shop's rupee), where
+    // each is on it, and the colour that fills the backdrop between its edges. None: the menu's own look.
+    static constexpr int kArtPieces = 9;
+    int pieces_w = 0, pieces_h = 0;
+    std::array<MenuPieceBox, kMenuPieces> piece{};
+    uint32_t panel_fill = 0;
+    bool has_piece(int p) const { return p >= 0 && p < kMenuPieces && piece[size_t(p)].w > 0 && pieces_w > 0; }
+    // The game's look: only with the pieces every page needs, else the menu's own (no half of each).
+    bool game_look() const { return has_piece(kPieceRowLit) && has_piece(kPieceTab) && has_piece(kPieceBubble) && has_piece(kPiecePanel); }
     static constexpr int kTrophyCell = 64;  // (a cell's side, in its own pixels: TrophyIcons::kCell)
     int trophy_cols = 0, trophy_rows = 0;
     std::vector<int> trophy_cell, trophy_lock_cell;

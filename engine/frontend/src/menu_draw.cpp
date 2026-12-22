@@ -47,6 +47,126 @@ void art(GlPresenter& gl, const MenuArt& a, int slot, const ntr::Rect& box, floa
     gl.ui_image(slot, {std::round(box.x + (box.w - dw) / 2), std::round(box.y + (box.h - dh) / 2), dw, dh}, alpha);
 }
 
+// ---- the game's look (MenuArt::game_look, the Switch's): the menu built from the game's own pieces --------------------
+// Each piece is drawn at a whole number of its pixels to one of the screen's (`k`), so its pixel art stays sharp: its
+// ends as they are, the plain columns between them repeated to the width wanted. The words keep the menu's font, with
+// a dark edge around them as the games letter theirs.
+
+struct Look {
+    uint32_t title, title_ink, tab, tab_ink, tab_on, tab_on_ink, head, head_ink;
+    uint32_t label, label_ink, label_dim, lit, lit_ink, value, value_on, value_dim;
+    uint32_t footer, footer_ink, help_title, help_text, help_muted, help_accent;
+};
+constexpr Look kPhLook = {0xFFF0D88C, 0xFF3C2206, 0xFFFFFFFF, 0xFF182812, 0xFFE21C12, 0xFFFFF08C, 0xFFFFFFFF, 0xFF182812,
+                          0xFFFFF2CC, 0xFF5C3600, 0xFFCEAA6E, 0xFF462E04, 0xFFFCECA0, 0xFFFFE078, 0xFF96F078, 0xFFCEAA6E,
+                          0xFF4E2C00, 0, 0xFF282438, 0xFF383448, 0xFF605C6E, 0xFF3C6E1E};
+constexpr Look kStLook = {0xFFFFECAA, 0xFF3C1E0A, 0xFFFFFFFF, 0xFF281404, 0xFFFF8018, 0xFF281404, 0xFFFFFFFF, 0xFF1E5A0A,
+                          0xFFFFFFFF, 0xFF0A503C, 0xFFC4E2D6, 0xFF3C1E0A, 0xFFFFFAD2, 0xFFFFECAA, 0xFF8CF05A, 0xFF96968C,
+                          0xFFFFF6DE, 0xFF3C1E0A, 0xFF3C1E0A, 0xFF463228, 0xFF645046, 0xFF148264};
+
+constexpr uint32_t kLookDanger = 0xFFB4140C;  // (a row that loses something, chosen: deep red on the light plaque and bar)
+
+// Words with a dark edge: drawn around in `ink` a little out, then over it.
+float inked(GlPresenter& gl, float x, float cy, float px, const std::string& t, uint32_t fill, uint32_t ink, float ow, int align = 0) {
+    if (ink)
+        for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+                if (dx || dy) gl.ui_text(x + float(dx) * ow, cy + float(dy) * ow, px, t, ink, align);
+    return gl.ui_text(x, cy, px, t, fill, align);
+}
+
+struct Pieces {
+    GlPresenter& gl;
+    const MenuArt& a;
+    float k;  // screen pixels to a piece's pixel (whole)
+    const MenuPieceBox& box(int p) const { return a.piece[size_t(p)]; }
+    float w(int p) const { return float(box(p).w) * k; }
+    float h(int p) const { return float(box(p).h) * k; }
+    // The part (sx, sy, sw, sh) of piece `p` (its pixels) drawn into `to`, turned around if asked.
+    void part(int p, float sx, float sy, float sw, float sh, const ntr::Rect& to, bool flip_x = false, bool flip_y = false) const {
+        const MenuPieceBox& b = box(p);
+        const float W = float(a.pieces_w), H = float(a.pieces_h);
+        float u0 = (float(b.x) + sx) / W, u1 = (float(b.x) + sx + sw) / W;
+        float v0 = (float(b.y) + sy) / H, v1 = (float(b.y) + sy + sh) / H;
+        if (flip_x) std::swap(u0, u1);
+        if (flip_y) std::swap(v0, v1);
+        gl.ui_image_part(MenuArt::kArtPieces, to, u0, v0, u1, v1);
+    }
+    void whole(int p, float x, float y, float kk = 0) const {
+        const MenuPieceBox& b = box(p);
+        kk = kk > 0 ? kk : k;
+        part(p, 0, 0, float(b.w), float(b.h), {std::round(x), std::round(y), float(b.w) * kk, float(b.h) * kk});
+    }
+    // Piece `p` as wide as `width`, at its own height: its ends, and its plain columns m0 to m1 repeated between them.
+    void stretch(int p, float x, float y, float width) const {
+        const MenuPieceBox& b = box(p);
+        x = std::round(x), y = std::round(y);
+        const float hh = float(b.h) * k, left = float(b.mirror_left ? b.r : b.l) * k, right = float(b.r) * k;
+        width = std::max(width, left + right);
+        if (b.mirror_left) part(p, float(b.w - b.r), 0, float(b.r), float(b.h), {x, y, left, hh}, true);
+        else if (b.l > 0) part(p, 0, 0, float(b.l), float(b.h), {x, y, left, hh});
+        const float end = x + width - right;
+        part(p, float(b.w - b.r), 0, float(b.r), float(b.h), {end, y, right, hh});
+        const float tile = float(std::max(1, b.m1 - b.m0)) * k;
+        for (float cx = x + left; cx < end - 0.01f;) {
+            const float tw = std::min(tile, end - cx);
+            part(p, float(b.m0), 0, tw / k, float(b.h), {cx, y, tw, hh});
+            cx += tw;
+        }
+    }
+    // Piece `p` over `r`: its corners (m0 pixels square) as they are, its edges and middle stretched.
+    void nine(int p, const ntr::Rect& r0) const {
+        const MenuPieceBox& b = box(p);
+        const ntr::Rect r{std::round(r0.x), std::round(r0.y), std::round(r0.w), std::round(r0.h)};
+        const float c = float(b.m0), ck = c * k, W = float(b.w), H = float(b.h);
+        const float mw = r.w - 2 * ck, mh = r.h - 2 * ck;
+        if (mw <= 0 || mh <= 0) return;
+        part(p, 0, 0, c, c, {r.x, r.y, ck, ck});
+        part(p, W - c, 0, c, c, {r.x + r.w - ck, r.y, ck, ck});
+        part(p, 0, H - c, c, c, {r.x, r.y + r.h - ck, ck, ck});
+        part(p, W - c, H - c, c, c, {r.x + r.w - ck, r.y + r.h - ck, ck, ck});
+        part(p, c, 0, W - 2 * c, c, {r.x + ck, r.y, mw, ck});
+        part(p, c, H - c, W - 2 * c, c, {r.x + ck, r.y + r.h - ck, mw, ck});
+        part(p, 0, c, c, H - 2 * c, {r.x, r.y + ck, ck, mh});
+        part(p, W - c, c, c, H - 2 * c, {r.x + r.w - ck, r.y + ck, ck, mh});
+        part(p, c, c, W - 2 * c, H - 2 * c, {r.x + ck, r.y + ck, mw, mh});
+    }
+    // Phantom Hourglass's backdrop: the item screen's gold panel rebuilt at `r`, its swirl (the top left corner, m0 x
+    // m1) turned around for the other three corners (the panel's own right side has the spirits' circles in it), its
+    // border lines (l pixels deep) repeated along the edges, its gold between them. At kk to a pixel.
+    void frame(const ntr::Rect& r0, uint32_t fill, float kk) const {
+        const MenuPieceBox& b = box(kPiecePanel);
+        const ntr::Rect r{std::round(r0.x), std::round(r0.y), std::round(r0.w), std::round(r0.h)};
+        gl.fill(r, fill);
+        const float cw = float(b.m0), ch = float(b.m1), t = float(b.l);
+        const float tw = 14, th = 10;  // (a stretch of border line beside the corner, plain)
+        // (the top and left edges as they are, the bottom and right ones the same turned around, as the corners are)
+        for (float x = r.x + cw * kk; x < r.x + r.w - cw * kk; x += tw * kk) {
+            const float w_ = std::min(tw * kk, r.x + r.w - cw * kk - x);
+            part(kPiecePanel, cw + 2, 0, w_ / kk, t, {x, r.y, w_, t * kk});
+            part(kPiecePanel, cw + 2, 0, w_ / kk, t, {x, r.y + r.h - t * kk, w_, t * kk}, false, true);
+        }
+        for (float y = r.y + ch * kk; y < r.y + r.h - ch * kk; y += th * kk) {
+            const float h_ = std::min(th * kk, r.y + r.h - ch * kk - y);
+            part(kPiecePanel, 0, ch + 2, t, h_ / kk, {r.x, y, t * kk, h_});
+            part(kPiecePanel, 0, ch + 2, t, h_ / kk, {r.x + r.w - t * kk, y, t * kk, h_}, true);
+        }
+        part(kPiecePanel, 0, 0, cw, ch, {r.x, r.y, cw * kk, ch * kk});
+        part(kPiecePanel, 0, 0, cw, ch, {r.x + r.w - cw * kk, r.y, cw * kk, ch * kk}, true);
+        part(kPiecePanel, 0, 0, cw, ch, {r.x, r.y + r.h - ch * kk, cw * kk, ch * kk}, false, true);
+        part(kPiecePanel, 0, 0, cw, ch, {r.x + r.w - cw * kk, r.y + r.h - ch * kk, cw * kk, ch * kk}, true, true);
+    }
+    // Spirit Tracks's backdrop: the options board's wood (a band of it), row on row, every other one turned around.
+    void wood(const ntr::Rect& r, float kk) const {
+        const MenuPieceBox& b = box(kPiecePanel);
+        const float bw = float(b.w) * kk, bh = float(b.h) * kk;
+        int row = 0;
+        for (float y = r.y; y < r.y + r.h; y += bh, row++)
+            for (float x = r.x; x < r.x + r.w; x += bw)
+                part(kPiecePanel, 0, 0, float(b.w), float(b.h), {std::round(x), std::round(y), bw, bh}, row % 2 == 1);
+    }
+};
+
 // The drawn emblems, for a menu without the ROM's art: a compass rose (Phantom Hourglass), a rail signal (Spirit Tracks).
 void drawn_emblem(GlPresenter& gl, const MenuState& s, const ntr::Rect& b, float u) {
     const float cx = b.x + b.w / 2, cy = b.y + b.h / 2, r = std::min(b.w, b.h) / 2;
@@ -265,29 +385,67 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     }
     MenuMotion* const moves = motion && !motion->still ? motion : nullptr;  // (what the focus band glides by)
 
+    // The game's look, with its pieces (the Switch's), or the menu's own.
+    const bool look = a.game_look();
+    const bool st = s.game == MenuGame::SpiritTracks;
+    const Look& L = st ? kStLook : kPhLook;
+    const Pieces pc{gl, a, std::max(1.0f, std::floor(u + 0.01f))};
+    const bool own_help = t != MenuTab::States && t != MenuTab::Trophies;  // (the bubble: the setting tabs' help)
+
     // The panel over the game: it fades in, rising a little.
     const float rise = std::round((1 - shown) * 8 * u);
     gl.ui_layer(shown, 0);
     gl.fill({0, 0, win_w, win_h}, kScrim);
+    if (look && a.has_piece(kPieceDim))  // (Phantom Hourglass: its pause screen's dimming over the game)
+        for (float y = 0; y < win_h; y += pc.h(kPieceDim))
+            for (float x = 0; x < win_w; x += pc.w(kPieceDim)) pc.whole(kPieceDim, x, y);
     gl.ui_layer(shown, rise);
-    gl.round_rect(p, g.narrow ? 0 : 14 * u, kPanel);
-    if (!g.narrow) gl.round_rect(p, 14 * u, kEdge, 1 * u);
+    if (look && !st) {
+        // the item screen's gold panel, at twice the pieces' size (it is the backdrop), a little out from the panel so
+        // its corners' swirls stay clear of the footer and the header
+        const ntr::Rect fp = g.narrow ? p : ntr::Rect{p.x - 16 * u, p.y - 12 * u, p.w + 32 * u, p.h + 24 * u};
+        pc.frame(fp, a.panel_fill, pc.k * 2);
+    } else if (look) {
+        // the options board's wood, a brown wash over it, its cream edge
+        gl.clip(&p);
+        pc.wood(p, pc.k * 2);
+        gl.clip(nullptr);
+        gl.fill(p, 0x463C1806);
+        if (!g.narrow) {
+            gl.round_rect(p, 6 * u, 0xFFFFF4D2, 4 * u);
+            gl.round_rect({p.x + 4 * u, p.y + 4 * u, p.w - 8 * u, p.h - 8 * u}, 4 * u, 0xFF461E08, 2 * u);
+        }
+    } else {
+        gl.round_rect(p, g.narrow ? 0 : 14 * u, kPanel);
+        if (!g.narrow) gl.round_rect(p, 14 * u, kEdge, 1 * u);
+    }
 
     // The header: the emblem, the game's name. (The build is on the Info tab.)
+    const float title_x = g.emblem.x + g.emblem.w + 16 * u, hy = g.header.y + g.header.h / 2;
+    if (look && a.has_piece(kPieceTitle)) {
+        // the game's name on its banner (Phantom Hourglass) or the depot's name plate, behind the train (Spirit Tracks)
+        const float px = 22 * u, tw = ui_text_width(px, game_title(s));
+        const float x = st ? g.emblem.x + g.emblem.w * 0.7f : title_x, w = tw + (st ? 70 : 96) * u;
+        pc.stretch(kPieceTitle, x, hy - pc.h(kPieceTitle) / 2, w);
+        inked(gl, x + w / 2 + (st ? 10 * u : 0), hy, px, game_title(s), L.title, L.title_ink, 1.5f * u, 1);
+    }
     if (const int frames = a.emblem_frames())
         art(gl, a, kArtEmblem0 + int((now_ms / 900) % uint64_t(frames)), g.emblem);
     else
         drawn_emblem(gl, s, g.emblem, u);
-    const float title_x = g.emblem.x + g.emblem.w + 16 * u, hy = g.header.y + g.header.h / 2;
-    gl.ui_text(title_x, hy - 2 * u, 28 * u, game_title(s), kText);
-    {
-        const float tw = ui_text_width(28 * u, game_title(s));
-        gl.ui_text(title_x + tw + 14 * u, hy + 1 * u, 14 * u, "MENU", acc);
+    if (!look || !a.has_piece(kPieceTitle)) {
+        gl.ui_text(title_x, hy - 2 * u, 28 * u, game_title(s), look ? L.title : kText);
+        if (!look) {
+            const float tw = ui_text_width(28 * u, game_title(s));
+            gl.ui_text(title_x + tw + 14 * u, hy + 1 * u, 14 * u, "MENU", acc);
+        }
     }
-    // (the rail under it: the game's colour, then brass)
-    const float rail_y = g.header.y + g.header.h + 2 * u;
-    gl.fill({g.header.x, rail_y, g.header.w * 0.28f, 2 * u}, acc);
-    gl.fill({g.header.x + g.header.w * 0.28f, rail_y, g.header.w * 0.72f, 1 * u}, kEdge);
+    if (!look) {
+        // (the rail under it: the game's colour, then brass)
+        const float rail_y = g.header.y + g.header.h + 2 * u;
+        gl.fill({g.header.x, rail_y, g.header.w * 0.28f, 2 * u}, acc);
+        gl.fill({g.header.x + g.header.w * 0.28f, rail_y, g.header.w * 0.72f, 1 * u}, kEdge);
+    }
 
     // The tabs.
     glyph(gl, "L", pad_hints, s, g.tab_l.x + (g.tab_l.w - sign_width("L", pad_hints, s, u)) / 2,
@@ -299,13 +457,39 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         const bool on = g.tab_ids[i] == tab;
         const char* name = menu_tab_name(MenuTab(g.tab_ids[i]));
         const float px = ui_text_width(15 * u, name) > b.w - 12 * u ? 13 * u : 15 * u;
+        if (look) {
+            // the menu's scrolls (the open one orange, with its rod) or tab pills, a whole pixel apart
+            const float x = b.x + 3 * u, w = b.w - 6 * u, y = b.y + b.h / 2 - pc.h(kPieceTab) / 2;
+            float cx = x + w / 2;
+            if (on && a.has_piece(kPieceTabOn)) {
+                const float rod = a.has_piece(kPieceTabRod) ? pc.w(kPieceTabRod) - 3 * pc.k : 0;
+                pc.stretch(kPieceTabOn, x + rod, b.y + b.h / 2 - pc.h(kPieceTabOn) / 2, w - rod);
+                if (rod > 0) pc.whole(kPieceTabRod, x, b.y + b.h / 2 - pc.h(kPieceTabRod) / 2);
+                cx = x + rod + (w - rod) / 2;
+            } else {
+                pc.stretch(kPieceTab, x, y, w);
+                if (!st) cx += 5 * pc.k;  // (past the scroll's dark end)
+            }
+            inked(gl, cx, b.y + b.h / 2, px, name, on ? L.tab_on : L.tab, on ? L.tab_on_ink : L.tab_ink, 1.2f * u, 1);
+            if (on && !a.has_piece(kPieceTabOn)) {
+                const float ty = y + pc.h(kPieceTab) + 2 * u;
+                gl.triangle(cx - 7 * u, ty, cx + 7 * u, ty, cx, ty + 7 * u, L.tab_on);
+            }
+            continue;
+        }
         if (on) gl.round_rect({b.x + 2 * u, b.y, b.w - 4 * u, b.h}, 8 * u, kBrass);
         gl.ui_text(b.x + b.w / 2, b.y + b.h / 2, px, name, on ? kInk : kMuted, 1);
     }
 
     // The two panes.
-    gl.round_rect(g.rows, 10 * u, kRowsBg);
-    gl.round_rect(g.help, 10 * u, kHelpBg);
+    if (look) {
+        if (a.has_piece(kPieceRowsPane)) pc.nine(kPieceRowsPane, g.rows);  // (Spirit Tracks: the rows are on the wood)
+        if (own_help) pc.nine(kPieceBubble, g.help);
+        else gl.round_rect(g.help, 10 * u, kHelpBg);  // (the slots' and trophies' help keeps its own pane)
+    } else {
+        gl.round_rect(g.rows, 10 * u, kRowsBg);
+        gl.round_rect(g.help, 10 * u, kHelpBg);
+    }
     gl.ui_layer(shown * body, rise);
 
     std::string help_title, help_body, help_reason, help_badge;
@@ -438,17 +622,38 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     } else {
         // ---- the setting tabs' rows
         gl.clip(&g.rows);
+        // (Spirit Tracks: every row on a list bar, the chosen one's yellow over it)
+        if (look && a.has_piece(kPieceRow))
+            for (size_t i = 0; i < g.boxes.size(); i++)
+                if (g.boxes[i].visible) {
+                    const ntr::Rect& bb = g.boxes[i].band;
+                    pc.stretch(kPieceRow, bb.x, bb.y + kRowH / 2 * u - pc.h(kPieceRow) / 2, bb.w);
+                }
         if (g.focus >= 0 && g.boxes[size_t(g.focus)].visible) {  // (the row chosen: under all of them, as it moves)
             const ntr::Rect band = glide(moves, g.boxes[size_t(g.focus)].band, now_ms);
-            focus_band(gl, band, u);
-            const ntr::Rect mark{band.x + 5 * u, band.y + (kRowH / 2 - 12) * u, 34 * u, 24 * u};
-            if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
-            else drawn_cursor(gl, mark, u);
+            if (look) {
+                // the gold plaque, the pointer beside it (Phantom Hourglass); the yellow bar under the pointer (Spirit Tracks)
+                const float lx = st ? band.x : band.x + 24 * u;
+                pc.stretch(kPieceRowLit, lx, band.y + kRowH / 2 * u - pc.h(kPieceRowLit) / 2, band.x + band.w - lx);
+                const ntr::Rect mark{band.x - 4 * u, band.y + (kRowH / 2 - 21) * u, 56 * u, 42 * u};
+                if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
+                else drawn_cursor(gl, mark, u);
+            } else {
+                focus_band(gl, band, u);
+                const ntr::Rect mark{band.x + 5 * u, band.y + (kRowH / 2 - 12) * u, 34 * u, 24 * u};
+                if (a.has(kArtCursor)) art(gl, a, kArtCursor, mark);
+                else drawn_cursor(gl, mark, u);
+            }
         }
         for (size_t i = 0; i < g.boxes.size(); i++) {
             const Geometry::Box& b = g.boxes[i];
             const MenuRow& r = g.rows_data[i];
-            if (b.section_y >= 0) {
+            if (b.section_y >= 0 && look && a.has_piece(kPieceHead)) {
+                // the section's name on a short scroll (Phantom Hourglass) or a lime list bar (Spirit Tracks)
+                const float px = kHeadPx * u, w = ui_text_width(px, r.section) + (st ? 36 : 44) * u;
+                pc.stretch(kPieceHead, b.band.x + 4 * u, b.section_y - pc.h(kPieceHead) / 2, w);
+                inked(gl, b.band.x + 4 * u + (st ? 14 : 20) * u, b.section_y, px, r.section, L.head, L.head_ink, 1.2f * u);
+            } else if (b.section_y >= 0) {
                 float sx = b.band.x + 12 * u;
                 for (int k = 0; k < 2; k++)
                     if (!a.section[size_t(k)].empty() && a.section[size_t(k)] == r.section && a.has(kArtSection0 + k)) {
@@ -466,10 +671,40 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             const bool usable = r.usable();
             const float cy = b.band.y + kRowH / 2 * u;
             const uint32_t label_c = !usable ? (on ? kMuted : kDisabled) : r.kind == RowKind::Info ? kMuted : kText;
-            const float lx = b.band.x + kLabelInset * u;
-            gl.ui_text(lx, cy, kLabelPx * u, r.label, r.danger && usable ? (on ? kDanger : kText) : label_c);
+            const float lx = b.band.x + (look ? kLabelInset + 14 : kLabelInset) * u;
+            if (look) {
+                const uint32_t c = on ? L.lit : !usable || r.kind == RowKind::Info ? L.label_dim : L.label;
+                inked(gl, lx, cy, kLabelPx * u, r.label, r.danger && usable && on ? kLookDanger : c, on ? L.lit_ink : L.label_ink, 1.2f * u);
+            } else {
+                gl.ui_text(lx, cy, kLabelPx * u, r.label, r.danger && usable ? (on ? kDanger : kText) : label_c);
+            }
             if (!r.badge.empty()) badge(gl, r.badge, lx + ui_text_width(kLabelPx * u, r.label) + 10 * u, cy, u);
-            switch (r.kind) {
+            // The game's look: a switch, a choice and a button's verb as words on one column (Spirit Tracks: in the
+            // options board's dark slot), the game's arrows beside a choice on the row chosen. The rest as drawn.
+            if (look && (r.kind == RowKind::Toggle || r.kind == RowKind::Choice || r.kind == RowKind::Action ||
+                         r.kind == RowKind::Page)) {
+                const bool toggle_row = r.kind == RowKind::Toggle;
+                const float right = b.band.x + b.band.w - 12 * u;
+                const ntr::Rect vb = toggle_row ? ntr::Rect{right - 20 * u - 120 * u, cy - 14 * u, 120 * u, 28 * u} : b.value;
+                std::string v = toggle_row ? (r.chosen == 1 ? "On" : "Off")
+                              : r.kind == RowKind::Choice ? (r.chosen >= 0 && r.chosen < int(r.choices.size()) ? r.choices[size_t(r.chosen)] : "-")
+                                                          : r.verb;
+                const bool lit_on = toggle_row && r.chosen == 1, slot = a.has_piece(kPieceValue);
+                // (in a dark slot the words keep their colour on the row chosen; on the plaque they take its ink)
+                uint32_t c = !usable ? L.value_dim : on && !slot ? L.lit : lit_on ? L.value_on : L.value;
+                if (r.danger && usable && on && !toggle_row) c = kLookDanger;
+                if (a.has_piece(kPieceValue)) pc.stretch(kPieceValue, vb.x, vb.y + vb.h / 2 - pc.h(kPieceValue) / 2, vb.w);
+                const float vx = vb.x + vb.w / 2;
+                if (lit_on && a.has_piece(kPieceOn))
+                    pc.whole(kPieceOn, vx - ui_text_width(15 * u, v) / 2 - 8 * u - pc.w(kPieceOn), cy - pc.h(kPieceOn) / 2);
+                inked(gl, vx, cy, 15 * u, ui_fit(15 * u, vb.w - 16 * u, v), c, slot ? 0 : on ? L.lit_ink : L.label_ink, 1.2f * u, 1);
+                if (r.kind == RowKind::Choice && on && usable && a.has_piece(kPieceArrowL) && a.has_piece(kPieceArrowR)) {
+                    if (r.chosen > 0) pc.whole(kPieceArrowL, b.left.x + b.left.w / 2 - pc.w(kPieceArrowL) / 2, cy - pc.h(kPieceArrowL) / 2);
+                    if (r.chosen < int(r.choices.size()) - 1)
+                        pc.whole(kPieceArrowR, b.right.x + b.right.w / 2 - pc.w(kPieceArrowR) / 2, cy - pc.h(kPieceArrowR) / 2);
+                }
+                if (r.kind == RowKind::Page) arrow(gl, vb.x + vb.w - 12 * u, cy, 4 * u, 3, c);
+            } else switch (r.kind) {
                 case RowKind::Toggle: toggle(gl, b.value, r.chosen == 1, usable, acc, u); break;
                 case RowKind::Choice:
                 case RowKind::Stepper: {
@@ -516,10 +751,10 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
                     break;
                 case RowKind::Info:
                     if (b.lines.empty()) {
-                        gl.ui_text(b.band.x + b.band.w - 12 * u, cy, 15 * u, r.value, kText, 2);
+                        gl.ui_text(b.band.x + b.band.w - 12 * u, cy, 15 * u, r.value, look ? L.value : kText, 2);
                     } else {
                         for (size_t l = 0; l < b.lines.size(); l++)
-                            gl.ui_text(lx, b.band.y + (kRowH + 4) * u + float(l) * 22 * u, 15 * u, b.lines[l], kHelpText);
+                            gl.ui_text(lx, b.band.y + (kRowH + 4) * u + float(l) * 22 * u, 15 * u, b.lines[l], look ? L.label : kHelpText);
                     }
                     break;
                 default: {  // Action, Page, Capture
@@ -546,7 +781,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         }
         // More above or below: the rows fade out at that edge, an arrow in the middle of it.
         const float fade = 22 * u;
-        const int steps = std::max(8, int(fade));
+        const int steps = look ? 0 : std::max(8, int(fade));  // (the game's look: its pieces would show the fade's colour)
         for (int k = 0; k < steps; k++) {
             const float a = 1.0f - float(k) / float(steps), y0 = std::floor(float(k) * fade / float(steps));
             const float y1 = std::floor(float(k + 1) * fade / float(steps));
@@ -582,6 +817,11 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
     if (trophy_shown) {
         trophy_help(gl, a, *trophy_shown, g.help, acc, u);
     } else if (t != MenuTab::States) {
+        // (the game's look: dark words on its white bubble)
+        const bool bubble = look && own_help;
+        const uint32_t h_title = bubble ? L.help_title : kText, h_text = bubble ? L.help_text : kHelpText;
+        const uint32_t h_muted = bubble ? L.help_muted : kMuted, h_edge = bubble ? dim(L.help_muted, 0.4f) : kEdge;
+        const uint32_t h_accent = bubble ? L.help_accent : kBrass;
         const float hx = g.help.x + 20 * u, hw = g.help.w - 40 * u;
         float y = g.help.y + 30 * u;
         if (capture >= 0) {
@@ -593,7 +833,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             help_applies = Applies::Nothing;
         }
         if (!help_title.empty()) {
-            for (const std::string& l : ui_wrap(19 * u, hw, help_title)) gl.ui_text(hx, y, 19 * u, l, kText), y += 26 * u;
+            for (const std::string& l : ui_wrap(19 * u, hw, help_title)) gl.ui_text(hx, y, 19 * u, l, h_title), y += 26 * u;
             y += 6 * u;
             if (!help_badge.empty()) {
                 badge(gl, help_badge, hx, y, u);
@@ -601,42 +841,43 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
             }
             if (!help_reason.empty()) {
                 const std::vector<std::string> why = ui_wrap(14 * u, hw - 20 * u, not_available(help_reason));
-                gl.round_rect({hx, y - 12 * u, hw, 24 * u + float(why.size() - 1) * 20 * u}, 6 * u, dim(kBrass, 0.14f));
+                gl.round_rect({hx, y - 12 * u, hw, 24 * u + float(why.size() - 1) * 20 * u}, 6 * u, dim(h_accent, 0.14f));
                 for (const std::string& l : why)
-                    gl.ui_text(hx + 10 * u, y, 14 * u, l, kBrass), y += 20 * u;
+                    gl.ui_text(hx + 10 * u, y, 14 * u, l, h_accent), y += 20 * u;
                 y += 14 * u;
             }
             const float bottom = g.help.y + g.help.h - (help_applies != Applies::Nothing ? 84 : 46) * u;
             for (const std::string& l : ui_wrap(15 * u, hw, help_body)) {
                 if (y > bottom) break;
-                gl.ui_text(hx, y, 15 * u, l, kHelpText);
+                gl.ui_text(hx, y, 15 * u, l, h_text);
                 y += 22 * u;
             }
         }
         float fy = g.help.y + g.help.h - 22 * u;
         if (help_applies != Applies::Nothing && capture < 0) {
             const float ky = fy - 54 * u;
-            gl.fill({hx, ky - 14 * u, hw, 1 * u}, kEdge);
-            gl.ui_text(hx, ky + 4 * u, 14 * u, "APPLIES", kMuted);
-            gl.ui_text(hx + 80 * u, ky + 4 * u, 14 * u, applies_text(help_applies), kHelpText);
+            gl.fill({hx, ky - 14 * u, hw, 1 * u}, h_edge);
+            gl.ui_text(hx, ky + 4 * u, 14 * u, "APPLIES", h_muted);
+            gl.ui_text(hx + 80 * u, ky + 4 * u, 14 * u, applies_text(help_applies), h_text);
             if (help_kept != Kept::Nothing) {
-                gl.ui_text(hx, ky + 24 * u, 14 * u, "KEPT", kMuted);
-                gl.ui_text(hx + 80 * u, ky + 24 * u, 14 * u, kept_text(help_kept), kHelpText);
+                gl.ui_text(hx, ky + 24 * u, 14 * u, "KEPT", h_muted);
+                gl.ui_text(hx + 80 * u, ky + 24 * u, 14 * u, kept_text(help_kept), h_text);
             }
         }
-        gl.ui_text(hx, fy, 14 * u, ui_fit(14 * u, hw, menu_tab_intro(t)), kMuted);
+        gl.ui_text(hx, fy, 14 * u, ui_fit(14 * u, hw, menu_tab_intro(t)), h_muted);
     }
 
     gl.ui_layer(shown, rise);
 
     // ---- the footer
-    gl.fill({p.x + 14 * u, g.footer.y, p.w - 28 * u, 1 * u}, kEdge);
+    if (!look) gl.fill({p.x + 14 * u, g.footer.y, p.w - 28 * u, 1 * u}, kEdge);
     for (size_t i = 0; i < g.hints.size(); i++) {
         const Hint& h = g.hints[i];
         float x = g.hint_rects[i].x;
         const float cy = g.hint_rects[i].y + g.hint_rects[i].h / 2;
         for (const std::string& k : h.keys) x += glyph(gl, k, pad_hints, s, x, cy, u) + 4 * u;
-        gl.ui_text(x + 4 * u, cy, kHintPx * u, h.label, h.keys.empty() ? kBrass : kMuted);
+        if (look) inked(gl, x + 4 * u, cy, kHintPx * u, h.label, L.footer, L.footer_ink, 1.2f * u);
+        else gl.ui_text(x + 4 * u, cy, kHintPx * u, h.label, h.keys.empty() ? kBrass : kMuted);
     }
 
     // ---- a list open

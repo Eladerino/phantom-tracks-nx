@@ -39,6 +39,10 @@ Touch, Top, and Both layouts are selectable.
 
 Single, One camera, and widescreen are not available in the Switch build yet. Saved Single, One camera, or widescreen settings are kept but ignored on Switch, so a copied settings file still boots to a working picture. Some PC and Android enhancements are inactive on Switch, including Single minimap, widescreen, veil, and iris effects, so #247 and #230 bring no claimable Single, widescreen, veil, or iris benefit here yet.
 
+### Menu
+
+On Switch the menu (Select + Start) is built from each game's own menu pieces, read from your dump when the game starts. Phantom Hourglass uses its item screen's gold panel and banner, the pause screen's gold plaque for the chosen row, its green scrolls for the tabs and Ciela's speech bubble for the help. Spirit Tracks uses the options board's wood and slots, the letter list's bars for the rows, the menu's tab pills and the depot's name plate. None of these pictures are in this repository. If a dump is missing any of them, the menu draws its own look instead.
+
 ### Trophies
 
 Spirit Tracks trophies are not in yet. Optional Phantom Hourglass trophy icons can be supplied by the player: https://eladerino.github.io/phantom-tracks-nx/trophy-icons/
