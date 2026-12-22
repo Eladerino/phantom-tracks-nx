@@ -120,18 +120,18 @@ int main() {
         Options o(at);
         CHECK(o.sounds == 0 && !o.continue_picture[0] && !o.continue_picture[1] && !o.splash_seen && !o.splash_fade);
         CHECK(int(o.rows(0).size()) == Options::kRows);
-        CHECK(o.change(0, 9, 1) && o.sounds == 1);
-        CHECK(o.change(0, 10, 1) && o.continue_picture[0] && !o.continue_picture[1]);  // PH only
-        CHECK(o.rows(0)[10].value == "Picture" && o.rows(1)[10].value == "Logo");
-        CHECK(o.change(0, 11, 1) && o.splash_fade);
+        CHECK(o.change(0, 10, 1) && o.sounds == 1);
+        CHECK(o.change(0, 11, 1) && o.continue_picture[0] && !o.continue_picture[1]);  // PH only
+        CHECK(o.rows(0)[11].value == "Picture" && o.rows(1)[11].value == "Logo");
+        CHECK(o.change(0, 12, 1) && o.splash_fade);
         o.splash_seen = true;
         CHECK(o.save());
-        CHECK(o.change(0, 12, 1) && o.replay_requested);
+        CHECK(o.change(0, 13, 1) && o.replay_requested);
     }
     {
         Options o(at);
         CHECK(o.sounds == 1 && o.continue_picture[0] && !o.continue_picture[1] && o.splash_seen && o.splash_fade && !o.replay_requested);
-        CHECK(o.change(1, 10, 1) && o.continue_picture[0] && o.continue_picture[1]);
+        CHECK(o.change(1, 11, 1) && o.continue_picture[0] && o.continue_picture[1]);
     }
     {  // the first test build's shared key starts both games, then they part
         const Places old{root / "old-card" / "", root / "romfs"};
@@ -139,7 +139,7 @@ int main() {
         std::ofstream(old.home() / "options.txt") << "continue_picture=1\n";
         Options o(old);
         CHECK(o.continue_picture[0] && o.continue_picture[1]);
-        CHECK(o.change(1, 10, 1) && o.continue_picture[0] && !o.continue_picture[1]);
+        CHECK(o.change(1, 11, 1) && o.continue_picture[0] && !o.continue_picture[1]);
         Options again(old);
         CHECK(again.continue_picture[0] && !again.continue_picture[1]);  // per-game keys win over the shared one
     }

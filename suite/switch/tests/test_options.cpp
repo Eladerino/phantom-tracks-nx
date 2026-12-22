@@ -75,6 +75,10 @@ int main() {
     CHECK(o.change(0, 8, 1) && shown(8) == "Top left" && read_setting(ini, "fps") == "1");
     CHECK(o.change(0, 8, -1) && shown(8) == "Off" && read_setting(ini, "fps_corner") == "0");
     CHECK(o.change(0, 7, 1) && read_setting(ini, "frame_rate") == "0" && o.change(0, 4, 1) && read_setting(ini, "deko_scale") == "3");
+    // Flip Grip: on, it shows both screens; the other end, or off, leaves Screen as the player has it.
+    CHECK(shown(9) == "Off" && o.change(0, 9, 1) && shown(9) == "Left end up" && shown(3) == "Both");
+    CHECK(o.change(0, 3, 1) && shown(3) == "Touch" && o.change(0, 9, 1) && shown(9) == "Right end up" && shown(3) == "Touch");
+    CHECK(o.change(0, 9, 1) && shown(9) == "Off" && shown(3) == "Touch" && read_setting(ini, "flip_grip") == "0");
     CHECK(read_setting(ini, "keys") == "a=b" && read_setting(ini, "stick") == "1" && !fs::exists(ini.string() + ".part"));
     CHECK(o.change(1, 5, 1) && get(o.settings(1)) == "tex_filter=2\n" && get(ini).find("tex_filter") == std::string::npos);
     put(root / "blocked", "x");
