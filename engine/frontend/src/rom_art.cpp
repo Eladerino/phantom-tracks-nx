@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdio>
+#include <cstdlib>
 #include <mutex>
 
 namespace ntr {
@@ -545,15 +546,22 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
         if (green_rupee(p)) out.rupee = std::move(p);
     }
     std::fprintf(stderr, "menu: %d of %d pictures from the ROM\n", found, int(recipes.size()));
-#ifdef __SWITCH__
     // The menu in the game's own style is the Switch's for now (the PC's and the phone's keep their look).
-    std::string piece_file;
-    std::vector<rom_art::NarcFile> piece_files;
-    menu_pieces(out, game, [&](const std::string& file, const std::string& stem, int c, uint32_t pieces) {
-        if (piece_file != file) piece_file = file, piece_files = rom_art::narc(rom_art::nds_file(rom, file));
-        return rom_art::cell(piece_files, stem, c, pieces);
-    });
+    // PT_MENU_PIECES=1 turns it on elsewhere too, so the ROM paths and the look can be checked on a PC.
+#ifdef __SWITCH__
+    const bool game_look = true;
+#else
+    const char* want = std::getenv("PT_MENU_PIECES");
+    const bool game_look = want && want[0] == '1';
 #endif
+    if (game_look) {
+        std::string piece_file;
+        std::vector<rom_art::NarcFile> piece_files;
+        menu_pieces(out, game, [&](const std::string& file, const std::string& stem, int c, uint32_t pieces) {
+            if (piece_file != file) piece_file = file, piece_files = rom_art::narc(rom_art::nds_file(rom, file));
+            return rom_art::cell(piece_files, stem, c, pieces);
+        });
+    }
     return out;
 }
 
