@@ -90,6 +90,7 @@
 #include "touch_turns.hpp"
 #include "perf_log.hpp"
 #include "ph_stick.hpp"
+#include "fast_cores.hpp"
 #include "perf_hint.hpp"
 #include "rom_sprites.hpp"
 #include "sand_glass.hpp"
@@ -2966,6 +2967,7 @@ private:
         // This frame's work (emulating and drawing) ran from the end of the last wait until now: tell Android, so it
         // keeps the cores fast enough for the deadline (perf_hint.hpp). Not during fast-forward or a pause.
         perf_hint_.start(int64_t(kFrameSeconds * 1e9));
+        fast_cores_.frame();  // (and off the phone's small cores: fast_cores.hpp)
         if (work_start_.time_since_epoch().count() != 0 && !s_.paused.load() && !s_.fast_forward.load())
             perf_hint_.report(std::chrono::duration_cast<std::chrono::nanoseconds>(now - work_start_).count());
         if (unpaced_ || ntr::pad::unpaced.load() || s_.fast_forward.load() || s_.debug_speed.load() == 3) {
@@ -3100,6 +3102,7 @@ private:
     ntr::TwoPictures two_pictures_;
     ntr::AutoSettle auto_settle_;
     ntr::PerfHint perf_hint_;
+    ntr::FastCores fast_cores_;
     std::chrono::steady_clock::time_point work_start_{};  // when this frame's work began (the end of the last wait)
 
     Shared& s_;
