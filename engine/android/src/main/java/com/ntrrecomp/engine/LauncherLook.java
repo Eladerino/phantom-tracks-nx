@@ -1066,7 +1066,7 @@ final class LauncherLook {
                 });
             }
             // (both games: the same row, as on the PC's launcher)
-            toggleRow(rows, "Adventure menu", sp.getBoolean("adventure_menu", false), accent, v -> {
+            toggleRow(rows, "Adventure menu", sp.getBoolean("adventure_menu", true), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "adventure_menu", v);
                 host.onRefresh();
             });

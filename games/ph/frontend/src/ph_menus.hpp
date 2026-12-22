@@ -84,4 +84,18 @@ inline const std::vector<ntr::MenuPanel>& all() {
     return panels;
 }
 
+// A touch at (x, y) is on the Menu button: the scroll at the bottom left, closed (land: palette 3, 56 x 32), or the ship's
+// (as ph_boat.hpp's deck_from_screen knows it: a 32 x 16 sprite at y 168, tile 0x013), with no bar open over it.
+inline bool menu_button_at(const std::vector<ntr::ObjRect>& objs, int x, int y) {
+    if (x < 0 || x >= 56 || y < 160 || y >= 192) return false;
+    ntr::MenuMatch m;
+    for (const ntr::MenuPanel& bar : all())
+        if (ntr::match_panel(objs, bar, m)) return false;
+    if (ntr::anchor_found(objs, {3, 0, 160, 56, 32})) return true;
+    for (const ntr::ObjRect& o : objs)
+        if (!o.affine && o.y0 == 168 && o.w() == 32 && o.h() == 16 && (o.a2 & 0x3FF) == 0x013 && o.x0 >= -24 && o.x0 <= 8)
+            return true;
+    return false;
+}
+
 }  // namespace ph::menus

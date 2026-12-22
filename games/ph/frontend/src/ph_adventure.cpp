@@ -19,7 +19,8 @@ const char* frog_place(int frog) {
     return frog >= 0 && frog < kFrogs ? kPlaces[frog] : "";
 }
 
-int Inventory::treasure_maps() const { return std::popcount(flags[3]); }
+// (31 maps: the word's last bit is not one, and a finished file has it set)
+int Inventory::treasure_maps() const { return std::popcount(flags[3] & 0x7FFFFFFFu); }
 
 int Inventory::max_ammo(int item) const {
     static const int kArrows[3] = {20, 30, 50}, kBombsMax[3] = {10, 20, 30};

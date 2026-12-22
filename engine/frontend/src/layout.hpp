@@ -155,6 +155,15 @@ inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count
     return wx;
 }
 
+// The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
+inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && x >= m.x0 && x < m.x1) return x + m.dx;
+    }
+    return x;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.

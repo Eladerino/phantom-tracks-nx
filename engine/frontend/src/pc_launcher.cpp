@@ -1444,7 +1444,7 @@ void Window::draw_game_page(const View& view, const std::vector<Stop>& stops) {
         return s;
     };
     const std::pair<std::string, std::string> controls[8] = {
-        {"Move", "D-pad, left stick, " + keys({kDsUp, kDsDown, kDsLeft, kDsRight})},
+        {"Move", "Left stick, " + keys({kDsUp, kDsDown, kDsLeft, kDsRight})},
         {"A / B", keys({kDsA, kDsB}) + "  (face buttons on a pad)"},
         {"X / Y", keys({kDsX, kDsY})},
         {"L / R", keys({kDsL, kDsR}) + "  (shoulders on a pad)"},
@@ -2184,7 +2184,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
                 round_border(s.at, 6, listening ? accent : kBorder, 255);
                 const std::string lbl =
                     listening ? (listen_note_.empty() ? std::string("Press button or key...") : listen_note_)
-                              : std::string(ntr::pad_short(vbinds.pad[size_t(a)])) + "  /  " +
+                              : ntr::vehicle_pad_text(vbinds, vset, a) + "  /  " +
                                     key_label(vbinds.key[size_t(a)]);
                 const std::string flbl = fit(lbl, kNote, s.at.w - 12.0f);
                 const float tw = text_width(flbl, kNote);

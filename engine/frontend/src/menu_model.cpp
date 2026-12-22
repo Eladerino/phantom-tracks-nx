@@ -232,8 +232,8 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
-                           tr("The train on buttons: the D-pad and X work the lever, the switch and the whistle.",
-                              "El tren con botones: la cruceta y X manejan la palanca, el desvío y el silbato."));
+                           tr("The train on buttons: the triggers work the lever, the D-pad the switch and X the whistle.",
+                              "El tren con botones: los gatillos manejan la palanca, la cruceta el desvío y X el silbato."));
         r.section = tr("TRAIN", "TREN");
         out.push_back(std::move(r));
         r = toggle(kRowTrainDetent, "train.detent", tr("Stop before reverse", "Parar antes de retroceder"),
@@ -272,9 +272,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r = choice(kRowZeldaMove, "zelda.move", "Phantom Zelda",
                    {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre")},
                    s.zelda_ok ? std::clamp(s.zelda_move, 0, 1) : 0,
-                   tr("The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move "
+                   tr("The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move "
                       "hands her the stick. A tap turns the view; held, it calls her.",
-                      "La tecla Zelda (o Cruceta Arriba en el mando) con la palanca: Ruta trazada dibuja su camino, "
+                      "La tecla Zelda (o LT en el mando) con la palanca: Ruta trazada dibuja su camino, "
                       "Movimiento libre le pasa la palanca. Un toque gira la cámara; mantenida, la llama."));
         r.section = "PHANTOM ZELDA";
         if (!s.zelda_ok) {
@@ -597,9 +597,9 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
     r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
                s.adventure_menu && !s.europe,
-               tr("Start, Select or the Menu bar's Collection open one menu with tabs: items, collection, map, "
+               tr("The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
                   "chart/rail map and save.",
-                  "Start, Select o Colección abren un menú con pestañas: objetos, colección, mapa y guardado."));
+                  "El botón Menu, Start, Select, V o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa y guardado."));
     if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
