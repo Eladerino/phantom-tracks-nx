@@ -70,7 +70,7 @@ typedef struct NtrOverlayInfo {
  * links against nothing. Its one exported function, ntr_game_load, is given the runtime's services and the game's
  * hooks by the host, and returns the tables of recompiled functions. Bump NTR_ABI_VERSION whenever this interface or
  * the generated code's meaning changes: a module built for another version is refused (and rebuilt by setup). */
-#define NTR_ABI_VERSION 5u
+#define NTR_ABI_VERSION 6u
 
 #define NTR_RUNTIME_SERVICES(X) \
     X(uint32_t, read32_slow, (NtrCpu* c, uint32_t addr)) \
@@ -122,6 +122,8 @@ typedef struct NtrGameInfo {
     const char* rom_sha1; /* the ROM it was recompiled from (lowercase hex): code and ROM must match */
     const NtrFuncEntry* arm7_functions; /* optional ARM7 table (NULL -> fall back to melonDS ARM7 interpreter) */
     size_t arm7_function_count;
+    const char* arm7_sha1; /* the ROM's ARM7 binary they were recompiled from (lowercase hex): code and ROM must match */
+    const char* arm7_note; /* why there are none, "" if there are */
 } NtrGameInfo;
 
 /* The module's entry point; NULL if the module cannot work with this host. */
@@ -172,6 +174,8 @@ void ntr_fill_host_api(NtrHostApi* api);
 #define NTR_ENTER(a) ((void)0)
 #endif
 #define POLL() do { if (c->cycles >= c->next_event) ntr_poll(c); } while (0)
+/* The ARM7's: r[15] (not used otherwise) says where execution goes on after an interrupt taken here; bit 0 = Thumb. */
+#define POLL_AT(a) do { if (c->cycles >= c->next_event) { c->r[15] = (a); ntr_poll(c); } } while (0)
 
 static inline uint32_t ntr_get_cpsr(NtrCpu* c) {
     return (c->n << 31) | (c->z << 30) | (c->c << 29) | (c->v << 28) | (c->q << 27) | c->cpsr_ctrl;

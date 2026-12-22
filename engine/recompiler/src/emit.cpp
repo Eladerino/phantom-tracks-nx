@@ -70,11 +70,13 @@ public:
         out_ += "void " + fn_.c_name() + "(NtrCpu* c) {\n";
         if (!fn_.name.empty()) out_ = "/* " + fn_.name + " */\n" + out_;
         if (!fn_.hook.empty()) {
+            // (An ARM7 hook learns its own address, so that melonDS can run the original in its place.)
+            if (mod_.v4) out_ += "    c->r[15] = " + hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ";\n";
             out_ += "    c->tail_lr = 0;\n    " + fn_.hook + "(c);\n}\n\n";
             return out_;
         }
         if (fn_.encrypted || fn_.instrs.empty()) {
-            out_ += "    ntr_unimplemented(c, " + hexc(fn_.entry) + ");\n}\n\n";
+            out_ += "    ntr_unimplemented(c, " + hexc(fn_.entry | (mod_.v4 && fn_.thumb ? 1u : 0u)) + ");\n}\n\n";
             return out_;
         }
         if (!fn_.hook_after.empty()) {  // an "after" hook: the body runs as a function of its own, then the hook
@@ -84,7 +86,7 @@ public:
                    body + "(c);\n    " + fn_.hook_after + "(c, args);\n}\nstatic void " + body + "(NtrCpu* c) {\n";
         }
         out_ += "    uint32_t entry_lr = R(14);\n    if (c->tail_lr) { entry_lr = c->tail_lr; c->tail_lr = 0; }\n    (void)entry_lr;\n    NTR_ENTER(" +
-                hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ");\n    POLL();\n";
+                hexc(fn_.entry | (fn_.thumb ? 1u : 0u)) + ");\n    " + poll(fn_.entry, fn_.thumb) + "\n";
         if (!fn_.hook_before.empty()) out_ += "    " + fn_.hook_before + "(c);\n";
         if (!fn_.hook_instead.empty()) out_ += "    if (" + fn_.hook_instead + "(c)) return;\n";
         for (const std::string& w : fn_.warnings) out_ += "    /* warning: " + w + " */\n";
@@ -161,6 +163,14 @@ private:
 
     // ---- control flow helpers ----
 
+    // An interrupt can come here, and execution goes on at `pc`. The ARM7's code says where that is: it can then leave
+    // the recompiled code at any interrupt, for melonDS to go on.
+    std::string poll(uint32_t pc, bool thumb) {
+        return mod_.v4 ? "POLL_AT(" + hexc(pc | (thumb ? 1u : 0u)) + ");" : "POLL();";
+    }
+    // The address of the current instruction as the runtime is told it (ARM7: with the Thumb bit).
+    std::string here() { return hexc(cur_->addr | (mod_.v4 && cur_->thumb ? 1u : 0u)); }
+
     // Code for transferring control to a static target (bit 0 of target ignored; `thumb` gives the mode).
     std::string tail_call(uint32_t target, bool thumb) {
         if (thumb == fn_.thumb && fn_.instrs.count(target)) return fmt("goto L_%08x;", target);
@@ -215,7 +225,7 @@ private:
 
     std::string branch_to(uint32_t target, bool thumb) {
         std::string s;
-        if (target <= cur_->addr && thumb == fn_.thumb && fn_.instrs.count(target)) s = "POLL(); ";
+        if (target <= cur_->addr && thumb == fn_.thumb && fn_.instrs.count(target)) s = poll(target, thumb) + " ";
         return s + tail_call(target, thumb);
     }
 
@@ -235,7 +245,7 @@ private:
             if (!seen.insert(t).second) continue;
             s += fmt(" case %s: ", hexc(t).c_str()) + tail_call(t, fn_.thumb);
         }
-        s += " default: ntr_bad_jump(c, " + hexc(in.addr) + ", t); return; } }";
+        s += " default: ntr_bad_jump(c, " + here() + ", t); return; } }";
         line(s);
     }
 
@@ -592,7 +602,7 @@ private:
             return;
         }
         if (in.flow == Flow::Undefined) {
-            line(fmt("ntr_undefined(c, %s, %s); return;", hexc(a).c_str(), hexc(in.op).c_str()));
+            line(fmt("ntr_undefined(c, %s, %s); return;", here().c_str(), hexc(in.op).c_str()));
             return;
         }
         if (in.flow == Flow::JumpTable) {
@@ -681,7 +691,7 @@ private:
             break;
         default: break;
         }
-        return fmt("ntr_undefined(c, %s, %s); return;", hexc(a).c_str(), hexc(op).c_str());
+        return fmt("ntr_undefined(c, %s, %s); return;", here().c_str(), hexc(op).c_str());
     }
 
     std::string thumb_alu(uint32_t op) {
@@ -764,7 +774,7 @@ private:
     std::string thumb_ldm_stm(uint32_t op) {
         uint32_t rb = bits(op, 10, 8), list = op & 0xFF;
         bool load = op & 0x800;
-        if (!list) return fmt("ntr_undefined(c, %s, %s); return;", hexc(cur_->addr).c_str(), hexc(op).c_str());
+        if (!list) return fmt("ntr_undefined(c, %s, %s); return;", here().c_str(), hexc(op).c_str());
         int n = 0;
         for (int i = 0; i < 8; i++) n += (list >> i) & 1;
         std::string b = fmt("{ uint32_t base = R(%u); uint32_t ea = base; ", rb);
@@ -852,7 +862,9 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
 
     {
         std::vector<const Function*> arm9_order, arm7_order;
-        for (const Function* f : order) (is_arm7(f->module) ? arm7_order : arm9_order).push_back(f);
+        for (const Function* f : order)
+            if (!is_arm7(f->module)) arm9_order.push_back(f);
+            else if (analysis.arm7_note.empty()) arm7_order.push_back(f);
         std::ofstream t(out_dir / "func_table.c", std::ios::binary);
         t << banner << "#include \"funcs.h\"\n#include <stddef.h>\n\nconst NtrFuncEntry ntr_recomp_functions[] = {\n";
         for (const Function* f : arm9_order)
@@ -956,7 +968,9 @@ EmitStats emit_c(const Program& program, const Analysis& analysis, const std::fi
              "#define NTR_GAME_EXPORT __attribute__((visibility(\"default\")))\n#endif\n\n"
              "static const NtrGameInfo ntr_game_info = {NTR_ABI_VERSION, \"" << program.game_code << "\", ntr_recomp_functions, "
           << arm9_order.size() << ", ntr_recomp_overlays, " << ovs.size() << ", \"" << program.rom_sha1 << "\", "
-          << (arm7_order.empty() ? "0" : "ntr_recomp_arm7_functions") << ", " << arm7_order.size() << "};\n\n"
+          << (arm7_order.empty() ? "0" : "ntr_recomp_arm7_functions") << ", " << arm7_order.size() << ", \""
+          << program.arm7_sha1 << "\", \"" << (program.arm7_note.empty() ? analysis.arm7_note : program.arm7_note)
+          << "\"};\n\n"
           << "#define NTR_COPY_SERVICE(ret, name, args) ntr_host.name = api->name;\n\n"
           << "NTR_GAME_EXPORT const NtrGameInfo* ntr_game_load(const NtrHostApi* api) {\n"
              "    if (!api || api->abi != NTR_ABI_VERSION || api->size != sizeof(NtrHostApi) || !api->find_hook) return 0;\n"

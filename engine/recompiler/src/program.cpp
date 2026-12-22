@@ -35,7 +35,20 @@ const Module* Program::module_by_name(const std::string& name) const {
     return nullptr;
 }
 
-Program load_program(const ntr::Rom& rom, bool arm7) {
+std::string arm7_data_sha1(const std::filesystem::path& dir) {
+    std::ifstream f(dir / "arm7.txt");
+    for (std::string word; f >> word;)
+        if (word == "!sha1" && f >> word) return word;
+    return {};
+}
+
+std::string arm7_mismatch(const std::string& data_sha1, const std::string& rom_sha1) {
+    if (data_sha1.empty()) return "no ARM7 data for this release";
+    if (data_sha1 != rom_sha1) return "this ROM has another ARM7 program (a patched ROM), " + rom_sha1;
+    return {};
+}
+
+Program load_program(const ntr::Rom& rom, const std::filesystem::path& arm7) {
     Program p;
     p.game_code = rom.header().game_code;
     ntr::Arm9Image arm9 = rom.load_arm9();
@@ -71,7 +84,11 @@ Program load_program(const ntr::Rom& rom, bool arm7) {
         p.modules.push_back(std::move(m));
     }
 
-    if (arm7) {
+    if (!arm7.empty()) {
+        p.arm7_sha1 = ntr::to_hex(ntr::sha1(rom.arm7_binary()));
+        p.arm7_note = arm7_mismatch(arm7_data_sha1(arm7), p.arm7_sha1);
+    }
+    if (!arm7.empty() && p.arm7_note.empty()) {
         ntr::Arm9Image a7 = rom.load_arm7();
         Module st;
         st.id = kModArm7Static;
@@ -150,7 +167,7 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         while (std::getline(f, line)) {
             lineno++;
             line = trim(line);
-            if (line.empty()) continue;
+            if (line.empty() || line.starts_with("!sha1")) continue;
             if (line.front() == '[') {
                 std::string name = line.substr(1, line.find(']') - 1);
                 module = program.module_by_name(name);
@@ -176,7 +193,8 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         }
     };
     load_seeds(dir / "functions.txt", true);
-    load_seeds(dir / "arm7.txt", false);
+    const bool arm7 = program.find_module(kModArm7) != nullptr;  // (without it, its functions and hooks are left out)
+    if (arm7) load_seeds(dir / "arm7.txt", false);
 
     std::ifstream lbl(dir / "labels.txt");
     std::string line;
@@ -203,6 +221,7 @@ Config load_config(const Program& program, const std::filesystem::path& dir) {
         std::istringstream ss(line);
         std::string mod, addr, kind, repl, expect;
         ss >> mod >> addr >> kind >> repl;
+        if (!arm7 && mod.starts_with("arm7")) continue;
         const Module* m = program.module_by_name(mod);
         bool bad = !m ||
                    (kind != "replace" && kind != "before" && kind != "instead" && kind != "at" && kind != "after") ||

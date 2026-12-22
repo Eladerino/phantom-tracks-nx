@@ -23,6 +23,8 @@ struct GameCode {
     size_t overlay_count = 0;
     const NtrFuncEntry* arm7_functions = nullptr;
     size_t arm7_function_count = 0;
+    std::string arm7_sha1;  // the ARM7 binary they were recompiled from
+    std::string arm7_note;  // why there are none
 };
 
 // DS buttons (KEYINPUT bit order, with X and Y following L).

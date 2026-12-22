@@ -129,10 +129,18 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
             else if (std::strcmp(e, "interp") == 0) want_arm7 = false;
             else log("arm7: ignoring unknown NTR_ARM7='%s' (expected 'recomp' or 'interp')\n", e);
         }
-        if (want_arm7 && !functions7_.empty()) {
-            arm7_recomp_ = true;
+        if (want_arm7 && functions7_.empty()) {
+            log("arm7: recompiled ARM7 requested, but game module has no ARM7 table%s%s; using melonDS interpreter\n",
+                code.arm7_note.empty() ? "" : ": ", code.arm7_note.c_str());
         } else if (want_arm7) {
-            log("arm7: recompiled ARM7 requested, but game module has no ARM7 table; using melonDS interpreter\n");
+            // (Spirit Tracks plays its clean, D-pad and QoL ROMs with one module, and the QoL patch changes the ARM7.)
+            u32 at = 0, size = 0;
+            if (rom.size() >= 0x40) std::memcpy(&at, &rom[0x30], 4), std::memcpy(&size, &rom[0x3C], 4);
+            const bool there = size && u64(at) + size <= rom.size();
+            const std::string sha1 = there ? to_hex(ntr::sha1({rom.data() + at, size})) : "";
+            if (there && sha1 == code.arm7_sha1) arm7_recomp_ = true;
+            else log("arm7: the game was built from a ROM with another ARM7 program (%s, this ROM %s); using melonDS "
+                     "interpreter (build the game again from this ROM)\n", code.arm7_sha1.c_str(), sha1.c_str());
         }
     }
     if (!options.interp_census_path.empty()) {
@@ -257,8 +265,14 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (arm7_recomp_) {
         arm7_ = std::make_unique<Arm7Core>(*nds, functions7_);
         const auto& bios7 = nds->GetARM7BIOS();
-        arm7_swi_hle_check_bios(bios7.data(), bios7.size());
-        log("arm7: recompiled ARM7 enabled (%zu functions)\n", code.arm7_function_count);
+        if (arm7_->check_bios(bios7.data(), bios7.size())) {
+            arm7_swi_hle_check_bios(bios7.data(), bios7.size());
+            log("arm7: recompiled ARM7 enabled (%zu functions)\n", code.arm7_function_count);
+        } else {
+            log("arm7: this ARM7 BIOS handles interrupts in a way recompiled code does not know; using melonDS interpreter\n");
+            arm7_.reset();
+            arm7_recomp_ = false;
+        }
     }
 }
 
@@ -448,6 +462,10 @@ void RuntimeImpl::advance() {
                 for (int i = 4; i < 8; i++) r.dma(i).Run();
             } else if (arm7_ && arm7_recomp_) {
                 arm7_->run_until(target, fibers_[current_fiber_].fiber);
+                if (arm7_->handed_over()) {  // (melonDS has its state, and runs it from now on)
+                    arm7_.reset();
+                    arm7_recomp_ = false;
+                }
             } else {
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
             }
@@ -1499,9 +1517,16 @@ uint32_t ntr_mrc(NtrCpu* c, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t cr
 void ntr_mcr(NtrCpu* c, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm, uint32_t op2, uint32_t v) {
     core(c).mcr(cp, op1, crn, crm, op2, v);
 }
-void ntr_undefined(NtrCpu* c, uint32_t pc, uint32_t opcode) { fatal("undefined instruction %08x at %08x", opcode, pc); }
-void ntr_bad_jump(NtrCpu* c, uint32_t pc, uint32_t target) { fatal("jump table at %08x: unexpected target %08x", pc, target); }
+void ntr_undefined(NtrCpu* c, uint32_t pc, uint32_t opcode) {
+    core(c).stuck("undefined instruction", pc, opcode);
+    fatal("undefined instruction %08x at %08x", opcode, pc);
+}
+void ntr_bad_jump(NtrCpu* c, uint32_t pc, uint32_t target) {
+    core(c).stuck("unexpected jump table target", target | (pc & 1), pc);
+    fatal("jump table at %08x: unexpected target %08x", pc, target);
+}
 void ntr_unimplemented(NtrCpu* c, uint32_t addr) {
+    core(c).stuck("function not recompiled", addr, c->r[14]);
     fatal("function %08x is not recompiled (DS Protect or a missing hook), lr %08x", addr, c->r[14]);
 }
 

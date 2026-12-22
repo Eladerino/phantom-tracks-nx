@@ -85,18 +85,25 @@ struct Program {
     Config config;
     std::string game_code; // the ROM header's game code, written into the module
     std::string rom_sha1;  // the ROM's SHA-1 (hex), written into the module so it only runs with that ROM
+    std::string arm7_sha1; // the SHA-1 (hex) of the ROM's ARM7 program: its recompiled code runs only with that one
+    std::string arm7_note; // why the ARM7 was not recompiled (melonDS runs it then); empty if it was
 
     const Module* find_module(int id) const;
     const Module* module_by_name(const std::string& name) const;
 };
 
-// Build the module list from a ROM: ARM9 static ("main"), autoloads ("itcm"/"dtcm") and all ARM9 overlays; with arm7,
-// also the ARM7's code (its static part and autoloads).
-Program load_program(const ntr::Rom& rom, bool arm7 = false);
+// Build the module list from a ROM: ARM9 static ("main"), autoloads ("itcm"/"dtcm") and all ARM9 overlays. Also the
+// ARM7's code (its static part and autoloads), if arm7.txt in the config directory `arm7` is for this ROM's ARM7 program;
+// else it is left out, with the reason in arm7_note, and the game is built all the same.
+Program load_program(const ntr::Rom& rom, const std::filesystem::path& arm7 = {});
 // Add the code regions listed in regions.txt (optional) as modules.
 void load_regions(Program& program, const std::filesystem::path& dir);
 // Load functions.txt and hooks.txt from a per-game config directory.
 Config load_config(const Program& program, const std::filesystem::path& dir);
+// The SHA-1 of the ARM7 program that arm7.txt in `dir` is for ("!sha1 <hex>"); "" without one.
+std::string arm7_data_sha1(const std::filesystem::path& dir);
+// Why ARM7 data for `data_sha1` cannot be used with a ROM whose ARM7 program is `rom_sha1`; "" if it can.
+std::string arm7_mismatch(const std::string& data_sha1, const std::string& rom_sha1);
 
 // ---- analysis ----
 
@@ -158,6 +165,7 @@ struct Analysis {
     std::map<std::pair<int, uint32_t>, size_t> index;  // (module, entry) -> functions[]
     std::vector<std::string> warnings;
     size_t discovered = 0;  // functions found beyond the config seeds
+    std::string arm7_note;  // why the ARM7's functions must not be used (a hook they need has no place); empty if usable
 
     const Function* find(int module, uint32_t entry) const;
 };

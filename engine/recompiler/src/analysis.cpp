@@ -308,6 +308,7 @@ Analysis analyze(const Program& program) {
                 out.warnings.push_back("hook left out (other code at " + hex(h->addr) + "): " + h->replacement);
             else if (!placed)
                 out.warnings.push_back("hook target is not a known instruction: " + hex(h->addr));
+            if (!placed && is_arm7(h->module)) out.arm7_note = h->replacement + " has no place at " + hex(h->addr);
             continue;
         }
         auto it = out.index.find({h->module, h->addr});

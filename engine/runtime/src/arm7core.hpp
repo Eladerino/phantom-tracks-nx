@@ -22,6 +22,10 @@ public:
     void start();
     bool started() const { return started_; }
     void run_until(u64 target, Fiber* caller);
+    // Finds where the BIOS's IRQ handler goes on after the game's; false if it is not the handler known here.
+    bool check_bios(const u8* bios, size_t size);
+    // Recompiled code could not go on, and melonDS's ARM7 has everything it needs to: this core must not run again.
+    bool handed_over() const { return handed_over_; }
 
     // Save states (savestate.cpp). begin_save: puts the whole ARM7 -- its registers, and the real PCs of its parked
     // threads in place of their fibers' tokens -- into melonDS for a moment, so that its state is one the interpreter
@@ -52,10 +56,11 @@ public:
     u32 mrc(u32, u32, u32, u32, u32) override { return 0; }
     void mcr(u32, u32, u32, u32, u32, u32) override {}
     void trace_enter(NtrCpu*, u32 addr) override;
+    void stuck(const char* what, u32 pc, u32 detail) override { hand_over(what, pc, detail); }
 
     // ---- SDK services (hooks on the ARM7 SDK's OS functions) ----
     u32 cpsr() const { return ntr_get_cpsr(const_cast<NtrCpu*>(&cpu)); }
-    u32 current_token() const { return kFiberToken7Base + current_fiber_ * 4; }
+    u32 current_token() const { return kFiberToken7Base + current_fiber_ * 8; }
     void note_saved_context(u32 ctx, u32 lr) {
         GuestFiber& f = fibers_[current_fiber_];
         f.saved = f.voluntary = true;
@@ -67,20 +72,33 @@ public:
     // callee-saved registers stored at save_area, then thread_switch.
     void irq_dispatch(u32 table, u32 table2, u32 save_area, u32 thread_switch);
 
+    // For anything recompiled code cannot do: gives the ARM7 to melonDS, which goes on at `pc` (bit 0 = Thumb) for the
+    // rest of the run. Recompiled code keeps the guest's registers and stacks as the console's own code would, so only
+    // the tokens of the threads have to become the PCs they stand for.
+    [[noreturn]] void hand_over(const char* what, u32 pc, u32 detail);
+
     NtrCpu cpu{};
 
-    static constexpr u32 kFiberToken7Base = 0xEF000000u;
+    // A parked thread's PC in its OSContext is a token, base + fiber * 8 (+ 4 where the SDK keeps the PC + 4), an address
+    // nothing else uses, nor any word of the game's.
+    static constexpr u32 kFiberToken7Base = 0xEF5A0000u;
+    static constexpr u32 kFiberToken7End = 0xEF600000u;
     static constexpr u32 kNoReturn = 0xFFFFFFFFu;  // interpret(): no address ends it
 
 private:
-    bool is_token(u32 a) const { return a >= kFiberToken7Base && a < kFiberToken7Base + 0x01000000u; }
+    bool is_token(u32 a) const { return a >= kFiberToken7Base && a < kFiberToken7End; }
     void map_pages();
     void after_io_write(u32 addr);
     void yield();
     void halt(u32 return_pc);
     bool take_over(u64 target);
     bool irq_pending() const;
-    void take_irq();
+    void take_irq(u32 pc);     // pc: where the thread goes on after it (bit 0 = Thumb)
+    void poll_at(u32 pc);
+    void wait();               // until the ARM7 may run
+    u32 real_pc(u32 token) const;
+    void real_pcs();           // tokens -> PCs, in the registers and all memory
+    [[noreturn]] void leave();
     void swap_banks(u32 old_mode, u32 new_mode);
     const NtrFuncEntry* lookup(u32 target) const;
     void interpret(u32 target, u32 stop);
@@ -89,11 +107,13 @@ private:
     void from_melon();
     static void fiber_main(void* arg);
     void report();
-    [[noreturn]] void die(const char* what, u32 a, u32 b);
 
     RecompNDS& nds_;
     const FunctionIndex& functions_;
     bool started_ = false;
+    bool handed_over_ = false;
+    u32 bios_irq_return_ = 0;  // in the BIOS's IRQ handler: where the game's handler returns to
+    u64 hand_over_after_ = 0;  // tests: NTR_ARM7_HANDOVER=<n> hands over at the nth poll
     bool loaded_ = false;       // a state was loaded: threads may start in the middle of a function
     bool taking_over_ = false;  // a loaded state runs on melonDS's interpreter until take_over()
     u32 halt_pc_ = 0;           // while the current thread waits in a halt call: its return address (bit 0 = Thumb)

@@ -186,6 +186,23 @@ Arm7Core::Arm7Core(RecompNDS& nds, const FunctionIndex& functions)
     write_pages_.assign(1u << 20, nullptr);
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
+    if (const char* e = std::getenv("NTR_ARM7_HANDOVER")) hand_over_after_ = std::strtoull(e, nullptr, 10);
+}
+
+// The IRQ vector's handler, in Nintendo's BIOS and in FreeBIOS: stmdb sp!, {r0-r3, r12, lr}, a call through
+// [0x04000000 - 4], ldmia sp!, {r0-r3, r12, lr}, subs pc, lr, #4. take_irq() does the same, with the same frame.
+bool Arm7Core::check_bios(const u8* bios, size_t size) {
+    const u32 vector = rd_le32(bios, size, 0x18);
+    if ((vector & 0xFF000000u) != 0xEA000000u) return false;
+    const u32 at = arm_b_target(0x18, vector);
+    if (rd_le32(bios, size, at) != 0xE92D500Fu) return false;
+    for (u32 a = at + 4; a < at + 0x20; a += 4)
+        if (rd_le32(bios, size, a) == 0xE510F004u && rd_le32(bios, size, a + 4) == 0xE8BD500Fu &&
+            rd_le32(bios, size, a + 8) == 0xE25EF004u) {
+            bios_irq_return_ = a + 4;
+            return true;
+        }
+    return false;
 }
 
 Arm7Core::~Arm7Core() {
@@ -214,7 +231,7 @@ bool Arm7Core::begin_save() {
         const GuestFiber& f = fibers_[k];
         if (k == current_fiber_ || !f.alive || !f.fiber) continue;
         if (!f.saved || !f.voluntary || f.hle_depth) return false;  // (an IRQ switched away from it: its PC is not known)
-        const u32 token = kFiberToken7Base + k * 4 + 4, slot = f.ctx + 0x40;  // OSContext: the PC + 4
+        const u32 token = kFiberToken7Base + k * 8 + 4, slot = f.ctx + 0x40;  // OSContext: the PC + 4
         if (ntr_rd32(&cpu, slot) != token) continue;  // its OSContext is gone: nothing resumes it
         save_patches_.push_back({slot, token, (f.resume_lr & ~1u) + 4});
         const u32 psr = ntr_rd32(&cpu, f.ctx);
@@ -276,11 +293,62 @@ void Arm7Core::report() {
     }
 }
 
-[[noreturn]] void Arm7Core::die(const char* what, u32 a, u32 b) {
+// ---- back to melonDS ----
+
+// Where a thread's token stands: after its OS_SaveContext call, or where an interrupt switched away from it.
+u32 Arm7Core::real_pc(u32 token) const {
+    const u32 k = (token - kFiberToken7Base) / 8;
+    if (k >= fibers_.size()) return token;
+    const GuestFiber& f = fibers_[k];
+    if (!f.voluntary && !f.irqs.empty()) return f.irqs.back().pc;
+    return f.resume_lr ? f.resume_lr : f.start_pc;
+}
+
+void Arm7Core::real_pcs() {
+    std::vector<Patch> psr;  // (a context saved by OS_SaveContext has no Thumb bit: the token's PC knows)
+    for (u32 k = 0; k < fibers_.size(); k++) {
+        const GuestFiber& f = fibers_[k];
+        if (f.voluntary && (f.resume_lr & 1) && ntr_rd32(&cpu, f.ctx + 0x40) == kFiberToken7Base + k * 8 + 4)
+            psr.push_back({f.ctx, 0, ntr_rd32(&cpu, f.ctx) | 0x20u});
+    }
+    // An interrupt's own frame first: with several open on one thread, each came somewhere else.
+    for (u32 k = 0; k < fibers_.size(); k++)
+        for (const GuestFiber::IrqFrame& i : fibers_[k].irqs)
+            if (ntr_rd32(&cpu, i.slot) == kFiberToken7Base + k * 8 + 4) ntr_wr32(&cpu, i.slot, (i.pc & ~1u) + 4);
+    for (const Patch& p : psr) ntr_wr32(&cpu, p.addr, p.real);
+
+    const u32 end = kFiberToken7Base + u32(fibers_.size()) * 8;
+    const auto real = [&](u32 v) { return v >= kFiberToken7Base && v < end && !(v & 3) ? (real_pc(v) & ~1u) + (v & 4) : v; };
+    const auto block = [&](u8* p, size_t size) {
+        for (size_t o = 0; o + 4 <= size; o += 4) {
+            u32 v;
+            std::memcpy(&v, p + o, 4);
+            if (const u32 r = real(v); r != v) std::memcpy(p + o, &r, 4);
+        }
+    };
+    block(nds_.MainRAM, size_t(nds_.MainRAMMask) + 1);
+    block(nds_.SharedWRAM, nds_.SharedWRAMSize);
+    block(nds_.ARM7WRAM, nds_.ARM7WRAMSize);
+    for (int i = 0; i < 15; i++) cpu.r[i] = real(cpu.r[i]);
+    for (u32* b : {bank_usr_, bank_svc_, bank_abt_, bank_irq_, bank_und_, bank_fiq_ + 5}) b[0] = real(b[0]), b[1] = real(b[1]);
+}
+
+void Arm7Core::hand_over(const char* what, u32 pc, u32 detail) {
     report();
-    log("ARM7: r0-r3 %08x %08x %08x %08x, sp %08x, lr %08x, cpsr %08x, thread %u\n", cpu.r[0], cpu.r[1], cpu.r[2],
-        cpu.r[3], cpu.r[13], cpu.r[14], cpsr(), current_fiber_);
-    fatal("ARM7: %s (%08x, %08x)", what, a, b);
+    if (is_token(pc & ~1u)) pc = real_pc(pc & ~1u);
+    log("ARM7: %s (at %08x, %08x; thread %u of %zu, cpsr %08x, lr %08x): melonDS's ARM7 goes on from here\n", what, pc, detail,
+        current_fiber_, fibers_.size(), cpsr(), cpu.r[14]);
+    real_pcs();
+    to_melon();
+    nds_.ARM7.CPSR &= ~0x20u;
+    nds_.ARM7Timestamp = u64(cpu.cycles);
+    nds_.ARM7.JumpTo(pc);
+    leave();
+}
+
+void Arm7Core::leave() {
+    handed_over_ = true;
+    for (;;) fiber_switch(fibers_[current_fiber_].fiber, caller_);  // (never resumed)
 }
 
 // ---- memory (pure NDS ARM7 map) ----
@@ -343,7 +411,7 @@ void Arm7Core::after_io_write(u32 addr) {
         return;
     }
     cpu.cycles = int64_t(nds_.ARM7Timestamp);
-    if (nds_.ARM7.Halted || (nds_.CPUStop & melonDS::CPUStop_DMA7)) poll();
+    if (nds_.ARM7.Halted || (nds_.CPUStop & melonDS::CPUStop_DMA7)) wait(), cpu.next_event = 0;  // (an IRQ: at the next poll)
     else if ((addr & 0xFFFFF000u) == 0x04000000u && (addr & 0xFFF) >= 0x208 && (addr & 0xFFF) < 0x220) cpu.next_event = 0;
     else if ((addr & 0xFFFFF000u) == 0x04000000u && (addr & 0xFFF) >= 0x240 && (addr & 0xFFF) < 0x250) map_pages();
 }
@@ -372,11 +440,11 @@ void Arm7Core::fiber_main(void* arg) {
     // the recompiled code, until the thread ends.
     if (self->loaded_ && (!self->lookup(pc) || (lr & ~1u) == (pc & ~1u))) {
         self->interpret(pc, kNoReturn);
-        fatal("ARM7: resumed thread at %08x returned", pc);
+        self->hand_over("a resumed thread returned", self->cpu.r[14], pc);
     }
     self->call(pc);
     self->call(lr);
-    fatal("ARM7: guest thread started at %08x ran past its exit function %08x", pc, lr);
+    self->hand_over("a thread ran past its exit function", self->cpu.r[14], lr);
 }
 
 void Arm7Core::run_until(u64 target, Fiber* caller) {
@@ -410,9 +478,16 @@ void Arm7Core::yield() {
     cpu.cycles = int64_t(nds_.ARM7Timestamp);
 }
 
-void Arm7Core::poll() {
+void Arm7Core::wait() {
     while (cpu.cycles >= int64_t(target_) || nds_.ARM7.Halted || (nds_.CPUStop & melonDS::CPUStop_DMA7)) yield();
-    if (irq_pending()) take_irq();
+}
+
+void Arm7Core::poll() { poll_at(cpu.r[15]); }  // (from recompiled code: POLL_AT)
+
+void Arm7Core::poll_at(u32 pc) {
+    wait();
+    if (hand_over_after_ && !--hand_over_after_) hand_over("NTR_ARM7_HANDOVER", pc, 0);
+    if (irq_pending()) take_irq(pc);
     cpu.next_event = int64_t(target_);
 }
 
@@ -421,13 +496,14 @@ void Arm7Core::halt(u32 return_pc) {
     halt_pc_ = return_pc;
     while (nds_.ARM7.Halted || cpu.cycles >= int64_t(target_)) yield();
     halt_pc_ = 0;
-    poll();
+    poll_at(return_pc);
 }
 
 bool Arm7Core::irq_pending() const { return nds_.ARM7.IRQ && !(cpu.cpsr_ctrl & 0x80); }
 
-void Arm7Core::take_irq() {
-    const u32 old = cpsr();
+void Arm7Core::take_irq(u32 pc) {
+    const u32 was_thumb = cpu.cpsr_ctrl & 0x20;  // (recompiled code does not keep the bit; the guest's data must have it)
+    const u32 old = (cpsr() & ~0x20u) | ((pc & 1) << 5);
     swap_banks(old & 0x1F, 0x12);
     cpu.cpsr_ctrl = 0x92 | (old & 0x40);
     bank_irq_[2] = old;
@@ -438,11 +514,13 @@ void Arm7Core::take_irq() {
     u32 sp = cpu.r[13] - 24;
     const u32 frame[6] = {cpu.r[0], cpu.r[1], cpu.r[2], cpu.r[3], cpu.r[12], cpu.r[14]};
     for (int i = 0; i < 6; i++) ntr_wr32(&cpu, sp + 4 * i, frame[i]);
+    const u32 self = current_fiber_;
+    fibers_[self].irqs.push_back({pc, sp + 20});
     cpu.r[13] = sp;
     cpu.r[0] = 0x04000000;
-    cpu.r[14] = kBiosIrqReturn;
+    cpu.r[14] = bios_irq_return_;
     call(ntr_rd32(&cpu, kIrqVector7));
-    if ((cpu.cpsr_ctrl & 0x1F) != 0x12) die("IRQ handler returned in another mode", cpu.cpsr_ctrl, 0);
+    if ((cpu.cpsr_ctrl & 0x1F) != 0x12) hand_over("IRQ handler returned in another mode", bios_irq_return_, cpu.cpsr_ctrl);
     fibers_[current_fiber_].saved = true;  // (an interrupt nested in this one has ended, and cleared it)
     sp = cpu.r[13];
     cpu.r[0] = ntr_rd32(&cpu, sp);
@@ -452,11 +530,13 @@ void Arm7Core::take_irq() {
     cpu.r[12] = ntr_rd32(&cpu, sp + 16);
     cpu.r[14] = ntr_rd32(&cpu, sp + 20);
     cpu.r[13] = sp + 24;
-    const u32 pc = cpu.r[14] - 4;
+    const u32 next = cpu.r[14] - 4;
     const u32 spsr = bank_irq_[2];
     set_cpsr(spsr, 0xFFFFFFFF);
     fibers_[current_fiber_].hle_depth--;
-    resume_at(pc | ((spsr >> 5) & 1));
+    resume_at(next | ((spsr >> 5) & 1));
+    fibers_[self].irqs.pop_back();
+    cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | was_thumb;
 }
 
 // ---- CPU modes ----
@@ -534,7 +614,11 @@ void Arm7Core::set_user_reg(u32 r, u32 v) {
     else cpu.r[r] = v;
 }
 
-void Arm7Core::exception_return(u32 target) { die("exception return is not supported", target, cpsr()); }
+void Arm7Core::exception_return(u32 target) {
+    const u32 spsr = *spsr_slot(), from = cpsr();
+    set_cpsr(spsr, 0xFFFFFFFF);
+    hand_over("exception return", (target & ~1u) | ((spsr >> 5) & 1), from);
+}
 
 void Arm7Core::from_melon() {
     melonDS::ARMv4& a = nds_.ARM7;
@@ -619,12 +703,11 @@ const NtrFuncEntry* Arm7Core::lookup(u32 target) const {
 }
 
 void Arm7Core::call(u32 target) {
-    if (is_token(target & ~1u)) die("call to a suspended-thread token", target, cpu.r[14]);
+    if (is_token(target & ~1u)) hand_over("jump to a parked thread", target, cpu.r[14]);
     if (const NtrFuncEntry* e = lookup(target)) {
         e->fn(&cpu);
         return;
     }
-    if (target == kBiosIrqReturn || target == kHleCallReturn) die("unbalanced return", target, cpu.r[13]);
     interpret(target, cpu.r[14]);
 }
 
@@ -643,14 +726,15 @@ void Arm7Core::interpret(u32 target, u32 stop) {
     melonDS::ARMv4& a = nds_.ARM7;
     const u32 a_target = target & ~1u;
     if (!(a_target < 0x00010000u || (a_target >= 0x02000000u && a_target < 0x04000000u)) || is_token(a_target))
-        die("no code at this address", target, stop);
+        hand_over("no code at this address", target, stop);
     static const bool quiet = std::getenv("NTR_INTERP_QUIET") != nullptr;
     const bool boot_trampoline = (a_target >= 0x03800000u && a_target <= 0x03800024u) ||
                                  (a_target >= 0x0380fb78u && a_target <= 0x0380fb7cu);
     if (interp_seen_[target]++ == 0 && !quiet && !boot_trampoline && stop != kNoReturn)
         log("interpreter fallback: ARM7 pc=0x%08x (no recompiled code at this address)\n", target);
     interp_entries_++;
-    const u32 ctrl = cpu.cpsr_ctrl, stop_sp = cpu.r[13];
+    // (The Thumb bit in cpu stays the caller's, which does not look at it.)
+    const u32 mode = cpu.cpsr_ctrl & 0x1F, caller_t = cpu.cpsr_ctrl & 0x20, stop_sp = cpu.r[13];
     stop &= ~1u;
     auto load = [&](u32 pc) {
         to_melon();
@@ -659,9 +743,8 @@ void Arm7Core::interpret(u32 target, u32 stop) {
         a.JumpTo(pc);
     };
     auto store = [&] {
-        const u32 flags = a.CPSR & 0xC0u;
         from_melon();
-        cpu.cpsr_ctrl = (ctrl & ~0xC0u) | flags;
+        cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | caller_t;
         cpu.cycles = int64_t(nds_.ARM7Timestamp);
     };
     auto pc_of = [&] { return a.R[15] - ((a.CPSR & 0x20) ? 2 : 4); };
@@ -672,13 +755,19 @@ void Arm7Core::interpret(u32 target, u32 stop) {
         const u32 pc = pc_of();
         ring_pc[ring_n & 31] = pc | ((a.CPSR >> 5) & 1);
         ring_lr[ring_n++ & 31] = a.R[14];
+        if ((a.CPSR & 0x1F) != mode) {
+            const u32 at = pc | ((a.CPSR >> 5) & 1);
+            store();
+            hand_over("interpreted code changed mode", at, target);
+        }
+        if (pc == stop && a.R[13] >= stop_sp) break;
         if (pc < 0x02000000u || pc >= 0x04000000u) {
+            const u32 at = pc | ((a.CPSR >> 5) & 1);
             store();
             for (u32 i = ring_n > 32 ? ring_n - 32 : 0; i < ring_n; i++)
                 log("  interpreted %08x (lr %08x)\n", ring_pc[i & 31], ring_lr[i & 31]);
-            die("interpreted code left guest code", pc, target);
+            hand_over("interpreted code left guest code", at, target);
         }
-        if (pc == stop && a.R[13] >= stop_sp) break;
         if (pc != expect && pc != (target & ~1u)) {
             const u32 thumb_bit = (a.CPSR >> 5) & 1;
             const u32 key = lookup(pc | thumb_bit) ? (pc | thumb_bit) : lookup(pc) ? pc : ~0u;
@@ -700,22 +789,18 @@ void Arm7Core::interpret(u32 target, u32 stop) {
                 if ((op & 0xFF00u) == 0xDF00u) number = int(op & 0xFF);
             } else {
                 const u32 op = ntr_rd32(&cpu, pc);
-                if ((op & 0xFF000000u) == 0xEF000000u) number = int((op >> 16) & 0xFF);
-                else if ((op & 0x0F000000u) == 0x0F000000u) die("conditional SWI in interpreted ARM7 code", pc, op);
+                if ((op & 0x0F000000u) == 0x0F000000u && op < 0xF0000000u && a.CheckCondition(op >> 28))
+                    number = int((op >> 16) & 0xFF);
             }
             if (number >= 0) {
                 store();
-                cpu.cpsr_ctrl = (ctrl & ~0x20u) | (thumb ? 0x20u : 0u);
+                cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | (thumb ? 0x20u : 0u);
                 swi(u32(number), pc);
-                cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | (ctrl & 0x20u);
+                cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | caller_t;
                 load((pc + (thumb ? 2 : 4)) | (thumb ? 1u : 0u));
                 expect = pc + (thumb ? 2 : 4);
                 continue;
             }
-        }
-        if ((a.CPSR & 0x1F) != (ctrl & 0x1F)) {
-            store();
-            die("interpreted code changed mode", pc, a.CPSR);
         }
         const u64 saved = nds_.ARM7Target;
         nds_.ARM7Target = nds_.ARM7Timestamp + 1;
@@ -730,7 +815,7 @@ void Arm7Core::interpret(u32 target, u32 stop) {
             for (int i = 0; i < 3; i++) a.R_IRQ[i] = old_irq[i];
             const u32 resume = pc_of() | ((a.CPSR >> 5) & 1);
             store();
-            poll();
+            poll_at(resume);
             load(resume);
             expect = ~0u;
             continue;
@@ -739,7 +824,7 @@ void Arm7Core::interpret(u32 target, u32 stop) {
         if (a.Halted || int64_t(nds_.ARM7Timestamp) >= cpu.next_event || (nds_.CPUStop & melonDS::CPUStop_DMA7)) {
             const u32 resume = pc_of() | ((a.CPSR >> 5) & 1);
             store();
-            poll();
+            poll_at(resume);
             load(resume);
         }
     }
@@ -750,10 +835,12 @@ void Arm7Core::interpret(u32 target, u32 stop) {
 
 void Arm7Core::swi(u32 number, u32 pc) {
     NtrCpu* c = &cpu;
+    const u32 thumb = (ntr_rd16(c, pc) & 0xFF00u) == 0xDF00u;  // (an ARM one's low half is its comment's, 0)
+    const u32 after = thumb ? (pc + 2) | 1u : pc + 4;
     switch (number) {
     case 0x03:  // WaitByLoop
         cpu.cycles += int64_t(cpu.r[0]) * 3;
-        if (cpu.cycles >= cpu.next_event) poll();
+        if (cpu.cycles >= cpu.next_event) poll_at(after);
         return;
     case 0x04:    // IntrWait(discard, flags)
     case 0x05: {  // VBlankIntrWait
@@ -771,13 +858,13 @@ void Arm7Core::swi(u32 number, u32 pc) {
             if (nds_.ARM7.IRQ) {
                 const u32 saved = cpu.cpsr_ctrl;
                 cpu.cpsr_ctrl &= ~0x80u;
-                take_irq();
+                take_irq(pc | thumb);  // (melonDS, if it ever goes on there, waits again)
                 cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x80u) | (saved & 0x80u);
             }
         }
     }
     case 0x06:  // Halt
-        halt((ntr_rd16(&cpu, pc) & 0xFF00u) == 0xDF00u ? (pc + 2) | 1u : pc + 4);
+        halt(after);
         return;
     case 0x0F:  // IsDebugger
         cpu.r[0] = 0;
@@ -852,8 +939,7 @@ void Arm7Core::bios_swi(u32 number, u32 pc) {
                 a.Execute<melonDS::CPUExecuteMode::Interpreter>();
                 a.IRQ = irq;
                 nds_.ARM7Target = st;
-                if (++steps > 50000000) die("SWI verify: BIOS call does not return", number, pc);
-                if (a.Halted) die("SWI verify: BIOS call halted the CPU", number, pc);
+                if (++steps > 50000000 || a.Halted) fatal("ARM7: SWI verify: BIOS call %02x at %08x does not return", number, pc);
             }
             const u32 interp_r[4] = {a.R[0], a.R[1], a.R[2], a.R[3]};
             const int64_t interp_cycles = int64_t(nds_.ARM7Timestamp) - saved_cycles;
@@ -934,7 +1020,7 @@ void Arm7Core::bios_swi(u32 number, u32 pc) {
                 for (int i = 0; i < 4; i++) cpu.r[i] = r[i];
                 if (number == 0x1Cu) {
                     cpu.cycles += 49;
-                    if (cpu.cycles >= cpu.next_event) poll();
+                    if (cpu.cycles >= cpu.next_event) poll_at(ret | (thumb ? 1u : 0u));
                 } else {
                     ntr_wr32(&cpu, sp_svc - 4, ret);
                     ntr_wr32(&cpu, sp_svc - 8, cpu.r[12]);
@@ -947,7 +1033,7 @@ void Arm7Core::bios_swi(u32 number, u32 pc) {
                     const u32 halfwords = orig_len >> 1;
                     if (halfwords > 0) {
                         cpu.cycles += int64_t(55u + 50u * halfwords);
-                        if (cpu.cycles >= cpu.next_event) poll();
+                        if (cpu.cycles >= cpu.next_event) poll_at(ret | (thumb ? 1u : 0u));
                     }
                 }
                 return;
@@ -978,13 +1064,17 @@ void Arm7Core::bios_swi(u32 number, u32 pc) {
         a.Execute<melonDS::CPUExecuteMode::Interpreter>();
         a.IRQ = irq;
         nds_.ARM7Target = saved;
-        if (++steps > 50000000) die("BIOS call does not return", number, pc);
-        if (a.Halted) die("BIOS call halted the CPU", number, pc);
+        if (++steps > 50000000 || a.Halted) {  // (melonDS is in the middle of it already)
+            const u32 in_bios = pc_of() | ((a.CPSR >> 5) & 1);
+            from_melon();
+            cpu.cycles = int64_t(nds_.ARM7Timestamp);
+            hand_over("a BIOS call does not return", in_bios, pc);
+        }
     }
     from_melon();
     cpu.cpsr_ctrl = (cpu.cpsr_ctrl & ~0x20u) | caller_t;
     cpu.cycles = int64_t(nds_.ARM7Timestamp);
-    if (cpu.cycles >= cpu.next_event) poll();
+    if (cpu.cycles >= cpu.next_event) poll_at(ret | (thumb ? 1u : 0u));
 }
 
 // ---- guest threads ----
@@ -992,12 +1082,12 @@ void Arm7Core::bios_swi(u32 number, u32 pc) {
 void Arm7Core::resume_at(u32 pc) {
     u32 k;
     if (is_token(pc & ~1u)) {
-        k = ((pc & ~1u) - kFiberToken7Base) / 4;
+        k = ((pc & ~1u) - kFiberToken7Base) / 8;
         if (k == current_fiber_) {
             fibers_[k].saved = fibers_[k].voluntary = false;
             return;
         }
-        if (k >= fibers_.size() || !fibers_[k].alive) die("resume of a dead guest thread", pc, k);
+        if (k >= fibers_.size() || !fibers_[k].alive) hand_over("resume of a dead guest thread", pc, k);
     } else {
         k = u32(fibers_.size());
         fibers_.push_back({fiber_create(1u << 20, &Arm7Core::fiber_main, this), pc, true, false});
@@ -1012,7 +1102,7 @@ void Arm7Core::resume_at(u32 pc) {
 
 void Arm7Core::discard_token(u32 pc) {
     if (!is_token(pc & ~1u)) return;
-    const u32 k = ((pc & ~1u) - kFiberToken7Base) / 4;
+    const u32 k = ((pc & ~1u) - kFiberToken7Base) / 8;
     if (k < fibers_.size() && k != current_fiber_) fibers_[k].alive = false;
     RuntimeImpl::cleanup_dead_fibers(fibers_);
 }
@@ -1120,17 +1210,18 @@ void ntr_arm7_init_context(NtrCpu* c) {
 }
 
 // NitroSDK's handler ends in `ldr lr, =thread_switch; bx r0`, then its two literals: the IRQ table and the thread switch.
-// Reading them there serves every game and release with one hook.
+// Reading them there serves every game and release with one hook. (The handler is at the hook's own address, r[15]: the
+// IRQ vector may lead to it through a patch's code.)
 void ntr_arm7_irq_handler(NtrCpu* c) {
     Arm7Core& r = a7(c);
     static uint32_t at = 0, table = 0, thread_switch = 0;
-    const uint32_t handler = ntr_rd32(c, 0x03FFFFFCu);
+    const uint32_t handler = c->r[15];
     if (handler != at) {
         uint32_t p = handler;
         while (p < handler + 0x100 && ntr_rd32(c, p) != 0xE12FFF10u) p += 4;
         table = ntr_rd32(c, p + 4), thread_switch = ntr_rd32(c, p + 8);
         if (p == handler + 0x100 || (table >> 24) != 0x03 || (thread_switch >> 24) != 0x03)
-            ntr::fatal("ARM7: the code at %08x is not the IRQ handler this hook is for", handler);
+            at = 0, r.hand_over("not the IRQ handler this hook is for", handler, table);
         at = handler;
     }
     r.irq_dispatch(table, 0, 0, thread_switch);

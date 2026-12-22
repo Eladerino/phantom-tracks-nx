@@ -273,3 +273,15 @@ add_executable(test_st_showcase test_st_showcase.cpp ${NTR_GAME_DIR}/frontend/sr
 target_include_directories(test_st_showcase PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src
                            ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME st_showcase COMMAND test_st_showcase)
+
+# The recompiled ARM7's core around code that was not recompiled, and its hand-over to melonDS (runtime/src/arm7core.cpp).
+add_executable(test_arm7core ${NTR_ENGINE_DIR}/tests/test_arm7core.cpp)
+target_include_directories(test_arm7core PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+target_link_libraries(test_arm7core PRIVATE ntr_runtime ntr_common)
+if(NOT MSVC)
+  target_link_libraries(test_arm7core PRIVATE "$<LINK_GROUP:RESCAN,ntr_runtime,melonds_core>")
+endif()
+if(WIN32)
+  target_link_libraries(test_arm7core PRIVATE opengl32 user32 advapi32 shell32 ws2_32 iphlpapi)
+endif()
+add_test(NAME arm7core COMMAND test_arm7core)

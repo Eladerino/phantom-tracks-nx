@@ -87,6 +87,10 @@ struct GuestFiber {
     // Interrupted by an IRQ taken as OS_Halt woke up (the idle thread): its PC was OS_Halt's return address, so it
     // can be described by guest data too (its OSContext, written by the IRQ's thread switch, with this PC).
     u32 irq_pc = 0;
+    // ARM7: the interrupts open on this thread, outermost first: where each came (bit 0 = Thumb), and the word of its
+    // frame on the IRQ stack that holds the thread's token.
+    struct IrqFrame { u32 pc, slot; };
+    std::vector<IrqFrame> irqs;
 };
 
 [[noreturn]] void fatal(const char* fmt, ...);
@@ -117,6 +121,8 @@ public:
     virtual u32 mrc(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2) = 0;
     virtual void mcr(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2, u32 v) = 0;
     virtual void trace_enter(NtrCpu* c, u32 addr) = 0;
+    // Recompiled code cannot go on at `pc`. Does not return if this core can go on in another way.
+    virtual void stuck(const char* what, u32 pc, u32 detail) { (void)what, (void)pc, (void)detail; }
 };
 
 class RuntimeImpl final : public Runtime, public GuestCore {
