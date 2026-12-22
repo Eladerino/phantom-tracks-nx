@@ -195,7 +195,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     write_pages_.assign(1u << 20, nullptr);
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
-    cpu.runtime = this;
+    cpu.runtime = static_cast<GuestCore*>(this);  // (core() reads it back as a GuestCore, the second base class)
     map_pages();
 
     // ARM9 state after the firmware hands over to the cartridge (see melonDS NDS::SetupDirectBoot).
