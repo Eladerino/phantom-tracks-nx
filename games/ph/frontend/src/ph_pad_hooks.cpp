@@ -57,6 +57,9 @@ constexpr uint32_t kActorHitbox = 0x7C, kActorHitboxSize = 0x88;
 // A: whom it is for - the nearest actor whose edge is this close to Link, this near the way he faces.
 // (5 units - Link walks over to them, as after a stylus tap - and within 60 degrees of his facing)
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// An enemy with its edge this near, on his level, is A's wherever Link faces (it stands against his side or his back).
+constexpr double kAgainst = 1.0 * 4096, kLevel = 1.0 * 4096;
+constexpr uint32_t kActorCategory = 0x12C, kEnemy = 2;  // (as ph_prompt's actor_verb reads them)
 // A held thing (over Link, see aim_actor): this near him across the ground, and this far above his feet.
 constexpr double kHeldNear = 1.5 * 4096, kHeldAbove = 0.75 * 4096;
 constexpr uint32_t kWorldToScreen = 0x01FFE468; // ITCM: a point of the world -> touch-screen pixels
@@ -222,8 +225,12 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
             std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (hitbox %.2f), %.0f degrees off\n",
                          char(type >> 24), char(type >> 16), char(type >> 8), char(type), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
-        if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
-        const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
+        const bool ahead = cosine >= kReachCos;
+        const bool against =
+            edge <= kAgainst && std::abs(above) <= kLevel && ntr_rd32(c, a + kActorCategory) == kEnemy;
+        if (size <= 0 || edge > kReach || (!ahead && !against)) continue;
+        // (near, and straight ahead, first; one against his side after any as near ahead of him)
+        const double score = (ahead ? edge : std::max(edge, 0.0) + kAgainst) * (2.0 - cosine);
         if (score < best_score) best_score = score, best = a;
     }
     return best;

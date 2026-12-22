@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ntr/recomp.h"
@@ -86,7 +87,7 @@ static void place(uint32_t at, double x, double z) {
 }
 // An enemy: an actor with a hit sphere (its middle half a unit up) and no verb of the prompt's.
 static void add_enemy(double x, double z) {
-    add_actor("ENEM"), place(kActorAt, x, z);
+    add_actor("ENEM"), place(kActorAt, x, z), wr(kActorAt + 0x58, 0x43, 4);
     wr(kActorAt + 0x30, kActorAt + 0x300, 4), wr(kActorAt + 0x304, 2048, 4), wr(kActorAt + 0x30C, 1024, 4);
 }
 static void add_object() {
@@ -270,6 +271,38 @@ int main() {
     CHECK(lands(press(), kLinkX + 10, kLinkY + 19 - 6));
     start(), add_enemy(0, 1), wr(kActorAt + 0x220, fcc("RUPE"), 4);
     CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // The room's own unseen logic, in front of him: not an enemy before the pot beside it, and alone nothing to walk to.
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    add_object(), place(kObjectAt, 1.1, 1.0);
+    CHECK(lands(press(), kLinkX + 18, kLinkY + 16 - 6));
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 30));
+    // An enemy without the mark is still struck when there is nothing else.
+    start(), add_enemy(0, 1), wr(kActorAt + 0x58, 3, 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // An enemy against his side or his back is struck; not one a step off there, on another level or without the mark. One
+    // ahead of him, as near, comes first, and so does a pot in front of him.
+    for (const auto& [x, z] : {std::pair{1.2, 0.0}, {-1.2, 0.0}, {0.0, -1.2}}) {
+        const int px = kLinkX + int(std::lround(x * kPixels)), py = kLinkY + int(std::lround(z * kPixels));
+        start(), add_enemy(x, z);
+        CHECK(lands(press(), px, py - 8));
+        start(), add_enemy(x * 1.6, z * 1.6);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 8, uint32_t(-6144), 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 0x58, 3, 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), add_object(), place(kObjectAt, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 6));
+        start(), add_enemy(x * 0.5, z * 0.5);
+        const uint32_t ahead = kActorAt + 0x800;
+        wr(0x02320004, 0x02320108, 4), wr(0x02320104, ahead, 4);
+        for (uint32_t i = 0; i < 0x400; i += 4) wr(ahead + i, rd(kActorAt + i, 4), 4);
+        place(ahead, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+    }
 
     // A rock in reach but off the touch screen: in front of him instead.
     start(), add_object(), place(kObjectAt, 0, 1);
