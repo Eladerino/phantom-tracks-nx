@@ -474,28 +474,38 @@ public final class DsPad extends View {
     // Its place by default, from this phone's screen: the bottom-left corner, 4:3, as large as the left bar allows under
     // the D-pad (at least a sixth of the screen's height: over the D-pad's lower edge on a short bar). Moved or resized
     // in the editor, it keeps that size times the editor's factor, centred where it was put.
-    private RectF defaultMapRect() {
-        final float h = getHeight(), m = h * 0.015f;
+    private float mapMargin() { return getHeight() * 0.015f; }
+
+    private float defaultMapHeight() {
+        final float h = getHeight(), m = mapMargin();
         float top = h * 0.5f;
         for (Control c : controls)
             if (c.kind == KIND_DPAD && visible(c)) top = cy(c) + radius(c) + m;
         final float bar = Math.max(areaWidth() - 2f * m, h * 0.2f);
-        final float mh = Math.max(h * 0.16f, Math.min(h - m - top, bar * 0.75f));
-        final RectF r = new RectF(m, h - m - mh, m + mh * 4f / 3f, h - m);
-        // A button switched on down there (Select, a moved one) stays clear: the map starts right of it.
+        return Math.max(h * 0.16f, Math.min(h - m - top, bar * 0.75f));
+    }
+
+    // A button switched on down there (Select, a moved one) stays clear: the map then goes higher up the bar, a little
+    // smaller if it must (MapPlace).
+    private RectF defaultMapRect() {
+        final List<float[]> buttons = new ArrayList<>();
+        float[] dpad = null;
         for (Control c : controls) {
-            if (c.kind == KIND_MAP || c.kind == KIND_DPAD || !visible(c)) continue;
-            final float x = cx(c), y = cy(c), rad = radius(c) * (c.kind == KIND_SHOULDER ? 1.8f : 1f);
-            if (x - rad < r.right && x + rad > r.left && y + rad > r.top && y - rad < r.bottom && x < getWidth() / 2f)
-                r.offsetTo(Math.max(r.left, x + rad + m), r.top);
+            if (c.kind == KIND_MAP || !visible(c)) continue;
+            final float x = cx(c), y = cy(c), ry = radius(c), rx = ry * (c.kind == KIND_SHOULDER ? 1.8f : 1f);
+            if (x >= getWidth() / 2f) continue;
+            final float[] box = {x - rx, y - ry, x + rx, y + ry};
+            if (c.kind == KIND_DPAD) dpad = box;
+            else buttons.add(box);
         }
-        return r;
+        final float[] r = MapPlace.place(getHeight(), defaultMapHeight(), mapMargin(),
+                (getWidth() - pictureWidth()) / 2f, buttons, dpad);
+        return new RectF(r[0], r[1], r[2], r[3]);
     }
 
     private RectF mapRect(Control c) {
-        final RectF d = defaultMapRect();
-        if (!c.moved) return d;
-        final float hw = d.width() / 2f * c.mScale, hh = d.height() / 2f * c.mScale;
+        if (!c.moved) return defaultMapRect();
+        final float hh = defaultMapHeight() / 2f * c.mScale, hw = hh * 4f / 3f;
         final float x = c.mSide == LEFT ? c.mx * getHeight() : getWidth() - c.mx * getHeight(), y = c.my * getHeight();
         return new RectF(x - hw, y - hh, x + hw, y + hh);
     }
@@ -1218,9 +1228,10 @@ public final class DsPad extends View {
                     return true;
                 }
                 if (c != m) return false;
-                final RectF rr = mapRect(m), d = defaultMapRect();
-                map.down(e.getPointerId(i), x, y, rr.centerX(), rr.centerY(), m.moved ? m.mScale : 1f,
-                        d.width(), d.height(), getWidth(), getHeight());
+                final RectF rr = mapRect(m);
+                final float mapH = defaultMapHeight();
+                map.down(e.getPointerId(i), x, y, rr.centerX(), rr.centerY(), rr.height() / mapH,
+                        mapH * 4f / 3f, mapH, getWidth(), getHeight());
                 postDelayed(mapLongPress, 400);
                 return true;
             }
@@ -1416,7 +1427,7 @@ public final class DsPad extends View {
     // phones of another shape.
     private void moveTo(Control c, float px, float py) {
         final float w = getWidth(), h = Math.max(1f, getHeight());
-        if (!c.moved) c.mScale = 1f;
+        if (!c.moved) c.mScale = c.kind == KIND_MAP ? defaultMapRect().height() / defaultMapHeight() : 1f;
         c.moved = true;
         c.mSide = px < w / 2f ? LEFT : RIGHT;
         c.mx = (c.mSide == LEFT ? px : w - px) / h;
