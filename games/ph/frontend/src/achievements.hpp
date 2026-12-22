@@ -78,7 +78,7 @@ public:
     // Thread-safe snapshot for PC menu & Android UI.
     AchievementsSnapshot snapshot() const;
 
-    // What the player has, as last read in Adventure (valid false before any): for the showcase.
+    // What the player has, as last read in Adventure (valid false before any).
     struct Progress {
         bool valid = false;
         bool in_totok = false;     // inside the Temple of the Ocean King (kStageTotOK)
