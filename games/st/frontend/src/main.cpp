@@ -4442,6 +4442,10 @@ int main(int argc, char** argv) {
         args.options.interp_census_path = (data_dir / "interp_census.txt").string();
     if (fs::exists(data_dir / "arm7_recomp", ec))
         args.options.arm7_recomp = true;
+    if (std::error_code ec; fs::exists(data_dir / "sched_native", ec)) args.options.sched_mode = "native";
+    else if (fs::exists(data_dir / "sched_compare", ec)) args.options.sched_mode = "compare";
+    if (std::error_code ec; fs::exists(data_dir / "spi_native", ec)) args.options.spi_mode = "native";
+    else if (fs::exists(data_dir / "spi_compare", ec)) args.options.spi_mode = "compare";
 #endif
     args.options.gx_probe = gx_probe_arg;
     args.options.gx_check = gx_check_arg;

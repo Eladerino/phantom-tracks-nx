@@ -23,6 +23,9 @@
 #include "ntr/hash.hpp"
 #include "ntr/rom.hpp"
 #include "runtime_internal.hpp"
+#include "sched_owner.hpp"
+#include "sched_shadow.hpp"
+#include "spi_shadow.hpp"
 
 namespace melonDS {
 extern int FfccComputeOutputWidth;
@@ -56,6 +59,15 @@ void log(const char* fmt, ...) {
     std::vfprintf(stderr, fmt, ap);
     va_end(ap);
     std::fflush(stderr);
+}
+
+static std::string resolve_subsystem_mode(const char* name, const std::string& option, const char* env_var) {
+    const char* env = std::getenv(env_var);
+    std::string v = !option.empty() ? option : (env && *env ? std::string(env) : "melonds");
+    if (v == "shadow") v = "compare";
+    if (v == "melonds" || v == "compare" || v == "native") return v;
+    log("%s: unknown mode '%s', falling back to melonds\n", name, v.c_str());
+    return "melonds";
 }
 
 static char g_last_fatal[512];
@@ -177,8 +189,35 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
     nds->Reset();
+    nds->ReleaseScreen();
     apply_cpu_speed(options.cpu_speed);
     nds->SetupDirectBoot("game.nds");
+
+    sched_mode_ = resolve_subsystem_mode("NTR_SCHED", options.sched_mode, "NTR_SCHED");
+    spi_mode_ = resolve_subsystem_mode("NTR_SPI", options.spi_mode, "NTR_SPI");
+    if (sched_mode_ == "native") {
+        sched_owner_ = std::make_unique<SchedOwner>(nds->sched_list(), nds->sched_mask());
+        log("sched: mode=native (ntr::Sched owns NDS scheduler)\n");
+    } else if (sched_mode_ == "compare") {
+        sched_shadow_ = std::make_unique<SchedShadow>();
+        sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
+        log("sched: mode=compare (shadowing melonDS scheduler)\n");
+    }
+    if (spi_mode_ == "native" || spi_mode_ == "compare") {
+        const auto& fw = nds->GetFirmware();
+        const bool is_dsi = nds->ConsoleType != 0;
+        if (spi_mode_ == "native") {
+            spi_native_ = std::make_unique<SpiNative>(nds.get(), is_dsi, fw.Buffer(), fw.Length(),
+                                                      options.spi_instant);
+            log("spi: mode=native (ntr::Spi owns SPI bus%s)\n", options.spi_instant ? ", instant_tsc" : "");
+        } else {
+            spi_shadow_ = std::make_unique<SpiShadow>(&frames_, is_dsi, fw.Buffer(), fw.Length(),
+                                                      options.spi_instant);
+            spi_shadow_->sync_from_nds(nds.get());
+            log("spi: mode=compare (shadowing melonDS SPI%s)\n", options.spi_instant ? ", instant_tsc" : "");
+        }
+    }
+
     nds->Start();
     apply_video(options.video);
     if ((options.gx_probe || options.gx_check || options.gx_dump_at_frame) && !gx_) gx_ = std::make_unique<gx::Streams>(nds->GPU.GPU3D);
@@ -238,6 +277,13 @@ RuntimeImpl::~RuntimeImpl() {
             else log("interp-census: wrote %s\n", interp_census_path_.c_str());
         }
     }
+    if (sched_shadow_) sched_shadow_->finish_compare();
+    if (spi_shadow_) spi_shadow_->finish_compare();
+    if (spi_native_) spi_native_->finish();
+    sched_owner_.reset();
+    sched_shadow_.reset();
+    spi_shadow_.reset();
+    spi_native_.reset();
     melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
     melonDS::FfccPost3DContext = nullptr;
     if (!options.profile_path.empty()) {
@@ -430,8 +476,11 @@ void RuntimeImpl::sleep_frame() {
     melonDS::NDS& n = *nds;
     // A frame asleep counts as halted (the busy probe), and ends like any frame: the frontend stays live, the lid's
     // state is applied (open: the lid-open IRQ wakes the DS), a quit or a state load is taken.
+    if (sched_owner_) sched_owner_->push_mirror();
     const u64 before = n.ARM9Timestamp;
     const bool whole = nds->run_sleep_frame();
+    if (sched_owner_) sched_owner_->pull_mirror();
+    if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
     halted_cycles_ += n.ARM9Timestamp - before;
     if (whole) {
         end_frame();
@@ -617,10 +666,15 @@ void RuntimeImpl::end_frame() {
     const uint32_t keys = latch_.step(buttons_ & 0xFFF, presses_ & 0xFFF, read);
     presses_ = 0;
     n.SetKeyMask(~keys & 0xFFF);
-    if (touch_x_ >= 0)
+    if (touch_x_ >= 0) {
         n.TouchScreen(u16(touch_x_), u16(touch_y_));
-    else
+        if (spi_shadow_) spi_shadow_->set_touch_coords(u16(touch_x_), u16(touch_y_));
+        if (spi_native_) spi_native_->set_touch_coords(u16(touch_x_), u16(touch_y_));
+    } else {
         n.ReleaseScreen();
+        if (spi_shadow_) spi_shadow_->set_touch_coords(0x000, 0xFFF);
+        if (spi_native_) spi_native_->set_touch_coords(0x000, 0xFFF);
+    }
     // The lid: held closed (ntr::set_lid_closed) or a tap (ntr::pulse_lid_close). Open while the DS is asleep, the
     // lid-open IRQ is raised every frame until the DS wakes: a lid opened just before the game went to sleep (a tap
     // shorter than its sleep handshake) still wakes it, as the hardware's lid switch would.
@@ -1187,6 +1241,9 @@ int RuntimeImpl::run() {
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
+    if (sched_shadow_) sched_shadow_->finish_compare();
+    if (spi_shadow_) spi_shadow_->finish_compare();
+    if (spi_native_) spi_native_->finish();
     return exit_code_;
 }
 
