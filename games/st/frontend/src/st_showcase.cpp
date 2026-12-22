@@ -140,6 +140,21 @@ std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count) {
     return w;
 }
 
+std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32, int item, uint32_t ui_counters,
+                                 uint32_t items_vtable, int& count) {
+    std::array<Write, 2> w{};
+    count = 0;
+    if (item < 0 || item >= kItemCount || !ui_counters) return w;
+    const uint32_t counters = peek32(ui_counters);
+    if (!in_main_ram(counters)) return w;
+    const uint32_t items = peek32(counters + kUiItems);
+    if (!in_main_ram(items) || peek32(items) != items_vtable) return w;
+    w[0] = {items + kUiItemPicture, uint32_t(item)};
+    w[1] = {items + kUiItemLoad, (peek32(items + kUiItemLoad) & ~0xFFu) | 1u};
+    count = 2;
+    return w;
+}
+
 const char* tab_name(Tab t) {
     switch (t) {
         case Tab::Items: return "Items";
