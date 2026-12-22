@@ -22,10 +22,10 @@ the Switch development packages and switch-mesa, and your own supported
 dump of each game you want to build. Supported dumps are checked by the
 project scripts against each game's `scripts/game.json`.
 
-1. Get the melonDS submodule:
+1. Get the melonDS and rcheevos submodules:
 
    ```text
-   git submodule update --init -- engine/third_party/melonDS
+   git submodule update --init -- engine/third_party/melonDS engine/third_party/rcheevos
    ```
 
 2. Generate each game's C on the host from your own dump:

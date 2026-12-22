@@ -420,3 +420,16 @@ add_test(NAME input_mode COMMAND test_input_mode)
 add_executable(test_last_input ${NTR_ENGINE_DIR}/tests/test_last_input.cpp)
 target_include_directories(test_last_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME last_input COMMAND test_last_input)
+
+
+# RetroAchievements (frontend/src/retro_achievements.cpp), built for the Switch only, against a server made up here:
+# signing in, earning, no connection, what is kept.
+if(EXISTS ${NTR_ENGINE_DIR}/third_party/rcheevos/include/rc_client.h)
+  include(${NTR_ENGINE_DIR}/cmake/Rcheevos.cmake)
+  find_package(Threads REQUIRED)
+  add_executable(test_retro ${NTR_ENGINE_DIR}/tests/test_retro.cpp ${NTR_ENGINE_DIR}/frontend/src/retro_achievements.cpp)
+  target_include_directories(test_retro PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+  target_compile_definitions(test_retro PRIVATE NTR_RETRO=1)
+  target_link_libraries(test_retro PRIVATE rcheevos Threads::Threads)
+  add_test(NAME retro COMMAND test_retro)
+endif()
