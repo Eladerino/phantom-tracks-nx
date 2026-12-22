@@ -60,6 +60,7 @@ Fixed gamepad inputs, never remapped:
 | N (hold) | Shout |
 | C | DS lid: tap to close and open, hold to keep it shut |
 | R | Phantom Zelda (Spirit Tracks) |
+| V | The Adventure menu, open and close |
 
 A WASD preset is offered in the launcher: W/A/S/D move, K is A, J is B, I is X, U is Y, Q is L,
 E is R, Enter is Start and Backspace is Select. It does not change the separate ship and train
@@ -69,7 +70,7 @@ keys.
 
 | Input | Does |
 |---|---|
-| D-pad or left stick | Run. In Phantom Hourglass a light stick push walks and a fuller push runs, in any direction. In Spirit Tracks the left stick is eight-way unless Left stick is set to Analog |
+| Left stick, or the arrow keys | Run. In Phantom Hourglass a light stick push walks and a fuller push runs, in any direction. In Spirit Tracks the left stick is eight-way unless Left stick is set to Analog. A gamepad's D-pad is for menus and does not walk (unless the gamepad has no stick) |
 | Y held + direction | Walk |
 | A | Talk, look, pick up, throw, or attack in front. Also the next page of dialogue |
 | A + direction | Roll that way |
@@ -78,19 +79,24 @@ keys.
 | X, or Y + B | Spin attack |
 | L or R held | Hold the equipped item ready (see Items) |
 | Start (gamepad) | The game's Menu button, and DS Start |
+| D-pad Up (gamepad), V (keyboard), or a click on the Menu button | The Adventure menu, while it is on (see below) |
 | Select, or Select + Up | Collection |
 | Select + Down | Map |
 | Select + Left or Right | The game's other D-pad screens |
 
-Phantom Hourglass only: A on a block holds it, pushing toward it pushes, away pulls, and
-sideways or B lets go. L in the Temple of the Ocean King lobby cycles the checkpoint floor.
+Push blocks: in Phantom Hourglass, A on a block holds it, pushing toward it pushes, away pulls, and
+sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while its arrows are up the left stick or
+D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
+lets go (with a controller; the touch screen's own arrows still work by touch).
+
+Phantom Hourglass only: L in the Temple of the Ocean King lobby cycles the checkpoint floor.
 Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
 on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
 other rooms built for the DS's own view.
-The Adventure menu (off by default, USA only) replaces the game's Menu: Start (Enter) opens one
-menu with Items, Collection, Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection
-opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
-opens the game's map, chart, Cyclone Slate or save screen, and B, Start or the phone's Back closes it.
+The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
+click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
+Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
+opens the game's map, chart, Cyclone Slate or save screen, and B, Start, V or the phone's Back closes it.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
@@ -136,8 +142,8 @@ There is no free steering. The ship follows the route you draw on the sea chart.
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
-| Go | D-pad Up or RT | Up |
-| Stop | D-pad Down or LT | Down |
+| Go | RT | Up |
+| Stop | LT | Down |
 | Jump | Left face button | Space |
 | Fire the cannon | Bottom face button, at the sight | F, or click the sea |
 | Move the sight | Left stick | Click where you want to fire |
@@ -152,8 +158,8 @@ Fishing and the Ghost Ship wheel are stylus screens: mouse or pointer, no specia
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
-| Speed up | D-pad Up or RT, one notch a press | Up |
-| Slow down, reverse | D-pad Down or LT, one notch a press | Down |
+| Speed up | RT, one notch a press | Up |
+| Slow down, reverse | LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
 | Whistle | Hold the left face button | Hold Space |
 | Cannon | Left stick aims, A fires | Click |
@@ -189,7 +195,8 @@ Duet's way.
 ### Phantom Zelda
 
 USA release only; other releases keep the DS stylus controls, so draw with the mouse. The
-Zelda key is R on the keyboard and D-pad Up on a gamepad while she is with you.
+Zelda key is R on the keyboard and LT on a gamepad while she is with you and no
+item is held ready (D-pad Up if LT is mapped to a DS button, or the gamepad has no stick).
 
 - **Drawn path (default):** hold the Zelda key and steer with the stick or arrows to draw her
   path, release and she walks it. A quick tap turns the view to her or back. Holding it while
@@ -245,7 +252,7 @@ mouse, without the suite letter shortcuts.
 - **On foot:** the 12 DS buttons, on the gamepad and the keyboard, plus the blow, lid and
   Zelda keys. In game under Controls, or in the suite launcher's Controller mapping. Guide,
   L3 and R3 stay reserved, and sticks and triggers are not DS-bindable.
-- **Train and Boat:** their five actions each, gamepad and keyboard, in the suite launcher's
+- **Train and Boat:** their five actions each (Go, Stop and the lever are always on the triggers too), gamepad and keyboard, in the suite launcher's
   Controller mapping only. Sticks, triggers and the mouse camera stay fixed. While you are
   driving, a vehicle button wins over the on-foot map.
 - Binding something already in use swaps the two, so nothing is lost. Reset rows put the

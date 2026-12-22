@@ -152,6 +152,32 @@ void test_equip_writes() {
     CHECK(count == 0);
 }
 
+// The HUD's picture of the item just equipped: noted and asked for, only where that HUD is up.
+void test_icon_writes() {
+    using namespace st::showcase;
+    constexpr uint32_t kCountersPtr = 0x020D8678, kVtable = 0x021162FC, kCounters = 0x02200000, kItems = 0x02210000;
+    std::unordered_map<uint32_t, uint32_t> mem = {
+        {kCountersPtr, kCounters}, {kCounters + kUiItems, kItems}, {kItems, kVtable}, {kItems + kUiItemLoad, 0xAABB0100u}};
+    const auto peek = [&](uint32_t a) { return mem.count(a) ? mem[a] : 0u; };
+    int n = -1;
+    auto w = icon_writes(peek, kWhip, kCountersPtr, kVtable, n);
+    CHECK(n == 2);
+    CHECK(w[0].address == kItems + 0x190 && w[0].value == uint32_t(kWhip));
+    CHECK(w[1].address == kItems + 0x194 && w[1].value == 0xAABB0101u);  // (the bytes beside the flag as they were)
+
+    icon_writes(peek, -1, kCountersPtr, kVtable, n);  // no item
+    CHECK(n == 0);
+    mem[kItems] = 0x02116000;  // something else there now
+    icon_writes(peek, kWhip, kCountersPtr, kVtable, n);
+    CHECK(n == 0);
+    mem[kCounters + kUiItems] = 0;  // the train's HUD has none
+    icon_writes(peek, kWhip, kCountersPtr, kVtable, n);
+    CHECK(n == 0);
+    mem[kCountersPtr] = 0;  // no HUD
+    icon_writes(peek, kWhip, kCountersPtr, kVtable, n);
+    CHECK(n == 0);
+}
+
 void test_layout_and_fit() {
     using namespace st::showcase;
     const Fit f1280 = fit(1280, 720);
@@ -311,6 +337,7 @@ int main() {
     test_read_invalid_when_uninitialized();
     test_read_valid_gameplay();
     test_equip_writes();
+    test_icon_writes();
     test_layout_and_fit();
     test_menu_navigation_and_actions();
     test_collection_song_selection();

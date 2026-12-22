@@ -37,7 +37,7 @@ enum Item : int {
     kHourglass = 0x20, kChartSW = 0x21, kChartNW = 0x22, kChartSE = 0x23, kChartNE = 0x24, kPhantomSword = 0x25,
     kSunKey = 0x26, kFishingRod = 0x28, kCannon = 0x29, kKingsKey = 0x2A, kGhostKey = 0x2B, kSalvageArm = 0x2C,
     kCycloneSlate = 0x2E,
-    kTreasureMap0 = 0x60,  // ... 0x7F: the 31 treasure maps (word 3)
+    kTreasureMap0 = 0x60,  // ... 0x7E: the 31 treasure maps (word 3)
 };
 // The golden frogs' symbols, once the cannon has hit each (AdventureFlag FrogGlyph_*, likely: zeldaret/ph).
 constexpr int kFrogFlag0 = 0x137, kFrogs = 6;

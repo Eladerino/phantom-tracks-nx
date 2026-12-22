@@ -1290,7 +1290,17 @@ final class GameMenu {
                     NativeInput.nativeSetWide(mode);
                     pad.setWide(mode);
                 });
-        if (cfg.wideHelp != null && !cfg.wideHelp.isEmpty()) wide.help(cfg.wideHelp);
+        // A phone narrower than 21:9 (most are 20:9) shows a 21:9 picture edge to edge, and the touch controls keep a
+        // strip over each side of it (DsPad.areaWidth): there they cover the game's own HUD at the picture's edges.
+        final android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
+        final boolean narrowerThan21x9 = Math.max(screen.widthPixels, screen.heightPixels) * 9
+                < Math.min(screen.widthPixels, screen.heightPixels) * 21;
+        final String wideHelp = (cfg.wideHelp == null ? "" : cfg.wideHelp) + (narrowerThan21x9
+                ? " This screen is narrower than 21:9: at 21:9 the picture fills it and the on-screen buttons sit over "
+                + "its edges, where the game shows its hearts, map and buttons. 16:9 keeps them beside the picture, and "
+                + "a controller hides them."
+                : "");
+        if (!wideHelp.trim().isEmpty()) wide.help(wideHelp.trim());
 
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
@@ -1349,7 +1359,7 @@ final class GameMenu {
         {
             // (the adventure menu: both games, USA releases: ph_adventure.hpp and st_showcase.hpp)
             final Item adv = toggleRow(list, "controls.adventure_menu", null,
-                    !eur && prefs.getBoolean("adventure_menu", false), on -> {
+                    !eur && prefs.getBoolean("adventure_menu", true), on -> {
                         prefs.edit().putBoolean("adventure_menu", on).apply();
                         NativeInput.nativeSetAdventureMenu(on);
                     });
@@ -1408,12 +1418,12 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         final String help = set == VehicleMap.TRAIN
                 ? "While the train runs these buttons are its own, whatever they are on foot; the rest work as on "
-                + "foot. The triggers move the lever too, the right stick looks around."
+                + "foot. The triggers move the lever, the right stick looks around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop too, the right stick looks around, the pointer and A fire where it points.";
+                + "The triggers go and stop, the right stick looks around, the pointer and A fire where it points.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
-            captureRow(list, "bind.vehicle", vm.label(i), PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action))
+            captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
                     .id(String.valueOf(i)).help(i == 0 ? help : "");
         }
         actionRow(list, "bind.vehicle_reset", "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons",

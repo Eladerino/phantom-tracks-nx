@@ -186,6 +186,11 @@ static void test_unmove_hud_and_touch() {
     CHECK(ntr::unmove_hud_x(-80, 176, moves, 2) == 16);
     CHECK(ntr::unmove_hud_x(320, 176, moves, 2) == 224);
     CHECK(ntr::unmove_hud_x(50, 180, moves, 2) == 50);
+    // ...and forward: where the widescreen picture has the DS's pixel (the Menu button is looked for there)
+    CHECK(ntr::move_hud_x(16, 176, moves, 2) == -80);
+    CHECK(ntr::move_hud_x(224, 176, moves, 2) == 320);
+    CHECK(ntr::move_hud_x(50, 180, moves, 2) == 50);
+    CHECK(ntr::move_hud_x(224, 100, moves, 2) == 224);
 
     const ntr::Rect r{0.0f, 0.0f, 448.0f, 192.0f};
     int tx = 0, ty = 0;
@@ -284,7 +289,25 @@ void test_patched_rom() {
     }
 }
 
+// The item button's big picture (load_item_picture): the game's loader is called only where its code really is.
+void test_item_picture_loader() {
+    constexpr uint32_t kAt = 0x02153724;
+    uint32_t words[4] = {0xB0FFB5F0, 0xB089B0FF, 0x48321C05, 0x027E0D38};
+    const auto peek = [&](uint32_t a) {
+        return a == kAt + 0xD4 ? words[3] : a >= kAt && a < kAt + 12 ? words[(a - kAt) / 4] : 0u;
+    };
+    CHECK(ph::padhooks::item_picture_loader_at(peek, kAt));
+    CHECK(!ph::padhooks::item_picture_loader_at(peek, 0x021537C8));  // (the other release's place)
+    for (uint32_t& w : words) {  // another overlay there
+        const uint32_t was = w;
+        w ^= 0x100;
+        CHECK(!ph::padhooks::item_picture_loader_at(peek, kAt));
+        w = was;
+    }
+}
+
 int main() {
+    test_item_picture_loader();
     test_aim_profiles();
     test_strip();
     test_pointer_visible();

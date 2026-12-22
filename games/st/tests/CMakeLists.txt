@@ -90,6 +90,11 @@ add_test(NAME action_prompt COMMAND test_action_prompt)
 add_executable(test_actions test_actions.cpp ${NTR_GAME_DIR}/frontend/src/st_actions.cpp)
 target_include_directories(test_actions PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME actions COMMAND test_actions)
+# The item-aware aiming adapter (frontend/src/st_aim.cpp): the equipped item from the ItemManager, two hops
+# from the player struct (fake memory; Link's place and facing stubbed, no game needed).
+add_executable(test_aim test_aim.cpp ${NTR_GAME_DIR}/frontend/src/st_aim.cpp)
+target_include_directories(test_aim PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME aim COMMAND test_aim)
 # The controller's pointer (frontend/src/pointer.hpp): on demand with the right stick, its speed (no game needed).
 add_executable(test_pointer ${NTR_ENGINE_DIR}/tests/test_pointer.cpp)
 target_include_directories(test_pointer PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
@@ -112,6 +117,20 @@ add_test(NAME menu_select COMMAND test_menu_select)
 add_executable(test_menus test_menus.cpp)
 target_include_directories(test_menus PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME menus COMMAND test_menus)
+
+# The A tap in front of Link (frontend/src/st_pad_front.hpp): the point exactly the way he faces,
+# wrapped (no game needed).
+add_executable(test_pad_front test_pad_front.cpp)
+target_include_directories(test_pad_front PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME pad_front COMMAND test_pad_front)
+
+# A's tap itself (frontend/src/st_pad.cpp): its hook run on fake memory, with the game's touch and projection modelled
+# (no game needed): every register put back, where the tap lands, one update long.
+add_executable(test_pad_tap test_pad_tap.cpp ${NTR_GAME_DIR}/frontend/src/st_pad.cpp ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp
+               ${NTR_GAME_DIR}/frontend/src/st_stick.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_pad_tap PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME pad_tap COMMAND test_pad_tap)
 
 # The developer warp (frontend/src/st_warp.cpp): the scene lookup, the EntranceInfo rewrite, nothing unless armed.
 add_executable(test_warp test_warp.cpp ${NTR_GAME_DIR}/frontend/src/st_warp.cpp ${NTR_GAME_DIR}/frontend/src/st_scenes.cpp)
@@ -222,6 +241,12 @@ add_test(NAME st_zelda COMMAND test_st_zelda)
 add_executable(test_st_shop test_st_shop.cpp ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp)
 target_include_directories(test_st_shop PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_shop COMMAND test_st_shop)
+
+# Push blocks by controller (frontend/src/st_block.hpp): the arrows (live or greyed), the stick's arrow, the spots to
+# let go from, the hold.
+add_executable(test_st_block test_st_block.cpp)
+target_include_directories(test_st_block PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME st_block COMMAND test_st_block)
 
 # Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
 add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)

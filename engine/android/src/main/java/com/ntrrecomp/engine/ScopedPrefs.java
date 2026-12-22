@@ -197,7 +197,7 @@ final class ScopedPrefs {
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "free_cam", false);
-                putBoolean(ctx, registry, 0, "adventure_menu", false);
+                putBoolean(ctx, registry, 0, "adventure_menu", true);
                 putBoolean(ctx, registry, 0, "rumble", false);
                 putBoolean(ctx, registry, 0, "action_prompt", false);
                 putInt(ctx, registry, 0, "prompt_style", 0);
@@ -213,7 +213,7 @@ final class ScopedPrefs {
                 e.putInt("prompt_style", getPromptStyle(sh));  // (both games)
                 e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
                 e.putBoolean("button_icons", sh.getBoolean("button_icons", true));  // (both games)
-                e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", false));  // (both games)
+                e.putBoolean("adventure_menu", sh.getBoolean("adventure_menu", true));  // (both games)
                 if (games.get(idx).boatControls) {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
