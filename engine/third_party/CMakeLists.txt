@@ -659,6 +659,35 @@ foreach(f GPU3D_OpenGL.h GPU3D_Compute.h GPU_OpenGL.h GPU3D_Texcache.cpp)
   configure_file(${MS}/${f} ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/${f} COPYONLY)
 endforeach()
 
+# ---- Software 3D renderer: save states ----
+# Its 3D is drawn on a thread of its own. melonDS starts that thread again after every save or load, also when the frame
+# was already finished; from then on it is a frame ahead of the emulation, and reads polygons while they are replaced (a
+# crash, or a half-drawn picture). FfccFramePending: a frame was started and FinishRendering() has not waited for it yet.
+# The class gains a member, so every file that sees it is compiled from melonds_patched (as for the texture cache above).
+file(READ ${MS}/GPU3D_Soft.h gpu3d_soft_h)
+ffcc_patch(gpu3d_soft_h GPU3D_Soft.h "    void EnableRenderThread();\n"
+  "    void EnableRenderThread();\n    void FfccResumeAfterSavestate(); // ffcc patch\n")
+ffcc_patch(gpu3d_soft_h GPU3D_Soft.h "    void RenderThreadFunc();\n"
+  "    void RenderThreadFunc();\n    bool FfccFramePending = false; // ffcc patch\n")
+ffcc_write_patched(gpu3d_soft_h ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.h)
+file(READ ${MS}/GPU3D_Soft.cpp gpu3d_soft_src)
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "    if (Threaded && Sema_RenderStart)\n    {\n"
+  "    if (Threaded && Sema_RenderStart)\n    {\n        FfccFramePending = true; // ffcc patch\n")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "SoftRenderer3D::SoftRenderer3D("
+  "void SoftRenderer3D::FfccResumeAfterSavestate() // ffcc patch\n{\n    if (FfccFramePending)\n        EnableRenderThread(); // (drawn again from the start)\n    else\n        Platform::Semaphore_Post(Sema_ScanlineCount, 192); // (its last lines may still be wanted)\n}\n\nSoftRenderer3D::SoftRenderer3D(")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "        Platform::Semaphore_Wait(Sema_RenderDone);\n}"
+  "        Platform::Semaphore_Wait(Sema_RenderDone);\n    FfccFramePending = false; // ffcc patch\n}")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "        // \"Render thread, you're up! Get moving.\"\n"
+  "        Platform::Semaphore_Reset(Sema_ScanlineCount); // ffcc patch: (no lines left over from the last frame)\n        FfccFramePending = true; // ffcc patch\n        // \"Render thread, you're up! Get moving.\"\n")
+ffcc_write_patched(gpu3d_soft_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.cpp)
+file(READ ${MS}/GPU_Soft.cpp gpu_soft_src)
+ffcc_patch(gpu_soft_src GPU_Soft.cpp "        rend3d->EnableRenderThread();"
+  "        rend3d->FfccResumeAfterSavestate(); // ffcc patch")
+ffcc_write_patched(gpu_soft_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_Soft.cpp)
+foreach(f GPU_Soft.h GPU2D_Soft.cpp)
+  configure_file(${MS}/${f} ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/${f} COPYONLY)
+endforeach()
+
 set(melonDS_VERSION "1.1")
 set(MELONDS_VERSION_SUFFIX "-ffcc")
 configure_file(${MS}/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/version.h)
@@ -669,8 +698,8 @@ add_library(melonds_core STATIC
   ${MS}/CRC32.cpp ${MS}/DMA.cpp ${MS}/DMA_Timings.cpp ${MS}/DSi.cpp ${MS}/DSi_AES.cpp ${MS}/DSi_Camera.cpp
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
-  ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
-  ${MS}/GPU3D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
+  ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_Soft.cpp ${MS}/GPU2D.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
   ${MS}/FreeBIOS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp ${MS}/Savestate.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp ${MS}/SPI_Firmware.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp
   ${MS}/DSP_HLE/UcodeBase.cpp ${MS}/DSP_HLE/AACUcode.cpp ${MS}/DSP_HLE/G711Ucode.cpp ${MS}/DSP_HLE/GraphicsUcode.cpp
