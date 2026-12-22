@@ -124,6 +124,11 @@ bool first_touch(ntr::TouchSeq& seq, int& x, int& y) {
 int main() {
     z::steer() = {};
     CHECK(z::usable("BKIE", 0));
+    {  // LT as her key: only a pull begun while it is free, until it is let go
+        z::TriggerKey k;
+        CHECK(!k.step(0.4f, true) && k.step(0.6f, true) && k.step(0.4f, false) && !k.step(0.2f, true));
+        CHECK(!k.step(1.0f, false) && !k.step(1.0f, true) && !k.step(0.0f, true) && k.step(1.0f, true));
+    }
     CHECK(!z::usable("BKIP", 0) && !z::usable("BKIP", 1) && !z::usable("BKIE", 1));
 
     // The path record's shape, field by field; the search window around her actor.

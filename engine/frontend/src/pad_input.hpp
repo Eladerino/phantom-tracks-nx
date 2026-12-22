@@ -32,6 +32,7 @@ extern std::atomic<int> compute;           // the compute renderer asked for (1)
 extern std::atomic<bool> compute_failed;   // the compute renderer cannot run on this phone (the OpenGL one does)
 extern std::atomic<int> interpolate;       // the 3D at 60 fps asked for (1 on, 0 off); -1: no change
 extern std::atomic<int> frame_rate;        // 3D frame rate (0 off, 1 60, 2 120, 3 144, 4 165, 5 240); -1: no change
+extern std::atomic<int> smooth_cuts;       // smooth camera cuts (0 off, 1 on); -1: no change
 extern std::atomic<int> cinema_bars;       // cinema bars (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> cinema_dof;        // depth of field (0 off, 1 cutscenes, 2 always); -1: no change
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
@@ -71,6 +72,7 @@ extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prom
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
 extern std::atomic<int> start_hold;     // Hold Start for menu (0 off, 1 on); -1: no change
+extern std::atomic<bool> menu_chord;     // Android's menu took Select + Start: neither is the game's (menu_chord.hpp)
 extern std::atomic<bool> start_menu_request;  // StartHold (start_hold.hpp) asked Android to open the menu
 extern std::atomic<int> clock_hour;     // DS clock (-1 Real, 0..23 hour); -3: no change
 // The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets

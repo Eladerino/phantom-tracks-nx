@@ -69,6 +69,7 @@ struct DrawnText {
 };
 
 std::atomic<bool> g_enabled{false};
+std::atomic<bool> g_subtitles{false};  // Top text on touch: record the DS's letters too (set_hd_text_enabled)
 std::atomic<bool> g_ptbr_remap{false};
 
 uint16_t remap_codepoint(uint16_t ccode) {
@@ -94,6 +95,7 @@ std::vector<TextBox> g_line_visible[2];  // ... as shown, by screen layer
 std::atomic<bool> g_objs_on{false};        // set_touch_objs
 std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen layer (touch_objs) ...
 uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
+TextBox g_top_bubble{0, 0, 0, 0};            // the top screen's speech bubble, empty when none (top_speech_bubble)
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
 // The HD dialogue's font (RocknRoll One, #271).
@@ -255,8 +257,9 @@ bool is_whitespace(uint16_t cp) {
 
 }  // namespace
 
-void set_hd_text_enabled(bool enabled) {
+void set_hd_text_enabled(bool enabled, bool subtitles) {
     g_enabled.store(enabled, std::memory_order_relaxed);
+    g_subtitles.store(subtitles, std::memory_order_relaxed);
 }
 
 bool hd_text_enabled() {
@@ -280,6 +283,7 @@ void hd_text_reset() {
     g_visible[1].clear();
     g_obj_visible[0].clear();
     g_obj_visible[1].clear();
+    g_top_bubble = {0, 0, 0, 0};
 }
 
 namespace {
@@ -342,6 +346,12 @@ void text_lines(int layer, std::vector<TextBox>& out) {
     out = g_line_visible[layer];
 }
 
+bool top_speech_bubble(TextBox& out) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    out = g_top_bubble;
+    return out.x1 > out.x0;
+}
+
 void set_touch_objs(bool on) {
     if (g_objs_on.exchange(on) == on || on) return;
     std::lock_guard<std::mutex> lock(g_mutex);  // (off: nothing kept that a later look could take as now)
@@ -371,6 +381,19 @@ void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) {
 // Spirit Tracks's HD text for the engine's presenter (hd_text.hpp).
 namespace ntr::game {
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) { st::hd_text_draw_list(layer, out); }
+void text_boxes(int layer, std::vector<TextBox>& out) {
+    std::vector<st::TextBox> boxes;
+    st::text_boxes(layer, boxes);
+    out.clear();
+    out.reserve(boxes.size());
+    for (const auto& b : boxes) out.push_back({b.x0, b.y0, b.x1, b.y1});
+}
+bool top_speech_bubble(TextBox& out) {
+    st::TextBox b;
+    if (!st::top_speech_bubble(b)) return false;
+    out = {b.x0, b.y0, b.x1, b.y1};
+    return true;
+}
 const stbtt_fontinfo* hd_font_info() { return st::hd_font_info(); }
 const stbtt_fontinfo* ui_font_info() { return st::ensure_ui_font(); }
 }  // namespace ntr::game
@@ -574,12 +597,15 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
         }
     }
     const bool hd = st::g_enabled.load(std::memory_order_relaxed);  // (off: the DS drew the letters, not the icons)
+    const bool subtitles = st::g_subtitles.load(std::memory_order_relaxed);
 
     auto& dst = st::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());
     for (const st::RecordedGlyph& g : it->second.glyphs) {
-        if (!hd && !ntr::icons::is_icon(g.codepoint)) continue;
-        if (g.color_idx & st::kDsDrawn) continue;  // (the DS's own pixels are there: HD text was off when it was written)
+        // The DS's own pixels are there (HD text off when it was written): only the subtitles want the letter.
+        const bool ds = (g.color_idx & st::kDsDrawn) != 0;
+        if (ds && !subtitles) continue;
+        if (!hd && !ds && !ntr::icons::is_icon(g.codepoint)) continue;
         st::PendingEntry e;
         e.glyph.codepoint = g.codepoint;
         e.glyph.ds_x = float(screen_x + int32_t(g.x));
@@ -594,6 +620,7 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
         e.glyph.box_y0 = float(screen_y);
         e.glyph.box_x1 = float(screen_x + std::clamp(box_w, 0, 512));
         e.glyph.box_y1 = float(screen_y + std::clamp(box_h, 0, 384));
+        e.glyph.ds_drawn = ds;
         e.pal_idx = pal_idx;
         e.prio = prio;
         // 2bpp NFTR: v=1..3 maps to palette cl + v - 1; solid fill (v=3) is (cl + 2) & 0xF.
@@ -648,6 +675,16 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
         else
             objs.clear();
         st::g_obj_seq[layer]++;
+    }
+    // The top screen's speech bubble, from the same sprites: on the screen before its text box is known.
+    if (!unshown && layer == 0) {
+        st::g_top_bubble = {0, 0, 0, 0};
+        if (obj_on && !(bright_mode != 0 && bright_factor >= 16) && (st::hd_text_enabled() || st::g_subtitles.load(std::memory_order_relaxed))) {
+            static thread_local std::vector<ntr::ObjRect> objs;
+            ntr::read_oam([c](uint32_t a) { return ntr_rd16(c, a); }, engine == 0 ? 0x07000000u : 0x07000400u, objs);
+            auto& b = st::g_top_bubble;
+            if (!ntr::speech_bubble(objs, b.x0, b.y0, b.x1, b.y1)) b = {0, 0, 0, 0};
+        }
     }
 
     if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {

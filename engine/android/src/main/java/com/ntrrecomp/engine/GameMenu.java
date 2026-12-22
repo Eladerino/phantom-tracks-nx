@@ -1265,6 +1265,11 @@ final class GameMenu {
                     NativeInput.nativeSetFrameRate(i);
                     activity.preferDisplayRate(i);  // (120-240: the display's mode of that rate)
                 });
+        choiceRow(list, "graphics.smooth_cuts", null, new String[] {"Cut", "Smooth"},
+                prefs.getBoolean("smooth_cuts", false) ? 1 : 0, null, i -> {
+                    prefs.edit().putBoolean("smooth_cuts", i == 1).apply();
+                    NativeInput.nativeSetSmoothCuts(i == 1);
+                });
 
         final boolean wideAvailable = prefs.getBoolean("gpu", cfg.gpuDefault) && !NativeInput.nativeGpuFailed();
         final int wideMode = prefs.getBoolean("wide", false) ? Math.max(1, Math.min(3, prefs.getInt("wide_mode", 1)))
@@ -1285,7 +1290,17 @@ final class GameMenu {
                     NativeInput.nativeSetWide(mode);
                     pad.setWide(mode);
                 });
-        if (cfg.wideHelp != null && !cfg.wideHelp.isEmpty()) wide.help(cfg.wideHelp);
+        // A phone narrower than 21:9 (most are 20:9) shows a 21:9 picture edge to edge, and the touch controls keep a
+        // strip over each side of it (DsPad.areaWidth): there they cover the game's own HUD at the picture's edges.
+        final android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
+        final boolean narrowerThan21x9 = Math.max(screen.widthPixels, screen.heightPixels) * 9
+                < Math.min(screen.widthPixels, screen.heightPixels) * 21;
+        final String wideHelp = (cfg.wideHelp == null ? "" : cfg.wideHelp) + (narrowerThan21x9
+                ? " This screen is narrower than 21:9: at 21:9 the picture fills it and the on-screen buttons sit over "
+                + "its edges, where the game shows its hearts, map and buttons. 16:9 keeps them beside the picture, and "
+                + "a controller hides them."
+                : "");
+        if (!wideHelp.trim().isEmpty()) wide.help(wideHelp.trim());
 
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
@@ -1340,22 +1355,24 @@ final class GameMenu {
             prefs.edit().putBoolean("start_hold", on).apply();
             NativeInput.nativeSetStartHold(on);
         });
+        final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
+        {
+            // (the adventure menu: both games, USA releases: ph_adventure.hpp and st_showcase.hpp)
+            final Item adv = toggleRow(list, "controls.adventure_menu", null,
+                    !eur && prefs.getBoolean("adventure_menu", true), on -> {
+                        prefs.edit().putBoolean("adventure_menu", on).apply();
+                        NativeInput.nativeSetAdventureMenu(on);
+                    });
+            if (eur) adv.disable("USA release only: off on this Europe ROM.");
+        }
         if (ph) {
             // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
-            final boolean eur = LauncherLook.isEuropeRom(gameFilesDir(), cfg.romRelPath, cfg.europeGameCode);
             final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
                     on -> {
                         prefs.edit().putBoolean("free_cam", on).apply();
                         NativeInput.nativeSetFreeCam(on);
                     });
             if (eur) cam.disable("USA release only: off on this Europe ROM.");
-            // (the adventure menu: the USA release's Select check and Menu bar, games/ph/frontend/src/ph_adventure.hpp)
-            final Item adv = toggleRow(list, "controls.adventure_menu", null,
-                    !eur && prefs.getBoolean("adventure_menu", false), on -> {
-                        prefs.edit().putBoolean("adventure_menu", on).apply();
-                        NativeInput.nativeSetAdventureMenu(on);
-                    });
-            if (eur) adv.disable("USA release only: off on this Europe ROM.");
             toggleRow(list, "controls.rumble", null, prefs.getBoolean("rumble", false), on -> {
                 prefs.edit().putBoolean("rumble", on).apply();
                 NativeInput.nativeSetRumble(on);
@@ -1401,12 +1418,12 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         final String help = set == VehicleMap.TRAIN
                 ? "While the train runs these buttons are its own, whatever they are on foot; the rest work as on "
-                + "foot. The triggers move the lever too, the right stick looks around."
+                + "foot. The triggers move the lever, the right stick looks around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop too, the right stick looks around, the pointer and A fire where it points.";
+                + "The triggers go and stop, the right stick looks around, the pointer and A fire where it points.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
-            captureRow(list, "bind.vehicle", vm.label(i), PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action))
+            captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
                     .id(String.valueOf(i)).help(i == 0 ? help : "");
         }
         actionRow(list, "bind.vehicle_reset", "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons",
@@ -1833,35 +1850,46 @@ final class GameMenu {
         if (root == null) return false;
         final boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
         final boolean first = down && e.getRepeatCount() == 0;
-        switch (e.getKeyCode()) {
-            case KeyEvent.KEYCODE_DPAD_UP:
+        // The phone's own keys first, then a controller button by the saved map, as on PC: the DS's A chooses
+        // wherever the player put it (the right face button in the Nintendo layout), and so on for B, X, Y, L, R
+        // and the directions. Start and Select stay the activity's.
+        if (e.getKeyCode() == KeyEvent.KEYCODE_DPAD_CENTER || e.getKeyCode() == KeyEvent.KEYCODE_ENTER) {
+            if (!down && e.getRepeatCount() == 0) activate();
+            return true;
+        }
+        if (e.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+            if (!down) back();
+            return true;
+        }
+        switch (PadMap.parse(prefs.getString(PadMap.PREF, null)).dsOf(PadMap.fromKeyCode(e.getKeyCode()))) {
+            case PadMap.DS_UP:
                 if (down) move(0, -1);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_DOWN:
+            case PadMap.DS_DOWN:
                 if (down) move(0, +1);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_LEFT:
+            case PadMap.DS_LEFT:
                 if (down) move(-1, 0);
                 return true;
-            case KeyEvent.KEYCODE_DPAD_RIGHT:
+            case PadMap.DS_RIGHT:
                 if (down) move(+1, 0);
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_A: case KeyEvent.KEYCODE_DPAD_CENTER: case KeyEvent.KEYCODE_ENTER:
+            case PadMap.DS_A:
                 if (!down && e.getRepeatCount() == 0) activate();
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_B: case KeyEvent.KEYCODE_BACK:
+            case PadMap.DS_B:
                 if (!down) back();
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_L1:
+            case PadMap.DS_L:
                 if (first) switchTab(-1);
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_R1:
+            case PadMap.DS_R:
                 if (first) switchTab(+1);
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_X:
+            case PadMap.DS_X:
                 if (first && tab == MenuRows.STATES) save(focusedSlot());
                 return true;
-            case KeyEvent.KEYCODE_BUTTON_Y:
+            case PadMap.DS_Y:
                 if (first && tab == MenuRows.STATES) load(focusedSlot());
                 return true;
             default:

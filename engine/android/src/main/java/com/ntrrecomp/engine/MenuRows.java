@@ -127,7 +127,7 @@ final class MenuRows {
                 "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
         add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda", CHOICE,
-                "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move hands "
+                "The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move hands "
                         + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
 
         // ---- DISPLAY
@@ -185,6 +185,9 @@ final class MenuRows {
                 "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
                         + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
+        add("graphics.smooth_cuts", GRAPHICS, MAIN, "", "Camera cuts", CHOICE,
+                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+                        + "the game draws it.", false, BOTH_GAMES, "");
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
@@ -215,11 +218,11 @@ final class MenuRows {
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
         add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,
                 "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.");
-        add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
-                "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
         add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
-                "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                        + "collection, the map, the sea chart and the save (USA release).", false, PH, "");
+                "The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                        + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
+        add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
+                "On land, the right stick turns the camera around Link (a little in temples; USA release).", false, PH, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,

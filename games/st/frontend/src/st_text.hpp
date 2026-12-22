@@ -27,7 +27,9 @@ extern const size_t kHdTextFontSize;
 
 using ntr::HdGlyph;
 
-void set_hd_text_enabled(bool enabled);
+// HD text itself, and Top text on touch: the second only records the letters the DS drew, for the subtitles, and
+// never takes the DS's own letters away (with HD text off a speech bubble keeps them, subtitles or not).
+void set_hd_text_enabled(bool enabled, bool subtitles = false);
 bool hd_text_enabled();
 void set_ptbr_glyph_remap(bool enabled);
 
@@ -49,6 +51,8 @@ struct TextBox {
     float x0, y0, x1, y1;
 };
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The top screen's speech bubble (its sprites, obj_rect.hpp) while HD text or Top text on touch is on: false when none.
+bool top_speech_bubble(TextBox& out);
 // The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
 // choice selector finds answers written as lines of one box (choice_select.hpp).
 void text_lines(int layer, std::vector<TextBox>& out);

@@ -27,9 +27,13 @@ using ntr::HdGlyph;
 
 // Which release the game is (its variables are elsewhere in each): before it runs.
 void set_text_release(bool europe);
-void set_hd_text_enabled(bool enabled);
+// HD text itself, and Top text on touch: the second only records the letters the DS drew, for the subtitles, and
+// never takes the DS's own letters away (with HD text off a speech bubble keeps them, subtitles or not).
+void set_hd_text_enabled(bool enabled, bool subtitles = false);
 // Enabled, and not paused.
 bool hd_text_enabled();
+// Top text on touch is recording (and not paused): the top screen's words can be shown as subtitles.
+bool subtitles_recorded();
 // The game draws its own letters for now, whatever the setting (a shop in the Single layout, whose page shows the game's
 // own message box).
 void set_hd_text_paused(bool paused);
@@ -51,6 +55,8 @@ struct TextBox {
     float x0, y0, x1, y1;
 };
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The top screen's speech bubble (its sprites, obj_rect.hpp) while HD text or Top text on touch is on: false when none.
+bool top_speech_bubble(TextBox& out);
 // The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
 // choice selector finds answers written as lines of one box (choice_select.hpp).
 void text_lines(int layer, std::vector<TextBox>& out);

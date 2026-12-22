@@ -627,6 +627,141 @@ void test_pacer_restarts() {
     CHECK(pacer.shown(201.0, 21) == 21.0);
 }
 
+// A camera turned `yaw` degrees about y, looking at (0, 0, 8) from 10 units away (as in upstream test_gx.cpp).
+std::vector<Entry> orbit_scene(double yaw) {
+    const double r = yaw * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
+    const auto fx = [](double v) { return uint32_t(int32_t(std::lround(v * 4096.0))); };
+    // p' = p R + t, where R rotates by yaw about y and target (0, 0, 8) maps to (0, 0, 10).
+    const double t[3] = {-8.0 * s, 0.0, 10.0 - 8.0 * c};
+    std::vector<Entry> e;
+    const auto add = [&](uint8_t op, uint32_t p) { e.push_back({op, p}); };
+    add(0x10, 2);
+    for (double v : {c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c, t[0], t[1], t[2]}) add(0x17, fx(v));
+    add(0x13, 0);
+    add(0x14, 0);
+    add(0x1C, 0), add(0x1C, 0), add(0x1C, fx(8.0));
+    add(0x29, 1), add(0x40, 0), add(0x23, 0x00100010), add(0x23, 0x10), add(0x41, 0);
+    add(0x50, 0);
+    return e;
+}
+
+void test_camera_turn_far_from_origin() {
+    // Eye at (1000, 0, 0), turning 10 degrees about y: the raw loaded translation moves ~173 units (> 16),
+    // but the eye barely moved, so camera_cut() and blend() must NOT treat it as a cut.
+    const auto make = [](double yaw) {
+        const double r = yaw * 3.14159265358979323846 / 180.0, c = std::cos(r), s = std::sin(r);
+        const auto fx = [](double v) { return uint32_t(int32_t(std::lround(v * 4096.0))); };
+        const double t[3] = {-1000.0 * c, 0.0, 1000.0 * s};
+        std::vector<Entry> e;
+        const auto add = [&](uint8_t op, uint32_t p) { e.push_back({op, p}); };
+        add(0x10, 2);
+        for (double v : {c, 0.0, -s, 0.0, 1.0, 0.0, s, 0.0, c, t[0], t[1], t[2]}) add(0x17, fx(v));
+        add(0x50, 0);
+        return e;
+    };
+    const auto a = make(0.0), b = make(10.0);
+    CHECK(!ntr::gx::camera_cut(a, b));
+    auto out = b;
+    CHECK(!ntr::gx::blend(a, b, out, 1, 2).cut);
+}
+
+void test_cut_transition() {
+    // A cut from behind the target to 90 degrees round it: halfway through the transition the camera is 45 degrees
+    // round, the target still straight ahead 10 units away; the view that makes the game's camera into it does so.
+    const auto a = orbit_scene(0), b = orbit_scene(90);
+    CHECK(ntr::gx::camera_cut(a, b));
+    ntr::gx::Camera ca, cb;
+    CHECK(ntr::gx::scene_camera(a, ca) && ntr::gx::scene_camera(b, cb));
+    const ntr::gx::Camera mid = ntr::gx::camera_between(ca, 10, cb, 10, 0.5);
+    CHECK(near(mid.r[0][0], std::cos(45 * 3.14159265358979323846 / 180), 0.01));
+    const double x = 8 * mid.r[2][0] + mid.t[0], z = 8 * mid.r[2][2] + mid.t[2];
+    CHECK(near(x, 0, 0.01));
+    CHECK(near(z, 10, 0.01));
+    double turn = 0, moved = 0;
+    CHECK(ntr::gx::camera_change(ca, cb, turn, moved));
+    CHECK(near(turn, 90, 0.1));
+    CHECK(moved > 1.0);
+    double rot[3][3], move[3];
+    ntr::gx::view_from(cb, mid, rot, move);
+    auto v = b;
+    ntr::gx::apply_view(v, rot, move);
+    ntr::gx::Camera got;
+    CHECK(ntr::gx::scene_camera(v, got));
+    CHECK(near(got.r[0][0], mid.r[0][0], 0.001));
+    CHECK(near(got.t[2], mid.t[2], 0.001));
+    // The same place: the target is found again where it was.
+    CHECK(ntr::gx::same_place(a, b) > 0.5);
+}
+
+void test_cut_transition_aimed() {
+    // The aimed transition: at its ends the game's cameras exactly; halfway, the point both look at (10 ahead, the same
+    // point) still straight ahead.
+    const auto a = orbit_scene(0), b = orbit_scene(90);
+    ntr::gx::Camera ca, cb;
+    CHECK(ntr::gx::scene_camera(a, ca) && ntr::gx::scene_camera(b, cb));
+    CHECK(ntr::gx::camera_look_fits(ca, 10, cb, 10));
+    for (double s : {0.0, 1.0}) {
+        const ntr::gx::Camera c = ntr::gx::camera_look_between(ca, 10, cb, 10, s), &want = s == 0 ? ca : cb;
+        for (int i = 0; i < 3; i++) {
+            CHECK(near(c.t[i], want.t[i], 0.001));
+            for (int j = 0; j < 3; j++) CHECK(near(c.r[i][j], want.r[i][j], 0.001));
+        }
+    }
+    const ntr::gx::Camera mid = ntr::gx::camera_look_between(ca, 10, cb, 10, 0.5);
+    const double x = 8 * mid.r[2][0] + mid.t[0], y = 8 * mid.r[2][1] + mid.t[1];
+    CHECK(near(x, 0, 0.01));
+    CHECK(near(y, 0, 0.01));
+    // A turn about the same spot does not fit: the point looked at would pass by the eye.
+    CHECK(!ntr::gx::camera_look_fits(ca, 10, ca, -10));
+}
+
+void test_row_of_statues_chunk_pairs() {
+    // A row of statues: the first loads the camera (11 entries more than the others, which pop it), then a translate
+    // and a turn. When the first goes off screen, the next one takes its size and could not be found by place;
+    // chunk_pairs() must not pair it by order with the statue that went off screen.
+    const uint32_t turned[9] = {0, 0, 0x1000, 0, 0x1000, 0, 0xFFFFF000, 0, 0};  // a quarter turn about y
+    const uint32_t straight[9] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000};
+    struct Statue {
+        int32_t x;
+        const uint32_t* turn;
+    };
+    const auto row = [](const std::vector<Statue>& statues) {
+        std::vector<Entry> s;
+        const auto add = [&](uint8_t op, uint32_t p) { s.push_back({op, p}); };
+        const uint32_t camera[12] = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000, 0, 0, 0xFFFF8000};
+        add(0x10, 2);
+        for (uint32_t p : camera) add(0x17, p);
+        add(0x29, 9), add(0x40, 0), add(0x23, 0x00200020), add(0x23, 0x20), add(0x41, 0);  // the floor
+        for (size_t k = 0; k < statues.size(); k++) {
+            if (k == 0)
+                for (uint32_t p : camera) add(0x17, p);
+            else
+                add(0x12, 1);
+            add(0x11, 0);
+            add(0x1C, uint32_t(statues[k].x)), add(0x1C, 0), add(0x1C, 0);
+            for (int p = 0; p < 9; p++) add(0x1A, statues[k].turn[p]);
+            add(0x29, 1), add(0x40, 0), add(0x23, 0x00100010), add(0x23, 0x10), add(0x41, 0);
+        }
+        add(0x12, 1);
+        add(0x50, 0);
+        return s;
+    };
+    const auto a = row({{-0x8000, turned}, {-0x1000, straight}, {0x6000, straight}});
+    const auto b = row({{-0x1000, straight}, {0x6000, straight}});
+    const auto ca = ntr::gx::chunks(a), cb = ntr::gx::chunks(b);
+    const auto pairs = ntr::gx::chunk_pairs(a, b, ca, cb);
+    // The first statue in b (-1) must NOT pair with the first statue in a (-8, turned).
+    for (const auto& [i, j] : pairs) {
+        if (cb[j].first < b.size() && b[cb[j].first].op == 0x17 && ca[i].first < a.size()) {
+            // Check that if paired, it is not the turned statue at x = -8.
+            bool has_neg8 = false;
+            for (size_t k = ca[i].first; k < ca[i].first + ca[i].entries && k < a.size(); k++)
+                if (a[k].op == 0x1C && a[k].param == uint32_t(-0x8000)) has_neg8 = true;
+            CHECK(!has_neg8);
+        }
+    }
+}
+
 int main() {
     test_param_counts();
     test_same_opcodes_blend();
@@ -658,6 +793,10 @@ int main() {
     test_halfway_vanishing_skinned();
     test_pacer_even_pace();
     test_pacer_restarts();
+    test_camera_turn_far_from_origin();
+    test_cut_transition();
+    test_cut_transition_aimed();
+    test_row_of_statues_chunk_pairs();
     {
         using namespace ntr::gx;
         // Pairs cache produces identical blended output across sub-frames and consecutive scenes.

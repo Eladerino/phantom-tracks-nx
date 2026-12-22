@@ -80,7 +80,11 @@ status or caution note; nothing here is promised.
 - **Touch in the wide sides.** In widescreen the game only takes touches in its 4:3 middle; a path or tap in the side
   areas is pinned to the edge. Feeding the game positions beyond 0..255 (if its touch code allows them) would fix it.
 - **On-screen controls over a 21:9 picture.** The minimap and buttons cover parts of the picture at 21:9 (a path stroke
-  started on them goes to them); they could fade or move aside while drawing.
+  started on them goes to them); they could fade or move aside while drawing. On a 20:9 phone (Pixel 8, Moto G Stylus
+  2025) 21:9 fills the screen, and the controls' side strips (`DsPad.areaWidth`, 22% of the height each) then sit over
+  the game's HUD: the hearts, the minimap, Menu / Items (seen 2026-12-21). The Widescreen setting's help says so on
+  such a phone. Fixes considered: draw the picture narrower so the strips stay empty (bars above and below), fall
+  back to 16:9 while the touch controls are shown, or keep the HUD clear of the strips.
 - **Minimap on menu screens.** A black minimap box shows on some menu screens (Spirit Tracks's collection).
 
 ## 5. Developer and community tooling

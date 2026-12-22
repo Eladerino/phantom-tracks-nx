@@ -28,6 +28,7 @@ ph GRAPHICS main graphics.resolution choice Resolution
 ph GRAPHICS main graphics.textures choice Texture filter
 ph GRAPHICS main graphics.fixes choice 3D fixes
 ph GRAPHICS main graphics.frame_rate choice 3D frame rate
+ph GRAPHICS main graphics.smooth_cuts choice Camera cuts
 ph GRAPHICS main graphics.wide choice Widescreen
 ph GRAPHICS main graphics.cinema_bars choice Cinema bars
 ph GRAPHICS main graphics.cinema_dof choice Depth of field
@@ -40,8 +41,8 @@ ph CONTROLS main controls.pointer_speed choice Pointer speed
 ph CONTROLS main controls.choice_select toggle Choices with D-pad
 ph CONTROLS main controls.start_hold toggle Hold Start for menu
 ph CONTROLS main controls.mouse choice Mouse edge
-ph CONTROLS main controls.free_camera toggle Free camera
 ph CONTROLS main controls.adventure_menu toggle Adventure menu
+ph CONTROLS main controls.free_camera toggle Free camera
 ph CONTROLS main controls.rumble toggle Rumble
 ph CONTROLS main controls.aim_mode choice Item aiming
 ph CONTROLS main controls.aim_speed choice Aim speed
@@ -130,6 +131,7 @@ st GRAPHICS main graphics.resolution choice Resolution
 st GRAPHICS main graphics.textures choice Texture filter
 st GRAPHICS main graphics.fixes choice 3D fixes
 st GRAPHICS main graphics.frame_rate choice 3D frame rate
+st GRAPHICS main graphics.smooth_cuts choice Camera cuts
 st GRAPHICS main graphics.wide choice Widescreen
 st GRAPHICS main graphics.cinema_bars choice Cinema bars
 st GRAPHICS main graphics.cinema_dof choice Depth of field
@@ -142,6 +144,7 @@ st CONTROLS main controls.pointer_speed choice Pointer speed
 st CONTROLS main controls.choice_select toggle Choices with D-pad
 st CONTROLS main controls.start_hold toggle Hold Start for menu
 st CONTROLS main controls.mouse choice Mouse edge
+st CONTROLS main controls.adventure_menu toggle Adventure menu
 st CONTROLS main controls.aim_mode choice Item aiming
 st CONTROLS main controls.aim_speed choice Aim speed
 st CONTROLS main controls.item_hold choice Item hold

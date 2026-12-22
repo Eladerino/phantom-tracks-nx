@@ -232,8 +232,8 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
-                           tr("The train on buttons: the D-pad and X work the lever, the switch and the whistle.",
-                              "El tren con botones: la cruceta y X manejan la palanca, el desvío y el silbato."));
+                           tr("The train on buttons: the triggers work the lever, the D-pad the switch and X the whistle.",
+                              "El tren con botones: los gatillos manejan la palanca, la cruceta el desvío y X el silbato."));
         r.section = tr("TRAIN", "TREN");
         out.push_back(std::move(r));
         r = toggle(kRowTrainDetent, "train.detent", tr("Stop before reverse", "Parar antes de retroceder"),
@@ -272,9 +272,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r = choice(kRowZeldaMove, "zelda.move", "Phantom Zelda",
                    {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre")},
                    s.zelda_ok ? std::clamp(s.zelda_move, 0, 1) : 0,
-                   tr("The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move "
+                   tr("The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move "
                       "hands her the stick. A tap turns the view; held, it calls her.",
-                      "La tecla Zelda (o Cruceta Arriba en el mando) con la palanca: Ruta trazada dibuja su camino, "
+                      "La tecla Zelda (o LT en el mando) con la palanca: Ruta trazada dibuja su camino, "
                       "Movimiento libre le pasa la palanca. Un toque gira la cámara; mantenida, la llama."));
         r.section = "PHANTOM ZELDA";
         if (!s.zelda_ok) {
@@ -484,6 +484,10 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "Movimiento 3D más fluido: cada escena 3D se mezcla con la anterior para superar los 30 fps del "
                   "juego. No: como lo dibuja el juego. Añade un cuadro de latencia y más carga."));
     out.push_back(std::move(r));
+    r = choice(kRowSmoothCuts, "graphics.smooth_cuts", "Camera cuts", {"Cut", "Smooth"}, s.smooth_cuts ? 1 : 0,
+               "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+               "the game draws it.");
+    out.push_back(std::move(r));
 #ifdef __SWITCH__
     r = choice(kRowWide, "graphics.wide", tr("Widescreen", "Pantalla ancha"), {"4:3"}, 0,
                tr("The DS's own shape.", "La proporción propia de la DS."));
@@ -590,19 +594,22 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         out.push_back(std::move(m));
     }
 #endif
+    // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
+    r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
+               s.adventure_menu && !s.europe,
+               tr("The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                  "chart/rail map and save.",
+                  "El botón Menu, Start, Select, V o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa y guardado."));
+    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+                                "Solo edición EE. UU.: apagado en esta ROM europea.");
+    out.push_back(std::move(r));
     if (ph) {
         // (the USA release's addresses only, ph_freecam.hpp)
         r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
-                   tr("On land, the right stick turns the camera around Link.",
-                      "En tierra, la palanca derecha gira la cámara alrededor de Link."));
+                   tr("On land, the right stick turns the camera around Link (a little in temples).",
+                      "En tierra, la palanca derecha gira la cámara alrededor de Link (un poco en los templos)."));
         if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                     "Solo edición EE. UU.: apagado en esta ROM europea.");
-        out.push_back(std::move(r));
-        // (the USA release's addresses: the Select check and the Menu bar's buttons, ph_adventure.hpp)
-        r = toggle(kRowAdventureMenu, "controls.adventure_menu", "Adventure menu", s.adventure_menu && !s.europe,
-                   "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                   "collection, the map, the sea chart and the save.");
-        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
         out.push_back(std::move(r));
         out.push_back(toggle(kRowRumble, "controls.rumble", tr("Rumble", "Vibración"), s.rumble,
                              tr("The controller rumbles when Link is hurt.",
@@ -1041,6 +1048,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFrameRate:
             s.frame_rate = std::clamp(c, 0, 5);
             s.interp = s.frame_rate > 0;
+            break;
+        case kRowSmoothCuts:
+            s.smooth_cuts = c == 1;
             break;
         case kRowWide:
 #ifdef __SWITCH__

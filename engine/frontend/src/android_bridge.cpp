@@ -133,6 +133,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStartHold)(J
     ntr::pad::start_hold.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuChord)(JNIEnv*, jclass) {
+    ntr::pad::menu_chord.store(true);
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeTakeStartMenuRequest)(JNIEnv*, jclass) {
     return ntr::pad::start_menu_request.exchange(false) ? JNI_TRUE : JNI_FALSE;
 }
@@ -239,6 +243,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFrameRate)(J
     const int idx = std::clamp(int(rateIndex), 0, 5);
     ntr::pad::frame_rate.store(idx);
     ntr::pad::interpolate.store(idx > 0 ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmoothCuts)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::smooth_cuts.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetCinema)(JNIEnv*, jclass, jint bars, jint dof) {

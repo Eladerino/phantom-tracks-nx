@@ -13,7 +13,7 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
     std::vector<Chunk> out;
     uint8_t prev_op = 0;
     uint32_t mode = 0;
-    uint64_t h = 0;
+    uint64_t h = 0, g = 0;
     struct Pose {
         double lin[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         double t[3] = {0, 0, 0};
@@ -37,22 +37,26 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
         if (out.empty() || op == 0x50 ||
             (starts && (!is_matrix_op(prev_op) || prev_op == 0x13 || prev_op == 0x11 || prev_op == 0x15))) {
             if (!out.empty()) store_pose(out.back());
-            out.push_back({0, i, 0});
+            out.push_back({0, 0, i, 0});
             h = 1469598103934665603ull;
+            g = h;
             pose = Pose{};
         }
-        const auto mix = [&](uint64_t v) {
-            h ^= v;
-            h *= 1099511628211ull;
+        const auto mix = [&](uint64_t& x, uint64_t v) {
+            x ^= v;
+            x *= 1099511628211ull;
         };
-        mix(op);
+        mix(h, op);
+        if (op != 0x50) mix(g, op);  // (the last object, before the flush, has the same shape as the others)
         if (op == 0x10) {
             mode = e[i].param & 3;
-            mix(e[i].param);
+            mix(h, e[i].param);
+            mix(g, e[i].param);
         } else if (op == 0x2A || op == 0x2B) {
-            mix(e[i].param);
+            mix(h, e[i].param);
         } else if (op == 0x29) {
-            mix(e[i].param & 0xFFFF);  // without the alpha and polygon ID
+            mix(h, e[i].param & 0xFFFF);  // without the alpha and polygon ID
+            mix(g, e[i].param & 0xFFFF);
         }
         if (mode != 3 && is_matrix_op(op) && n == size_t(entry_count(op))) {
             const auto fx = [&](size_t k) { return int32_t(e[i + k].param) / 4096.0; };
@@ -119,6 +123,7 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
             }
         }
         out.back().key = h;
+        out.back().shape = g;
         out.back().entries += n;
         prev_op = op;
         i += n;
@@ -313,6 +318,249 @@ Mat3 transpose(const Mat3& m) {
     return r;
 }
 
+bool invert(const Mat3& m, Mat3& out) {
+    const double d = det(m);
+    if (std::abs(d) < 1e-12) return false;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) {
+            const int i1 = (i + 1) % 3, i2 = (i + 2) % 3, j1 = (j + 1) % 3, j2 = (j + 2) % 3;
+            out[j][i] = (m[i1][j1] * m[i2][j2] - m[i1][j2] * m[i2][j1]) / d;
+        }
+    return true;
+}
+
+// Row vector times matrix (the DS's convention: a point p is drawn at p M + t).
+std::array<double, 3> vec_mul(const std::array<double, 3>& v, const Mat3& m) {
+    std::array<double, 3> r{};
+    for (int j = 0; j < 3; j++) r[j] = v[0] * m[0][j] + v[1] * m[1][j] + v[2] * m[2][j];
+    return r;
+}
+
+struct Affine {
+    Mat3 r{};
+    std::array<double, 3> t{};
+};
+
+bool read_affine(const std::vector<Entry>& e, size_t i, Affine& m) {
+    const uint8_t op = e[i].op;
+    int rows[3];
+    int trans;
+    if (op == 0x16) rows[0] = 0, rows[1] = 4, rows[2] = 8, trans = 12;
+    else if (op == 0x17) rows[0] = 0, rows[1] = 3, rows[2] = 6, trans = 9;
+    else return false;
+    for (int k = 0; k < 3; k++) {
+        for (int c = 0; c < 3; c++) m.r[k][c] = int32_t(e[i + rows[k] + c].param) / 4096.0;
+        m.t[k] = int32_t(e[i + trans + k].param) / 4096.0;
+    }
+    return true;
+}
+
+bool inverse(const Affine& x, Affine& m) {
+    if (!invert(x.r, m.r)) return false;
+    m.t = vec_mul(x.t, m.r);
+    for (double& v : m.t) v = -v;
+    return true;
+}
+
+// Whether the camera loaded at a[ia] / b[ib] jumped (a cut): far from the world's origin, a camera turning moves its
+// loaded translation (where the world's origin is in the view) by distance * angle, so checking it directly triggers
+// false cuts. Check the 3x3 part (and 4x4 w column) plus how far a's eye moved as b sees it (identical to jumped()
+// when the camera does not turn). From jeremie84tr/spirit-tracks-recomp (PR #273).
+bool camera_jumped(const std::vector<Entry>& a, size_t ia, const std::vector<Entry>& b, size_t ib) {
+    const uint8_t op = b[ib].op;
+    if (a[ia].op != op || (op != 0x16 && op != 0x17)) return jumped(a, ia, b, ib);
+    const int n = entry_count(op);
+    if (ia + size_t(n) > a.size() || ib + size_t(n) > b.size()) return true;
+    const int trans = op == 0x16 ? 12 : 9;
+    for (int k = 0; k < n; k++) {
+        if (k >= trans && k < trans + 3) continue;
+        const int64_t d = int64_t(int32_t(b[ib + k].param)) - int32_t(a[ia + k].param);
+        if (std::abs(d) > kJumpLinear) return true;
+    }
+    Affine ma, mb, ia_inv;
+    if (!read_affine(a, ia, ma) || !read_affine(b, ib, mb) || !inverse(ma, ia_inv)) return jumped(a, ia, b, ib);
+    const std::array<double, 3> moved = vec_mul(ia_inv.t, mb.r);
+    const double limit = kJumpTranslation / 4096.0;
+    for (int k = 0; k < 3; k++)
+        if (std::abs(moved[k] + mb.t[k]) > limit) return true;
+    return false;
+}
+
+using Mat4 = std::array<std::array<double, 4>, 4>;
+
+Mat4 identity4() {
+    Mat4 m{};
+    for (int i = 0; i < 4; i++) m[i][i] = 1;
+    return m;
+}
+
+Mat4 mul4(const Mat4& a, const Mat4& b) {
+    Mat4 r{};
+    for (int i = 0; i < 4; i++)
+        for (int j = 0; j < 4; j++)
+            for (int k = 0; k < 4; k++) r[i][j] += a[i][k] * b[k][j];
+    return r;
+}
+
+struct Draw {
+    size_t index = 0;
+    Mat4 pos{};
+    std::array<double, 3> view{};
+    double x = 0, y = 0, w = 0;
+};
+
+inline bool is_position_op(uint8_t op) { return op >= 0x23 && op <= 0x28; }
+
+// Projects the first vertex of each BEGIN_VTXS through the DS matrix stacks (for world positions and middle depth).
+std::vector<Draw> draws(const std::vector<Entry>& e) {
+    std::vector<Draw> out;
+    Mat4 proj = identity4(), pos = identity4(), proj_saved = identity4();
+    std::array<Mat4, 32> stack{};
+    for (Mat4& s : stack) s = identity4();
+    int sp = 0, mode = 0;
+    std::array<int32_t, 3> v{};
+    bool want = false;
+    size_t begin = 0;
+    const auto param = [&](size_t i) { return int32_t(e[i].param) / 4096.0; };
+    for (size_t i = 0; i < e.size();) {
+        const uint8_t op = e[i].op;
+        const size_t n = size_t(entry_count(op));
+        if (i + n > e.size()) break;
+        Mat4 m = identity4();
+        bool load = false, mult = false;
+        switch (op) {
+        case 0x10: mode = int(e[i].param & 3); break;
+        case 0x11:
+            if (mode == 0) proj_saved = proj;
+            else if (mode != 3) {
+                stack[size_t(sp & 31)] = pos;
+                sp = std::min(sp + 1, 31);
+            }
+            break;
+        case 0x12:
+            if (mode == 0) proj = proj_saved;
+            else if (mode != 3) {
+                int k = int(e[i].param & 63);
+                if (k >= 32) k -= 64;
+                sp = std::clamp(sp - k, 0, 31);
+                pos = stack[size_t(sp)];
+            }
+            break;
+        case 0x13:
+            if (mode == 0) proj_saved = proj;
+            else if (mode != 3) stack[e[i].param & 31] = pos;
+            break;
+        case 0x14:
+            if (mode == 0) proj = proj_saved;
+            else if (mode != 3) pos = stack[e[i].param & 31];
+            break;
+        case 0x15: load = true; break;
+        case 0x16: case 0x18:
+            for (size_t k = 0; k < 16; k++) m[k / 4][k % 4] = param(i + k);
+            (op == 0x16 ? load : mult) = true;
+            break;
+        case 0x17: case 0x19:
+            for (size_t k = 0; k < 12; k++) m[k / 3][k % 3] = param(i + k);
+            (op == 0x17 ? load : mult) = true;
+            break;
+        case 0x1A:
+            for (size_t k = 0; k < 9; k++) m[k / 3][k % 3] = param(i + k);
+            mult = true;
+            break;
+        case 0x1B:
+            m[0][0] = param(i), m[1][1] = param(i + 1), m[2][2] = param(i + 2);
+            mult = true;
+            break;
+        case 0x1C:
+            m[3][0] = param(i), m[3][1] = param(i + 1), m[3][2] = param(i + 2);
+            mult = true;
+            break;
+        case 0x40:
+            want = true;
+            begin = i;
+            break;
+        case 0x23:
+            v[0] = int32_t(int16_t(e[i].param & 0xFFFF));
+            v[1] = int32_t(int16_t(e[i].param >> 16));
+            v[2] = int32_t(int16_t(e[i + 1].param & 0xFFFF));
+            break;
+        case 0x24: {
+            const uint32_t p = e[i].param;
+            v[0] = int32_t(int16_t((p & 0x3FF) << 6)) >> 6;
+            v[1] = int32_t(int16_t(((p >> 10) & 0x3FF) << 6)) >> 6;
+            v[2] = int32_t(int16_t(((p >> 20) & 0x3FF) << 6)) >> 6;
+            break;
+        }
+        case 0x25: v[0] = int16_t(e[i].param & 0xFFFF), v[1] = int16_t(e[i].param >> 16); break;
+        case 0x26: v[0] = int16_t(e[i].param & 0xFFFF), v[2] = int16_t(e[i].param >> 16); break;
+        case 0x27: v[1] = int16_t(e[i].param & 0xFFFF), v[2] = int16_t(e[i].param >> 16); break;
+        case 0x28: {
+            const uint32_t p = e[i].param;
+            v[0] += int32_t(int16_t((p & 0x3FF) << 6)) >> 6;
+            v[1] += int32_t(int16_t(((p >> 10) & 0x3FF) << 6)) >> 6;
+            v[2] += int32_t(int16_t(((p >> 20) & 0x3FF) << 6)) >> 6;
+            break;
+        }
+        default: break;
+        }
+        if (load || mult) {
+            if (mode == 0) proj = load ? m : mul4(m, proj);
+            else if (mode == 1 || mode == 2) pos = load ? m : mul4(m, pos);
+        }
+        if (want && is_position_op(op)) {
+            want = false;
+            const double p[4] = {v[0] / 4096.0, v[1] / 4096.0, v[2] / 4096.0, 1.0};
+            const Mat4 clip = mul4(pos, proj);
+            double vp[4] = {}, c[4] = {};
+            for (int k = 0; k < 4; k++)
+                for (int r = 0; r < 4; r++) {
+                    vp[k] += p[r] * pos[r][k];
+                    c[k] += p[r] * clip[r][k];
+                }
+            Draw d;
+            d.index = begin;
+            d.pos = pos;
+            d.view = {vp[0], vp[1], vp[2]};
+            d.w = c[3];
+            if (c[3] > 0) {
+                d.x = (c[0] / c[3] + 1) * 128;
+                d.y = (1 - c[1] / c[3]) * 96;
+            }
+            out.push_back(d);
+        }
+        i += n;
+    }
+    return out;
+}
+
+double middle_depth(const std::vector<Entry>& e) {
+    std::vector<double> z;
+    for (const Draw& d : draws(e))
+        if (d.w > 0 && std::abs(d.x - 128) < 43 && std::abs(d.y - 96) < 32) z.push_back(d.view[2]);
+    if (z.empty()) return std::nan("");
+    std::nth_element(z.begin(), z.begin() + long(z.size() / 2), z.end());
+    return z[z.size() / 2];
+}
+
+Mat3 to_mat3(const double m[3][3]) {
+    Mat3 r{};
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) r[size_t(i)][size_t(j)] = m[i][j];
+    return r;
+}
+
+// A camera's eye and the point it looks at, `depth` ahead (depth < 0: the DS looks down -z), in the world.
+bool eye_and_target(const Camera& c, double depth, std::array<double, 3>& eye, std::array<double, 3>& target) {
+    Mat3 inv;
+    if (!invert(to_mat3(c.r), inv)) return false;
+    eye = vec_mul({-c.t[0], -c.t[1], -c.t[2]}, inv);
+    const std::array<double, 3> f = vec_mul({0, 0, 1}, inv);
+    for (size_t k = 0; k < 3; k++) target[k] = eye[k] + depth * f[k];
+    return true;
+}
+
+double length(const std::array<double, 3>& v) { return std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]); }
+
 // The rotation of a matrix: the orthogonal factor of its polar decomposition, by Newton's iteration
 // Q <- (Q + Q^-T) / 2. False for a degenerate matrix (an object scaled to nothing).
 bool rotation_of(const Mat3& m, Mat3& q) {
@@ -436,8 +684,6 @@ Linear blend_linear(const std::vector<Entry>& a, size_t ia, std::vector<Entry>& 
 }
 
 // ---- Halfway switching: what is in one scene only ----
-
-inline bool is_position_op(uint8_t op) { return op >= 0x23 && op <= 0x28; }
 
 // The matrix mode in effect before each entry (and after the last, at e.size()).
 std::vector<uint8_t> modes_before(const std::vector<Entry>& e) {
@@ -753,7 +999,7 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
     const size_t cam_a = camera_load(a), cam_b = camera_load(b);
     if (cam_a != SIZE_MAX && cam_b != SIZE_MAX && b[cam_b].op == a[cam_a].op &&
         cam_b + entry_count(b[cam_b].op) <= b.size() &&
-        cam_a + entry_count(a[cam_a].op) <= a.size() && jumped(a, cam_a, b, cam_b)) {
+        cam_a + entry_count(a[cam_a].op) <= a.size() && camera_jumped(a, cam_a, b, cam_b)) {
         return {0, 0, true};
     }
     if (projection_jumped(a, b)) return {0, 0, true};
@@ -898,6 +1144,320 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
     if (int64_t(num) * 2 < den) switch_halfway(a, b, ca, cb, pairs, out, result);
     return result;
 }
+
+// ---------------------------------------------------------------------------------------------------------------
+// Which chunks are the same object (chunk_pairs)
+
+std::vector<std::pair<size_t, size_t>> chunk_pairs(const std::vector<Entry>& a, const std::vector<Entry>& b,
+                                                   const std::vector<Chunk>& ca, const std::vector<Chunk>& cb,
+                                                   size_t* found, size_t* placed) {
+    std::vector<std::pair<size_t, size_t>> order;
+    if (same_opcodes(a, b) && ca.size() == cb.size()) {
+        for (size_t i = 0; i < cb.size(); i++) order.push_back({i, i});
+    } else {
+        order = align(ca, cb);
+    }
+    struct Id {
+        uint64_t model = 0;
+        uint64_t look = 0;  // all it draws (vertices, polygon attributes, textures), without its matrices
+        bool placed = false;
+        std::array<double, 3> at{};
+    };
+    const auto ids = [](const std::vector<Entry>& e, const std::vector<Chunk>& c) {
+        std::vector<Id> out(c.size());
+        for (size_t k = 0; k < c.size(); k++) {
+            uint64_t h = 1469598103934665603ull, l = h;
+            for (size_t i = c[k].first; i < c[k].first + c[k].entries && i < e.size(); i++) {
+                const uint8_t op = e[i].op;
+                if (is_vertex_op(op)) {
+                    h ^= op, h *= 1099511628211ull;
+                    h ^= e[i].param, h *= 1099511628211ull;
+                }
+                if (op >= 0x20 && op != 0x50) {
+                    l ^= op, l *= 1099511628211ull;
+                    l ^= op == 0x29 ? e[i].param & 0xFFFF : e[i].param, l *= 1099511628211ull;
+                }
+            }
+            out[k].model = h, out[k].look = l;
+        }
+        const size_t cam = camera_load(e);
+        Affine cm, ci;
+        if (cam == SIZE_MAX || cam + size_t(entry_count(e[cam].op)) > e.size() || !read_affine(e, cam, cm) ||
+            !inverse(cm, ci))
+            return out;
+        for (const Draw& d : draws(e)) {
+            const auto it =
+                std::upper_bound(c.begin(), c.end(), d.index, [](size_t i, const Chunk& x) { return i < x.first; });
+            if (it == c.begin()) continue;
+            Id& id = out[size_t(it - c.begin()) - 1];
+            if (id.placed) continue;
+            std::array<double, 3> w = vec_mul({d.pos[3][0], d.pos[3][1], d.pos[3][2]}, ci.r);
+            for (int k = 0; k < 3; k++) w[size_t(k)] += ci.t[size_t(k)];
+            id.at = w, id.placed = true;
+        }
+        return out;
+    };
+    const std::vector<Id> ia = ids(a, ca), ib = ids(b, cb);
+    // A chunk's size without the flush that ends the last one.
+    const auto size_of = [](const std::vector<Entry>& e, const Chunk& c) {
+        return c.entries && c.first + c.entries <= e.size() && e[c.first + c.entries - 1].op == 0x50 ? c.entries - 1
+                                                                                                     : c.entries;
+    };
+    constexpr double kSame = 0.5;  // units
+    struct Candidate {
+        double d;
+        size_t i, j;
+    };
+    std::vector<Candidate> cands;
+    std::unordered_multimap<uint64_t, size_t> by_model;
+    for (size_t i = 0; i < ca.size(); i++)
+        if (ia[i].placed) by_model.insert({ia[i].model ^ ca[i].shape, i});
+    for (size_t j = 0; j < cb.size(); j++) {
+        if (!ib[j].placed) continue;
+        const auto [lo, hi] = by_model.equal_range(ib[j].model ^ cb[j].shape);
+        for (auto it = lo; it != hi; ++it) {
+            const size_t i = it->second;
+            if (ca[i].shape != cb[j].shape || size_of(a, ca[i]) != size_of(b, cb[j]) || ia[i].model != ib[j].model)
+                continue;
+            double d = 0;
+            for (int k = 0; k < 3; k++) d = std::max(d, std::abs(ia[i].at[size_t(k)] - ib[j].at[size_t(k)]));
+            if (d < kSame) cands.push_back({d, i, j});
+        }
+    }
+    std::sort(cands.begin(), cands.end(), [](const Candidate& x, const Candidate& y) {
+        return x.d != y.d ? x.d < y.d : x.j < y.j;
+    });
+    std::vector<size_t> pair_of(cb.size(), SIZE_MAX);
+    std::vector<bool> used(ca.size(), false);
+    size_t by_place = 0;
+    for (const Candidate& c : cands)
+        if (!used[c.i] && pair_of[c.j] == SIZE_MAX) pair_of[c.j] = c.i, used[c.i] = true, ++by_place;
+    if (found) *found = by_place;
+    if (placed) {
+        *placed = 0;
+        for (const Id& id : ib) *placed += id.placed;
+    }
+    // Pairing by order, unless the two chunks are known to be different objects: drawn the same (`look`: the matrices
+    // aside), standing apart, and one of them stands where another chunk drawn the same stood (or stands) in the other
+    // scene. A row of statues: only the first loads the camera (11 entries more than the others, which pop it), so
+    // when the first goes off screen the next one takes its size and could not be found by place; by order it paired
+    // with the one gone, at another place and turned another way.
+    std::unordered_multimap<uint64_t, size_t> a_by_look, b_by_look;
+    for (size_t i = 0; i < ca.size(); i++)
+        if (ia[i].placed) a_by_look.insert({ia[i].look, i});
+    for (size_t j = 0; j < cb.size(); j++)
+        if (ib[j].placed) b_by_look.insert({ib[j].look, j});
+    const auto apart = [](const Id& x, const Id& y) {
+        double d = 0;
+        for (int k = 0; k < 3; k++) d = std::max(d, std::abs(x.at[size_t(k)] - y.at[size_t(k)]));
+        return d >= kSame;
+    };
+    const auto other_there = [&](const std::unordered_multimap<uint64_t, size_t>& by, const std::vector<Id>& ids,
+                                 const Id& here, size_t not_this) {
+        const auto [lo, hi] = by.equal_range(here.look);
+        for (auto it = lo; it != hi; ++it)
+            if (it->second != not_this && !apart(ids[it->second], here)) return true;
+        return false;
+    };
+    const auto different = [&](size_t i, size_t j) {
+        if (!ia[i].placed || !ib[j].placed || ia[i].look != ib[j].look || !apart(ia[i], ib[j])) return false;
+        return other_there(a_by_look, ia, ib[j], i) || other_there(b_by_look, ib, ia[i], j);
+    };
+    for (const auto& [i, j] : order)
+        if (pair_of[j] == SIZE_MAX && !used[i] && ca[i].entries == cb[j].entries && !different(i, j))
+            pair_of[j] = i, used[i] = true;
+    std::vector<std::pair<size_t, size_t>> out;
+    for (size_t j = 0; j < cb.size(); j++)
+        if (pair_of[j] != SIZE_MAX) out.push_back({pair_of[j], j});
+    return out;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// Cameras (transitions between shots)
+
+bool scene_camera(const std::vector<Entry>& e, Camera& c) {
+    const size_t i = camera_load(e);
+    Affine m;
+    if (i == SIZE_MAX || i + size_t(entry_count(e[i].op)) > e.size() || !read_affine(e, i, m)) return false;
+    for (int r = 0; r < 3; r++) {
+        for (int k = 0; k < 3; k++) c.r[r][k] = m.r[size_t(r)][size_t(k)];
+        c.t[r] = m.t[size_t(r)];
+    }
+    return true;
+}
+
+bool camera_cut(const std::vector<Entry>& a, const std::vector<Entry>& b) {
+    const size_t cam_a = camera_load(a), cam_b = camera_load(b);
+    return cam_a != SIZE_MAX && cam_b != SIZE_MAX && b[cam_b].op == a[cam_a].op &&
+           cam_b + entry_count(b[cam_b].op) <= b.size() && cam_a + entry_count(a[cam_a].op) <= a.size() &&
+           camera_jumped(a, cam_a, b, cam_b);
+}
+
+double same_place(const std::vector<Entry>& a, const std::vector<Entry>& b) {
+    const std::vector<Chunk> ca = chunks(a), cb = chunks(b);
+    size_t found = 0, placed = 0;
+    chunk_pairs(a, b, ca, cb, &found, &placed);
+    return placed ? double(found) / double(placed) : 0.0;
+}
+
+Camera camera_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s) {
+    const Mat3 ra = to_mat3(a.r), rb = to_mat3(b.r);
+    Mat3 ia, ib, qa, qb;
+    if (!invert(ra, ia) || !invert(rb, ib) || !rotation_of(ra, qa) || !rotation_of(rb, qb) || det(qa) < 0 || det(qb) < 0)
+        return s < 0.5 ? a : b;
+    // The points looked at: the eye, plus depth along the view's z axis, back in the world.
+    const std::array<double, 3> ea = vec_mul({-a.t[0], -a.t[1], -a.t[2]}, ia),
+                                eb = vec_mul({-b.t[0], -b.t[1], -b.t[2]}, ib);
+    const std::array<double, 3> da = vec_mul({0, 0, 1}, ia), db = vec_mul({0, 0, 1}, ib);
+    std::array<double, 3> w{};
+    for (size_t k = 0; k < 3; k++) w[k] = ea[k] + depth_a * da[k] + ((eb[k] + depth_b * db[k]) - (ea[k] + depth_a * da[k])) * s;
+    const double depth = depth_a + (depth_b - depth_a) * s;
+    Quat pa = to_quat(qa), pb = to_quat(qb);
+    double dot = pa[0] * pb[0] + pa[1] * pb[1] + pa[2] * pb[2] + pa[3] * pb[3];
+    if (dot < 0) {
+        for (double& v : pb) v = -v;
+        dot = -dot;
+    }
+    Quat q;
+    if (dot > 0.9999) {
+        for (size_t i = 0; i < 4; i++) q[i] = pa[i] + (pb[i] - pa[i]) * s;
+    } else {
+        const double half = std::acos(std::min(1.0, dot)), sn = std::sin(half);
+        for (size_t i = 0; i < 4; i++) q[i] = pa[i] * std::sin((1 - s) * half) / sn + pb[i] * std::sin(s * half) / sn;
+    }
+    const double ql = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (double& v : q) v /= ql;
+    const Mat3 r = from_quat(q);
+    const std::array<double, 3> wr = vec_mul(w, r);
+    Camera c;
+    for (int i = 0; i < 3; i++)
+        for (int j = 0; j < 3; j++) c.r[i][j] = r[size_t(i)][size_t(j)];
+    c.t[0] = -wr[0], c.t[1] = -wr[1], c.t[2] = depth - wr[2];
+    return c;
+}
+
+bool camera_look_fits(const Camera& a, double depth_a, const Camera& b, double depth_b) {
+    std::array<double, 3> ea, ta, eb, tb;
+    if (!eye_and_target(a, depth_a, ea, ta) || !eye_and_target(b, depth_b, eb, tb)) return false;
+    const double near_d = std::min(std::fabs(depth_a), std::fabs(depth_b));
+    if (near_d < 2) return false;
+    // The point looked at must stay well ahead of the eye all along (a turn about the same spot brings it through it).
+    for (int i = 0; i <= 32; i++) {
+        const double s = i / 32.0;
+        std::array<double, 3> d;
+        for (size_t k = 0; k < 3; k++) d[k] = (tb[k] - eb[k]) * s + (ta[k] - ea[k]) * (1 - s);
+        if (length(d) < 0.5 * near_d) return false;
+    }
+    return true;
+}
+
+Camera camera_look_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s) {
+    std::array<double, 3> ea, ta, eb, tb;
+    const Mat3 ra = to_mat3(a.r), rb = to_mat3(b.r);
+    Mat3 qa, qb;
+    if (!eye_and_target(a, depth_a, ea, ta) || !eye_and_target(b, depth_b, eb, tb) || !rotation_of(ra, qa) ||
+        !rotation_of(rb, qb) || det(qa) < 0 || det(qb) < 0)
+        return camera_between(a, depth_a, b, depth_b, s);
+    std::array<double, 3> eye, target;
+    for (size_t k = 0; k < 3; k++) eye[k] = ea[k] + (eb[k] - ea[k]) * s, target[k] = ta[k] + (tb[k] - ta[k]) * s;
+    // The up of the rotation along the shortest arc, square to the new line of sight.
+    Quat pa = to_quat(qa), pb = to_quat(qb);
+    double dot = pa[0] * pb[0] + pa[1] * pb[1] + pa[2] * pb[2] + pa[3] * pb[3];
+    if (dot < 0) {
+        for (double& v : pb) v = -v;
+        dot = -dot;
+    }
+    Quat q;
+    if (dot > 0.9999) {
+        for (size_t i = 0; i < 4; i++) q[i] = pa[i] + (pb[i] - pa[i]) * s;
+    } else {
+        const double half = std::acos(std::min(1.0, dot)), sn = std::sin(half);
+        for (size_t i = 0; i < 4; i++) q[i] = pa[i] * std::sin((1 - s) * half) / sn + pb[i] * std::sin(s * half) / sn;
+    }
+    const double ql = std::sqrt(q[0] * q[0] + q[1] * q[1] + q[2] * q[2] + q[3] * q[3]);
+    for (double& v : q) v /= ql;
+    const Mat3 qs = from_quat(q);
+    // Columns of the rotation: the camera's x, y and z axes in the world (p r: the view's z is p . column 2).
+    // (+z: towards the point looked at when its depth is positive, away from it when negative, as the DS's -z ahead)
+    std::array<double, 3> z{target[0] - eye[0], target[1] - eye[1], target[2] - eye[2]};
+    const double zl = length(z);
+    if (zl < 1e-6) return camera_between(a, depth_a, b, depth_b, s);
+    const double side = depth_a + (depth_b - depth_a) * s >= 0 ? 1.0 : -1.0;
+    for (double& v : z) v *= side / zl;
+    std::array<double, 3> y{qs[0][1], qs[1][1], qs[2][1]};
+    const double yz = y[0] * z[0] + y[1] * z[1] + y[2] * z[2];
+    for (size_t k = 0; k < 3; k++) y[k] -= yz * z[k];
+    const double yl = length(y);
+    if (yl < 1e-6) return camera_between(a, depth_a, b, depth_b, s);
+    for (double& v : y) v /= yl;
+    const std::array<double, 3> x{y[1] * z[2] - y[2] * z[1], y[2] * z[0] - y[0] * z[2], y[0] * z[1] - y[1] * z[0]};
+    const Mat3 r{{{x[0], y[0], z[0]}, {x[1], y[1], z[1]}, {x[2], y[2], z[2]}}};
+    const std::array<double, 3> er = vec_mul(eye, r);
+    Camera c;
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) c.r[i][j] = r[size_t(i)][size_t(j)];
+        c.t[i] = -er[size_t(i)];
+    }
+    return c;
+}
+
+bool camera_change(const Camera& a, const Camera& b, double& turn, double& moved) {
+    const Mat3 ra = to_mat3(a.r), rb = to_mat3(b.r);
+    Mat3 ia, ib, qa, qb;
+    if (!invert(ra, ia) || !invert(rb, ib) || !rotation_of(ra, qa) || !rotation_of(rb, qb)) return false;
+    const Quat pa = to_quat(qa), pb = to_quat(qb);
+    const double dot = std::fabs(pa[0] * pb[0] + pa[1] * pb[1] + pa[2] * pb[2] + pa[3] * pb[3]);
+    turn = 2 * std::acos(std::min(1.0, dot)) * 180 / 3.14159265358979323846;
+    const std::array<double, 3> ea = vec_mul({-a.t[0], -a.t[1], -a.t[2]}, ia),
+                                eb = vec_mul({-b.t[0], -b.t[1], -b.t[2]}, ib);
+    moved = std::sqrt((ea[0] - eb[0]) * (ea[0] - eb[0]) + (ea[1] - eb[1]) * (ea[1] - eb[1]) +
+                      (ea[2] - eb[2]) * (ea[2] - eb[2]));
+    return true;
+}
+
+void view_from(const Camera& game, const Camera& want, double rot[3][3], double move[3]) {
+    Mat3 gi;
+    if (!invert(to_mat3(game.r), gi)) {
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) rot[i][j] = i == j;
+            move[i] = 0;
+        }
+        return;
+    }
+    const Mat3 r = mul(gi, to_mat3(want.r));
+    const std::array<double, 3> gr = vec_mul({game.t[0], game.t[1], game.t[2]}, r);
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) rot[i][j] = r[size_t(i)][size_t(j)];
+        move[i] = want.t[i] - gr[size_t(i)];
+    }
+}
+
+void apply_view(std::vector<Entry>& e, const double rot[3][3], const double move[3]) {
+    const auto fx = [](double v) {
+        return uint32_t(int32_t(std::clamp(std::round(v * 4096.0), -2147483648.0, 2147483647.0)));
+    };
+    uint32_t mode = 0;
+    for (size_t i = 0; i < e.size(); i += entry_count(e[i].op)) {
+        const uint8_t op = e[i].op;
+        if (op == 0x10) mode = e[i].param & 3;
+        if ((op != 0x16 && op != 0x17) || (mode != 1 && mode != 2) || i + size_t(entry_count(op)) > e.size()) continue;
+        const int cols = op == 0x16 ? 4 : 3;
+        double m[4][4] = {};
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < cols; c++) m[r][c] = int32_t(e[i + size_t(r * cols + c)].param) / 4096.0;
+        if (cols == 3) m[3][3] = 1;
+        double out[4][3];
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 3; c++) {
+                out[r][c] = m[r][3] * move[c];
+                for (int k = 0; k < 3; k++) out[r][c] += m[r][k] * rot[k][c];
+            }
+        for (int r = 0; r < 4; r++)
+            for (int c = 0; c < 3; c++) e[i + size_t(r * cols + c)].param = fx(out[r][c]);
+    }
+}
+
+double middle_depth_of(const std::vector<Entry>& e) { return middle_depth(e); }
 
 // ---------------------------------------------------------------------------------------------------------------
 // Pacer (from PH-PC-Recomp's interp3d.c, as written there but for a clock that is not global)

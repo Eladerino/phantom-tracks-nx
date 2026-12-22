@@ -1,0 +1,385 @@
+// Spirit Tracks's Adventure Menu Showcase / Collection panel logic (st_showcase.hpp).
+#include "st_showcase.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cmath>
+
+#include "ntr/runtime.hpp"
+
+namespace st::showcase {
+
+namespace {
+bool in_main_ram(uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; }
+}  // namespace
+
+const char* item_name(int item) {
+    switch (item) {
+        case kWhirlwind: return "Whirlwind";
+        case kBoomerang: return "Boomerang";
+        case kWhip: return "Whip";
+        case kBow: return "Bow";
+        case kBombs: return "Bombs";
+        case kSandWand: return "Sand Wand";
+        default: return "";
+    }
+}
+
+const char* item_text(int item) {
+    switch (item) {
+        case kWhirlwind: return "Blow gusts to push foes\nand clear mist or leaves.";
+        case kBoomerang: return "Draw its path, and it\nflies there and back.";
+        case kWhip: return "Latch onto posts, grab\nitems, or disarm enemies.";
+        case kBow: return "Shoot arrows at faraway\ntargets and switches.";
+        case kBombs: return "Blast open cracked walls\nand stun nearby foes.";
+        case kSandWand: return "Raise pillars of sand to\ncross gaps and block hits.";
+        default: return "";
+    }
+}
+
+const char* song_name(int song) {
+    static const char* const kSongs[kTotalSongs] = {
+        "Song of Awakening",
+        "Song of Healing",
+        "Song of Birds",
+        "Song of Light",
+        "Song of Discovery",
+    };
+    return (song >= 0 && song < kTotalSongs) ? kSongs[song] : "";
+}
+
+bool Inventory::has_item(int item) const {
+    if (item < 0 || item >= kItemCount) return false;
+    return ((item_flags[0] >> uint32_t(item)) & 1u) != 0u;
+}
+
+bool Inventory::has_song(int song) const {
+    if (!have_misc || song < 0 || song >= kTotalSongs) return false;
+    return ((uint32_t(songs) >> uint32_t(song)) & 1u) != 0u;
+}
+
+int Inventory::stamp_count() const {
+    constexpr uint32_t kMask = (1u << kTotalStamps) - 1u;
+    return std::popcount(stamps & kMask);
+}
+
+int Inventory::song_count() const {
+    constexpr uint32_t kMask = (1u << kTotalSongs) - 1u;
+    return std::popcount(uint32_t(songs) & kMask);
+}
+
+int Inventory::letter_count() const { return std::popcount(letters_read); }
+
+int Inventory::track_bits() const {
+    int total = 0;
+    for (uint32_t w : track_flags) total += std::popcount(w);
+    return total;
+}
+
+Inventory read(const std::function<uint32_t(uint32_t)>& peek32, uint32_t misc_adv_mgr_ptr) {
+    Inventory inv;
+    const auto rd8 = [&](uint32_t a) { return int((peek32(a & ~3u) >> ((a & 3u) * 8)) & 0xFFu); };
+    const auto rd16 = [&](uint32_t a) { return int((peek32(a & ~3u) >> ((a & 2u) * 8)) & 0xFFFFu); };
+
+    const uint32_t ps = peek32(kPlayerStatePtr);
+    if (!in_main_ram(ps)) return inv;
+
+    inv.hearts = rd8(ps + kPsHealth);
+    inv.max_hearts = rd8(ps + kPsHealthMax);
+    inv.on_train = peek32(ps + kPsTrain) != 0;
+    inv.on_land = peek32(ps + kPsLand) != 0;
+
+    if (const uint32_t im = peek32(ps + kPsItemManager); in_main_ram(im)) {
+        inv.im = im;
+        inv.equipped = int(int32_t(peek32(im + kImEquipped)));
+        inv.item_flags = {peek32(im + kImFlags0), peek32(im + kImFlags1)};
+        inv.rupees = rd16(im + kImRupees);
+        inv.tears = rd8(im + kImTears);
+        inv.small_keys = rd8(im + kImKeys);
+        inv.arrows = rd8(im + kImArrows);
+        inv.bombs = rd8(im + kImBombs);
+        inv.potions = {rd8(im + kImPotion1), rd8(im + kImPotion2)};
+    }
+
+    if (const uint32_t tr = peek32(ps + kPsTracks); in_main_ram(tr)) {
+        inv.have_tracks = true;
+        inv.track_flags = {
+            peek32(tr + kTrackMain),
+            peek32(tr + kTrackFlags0),
+            peek32(tr + kTrackFlags0 + 4),
+            peek32(tr + kTrackFlags0 + 8),
+        };
+    }
+
+    if (const uint32_t adv = peek32(kAdventurePtr); in_main_ram(adv)) {
+        inv.have_story = true;
+        for (size_t i = 0; i < inv.story.size(); i++) inv.story[i] = peek32(adv + 0x14u + 4u * uint32_t(i));
+    }
+
+    if (misc_adv_mgr_ptr != 0) {
+        if (const uint32_t misc = peek32(misc_adv_mgr_ptr); in_main_ram(misc)) {
+            inv.have_misc = true;
+            inv.letters_read = peek32(misc + kMiscLettersRead);
+            inv.stamps = peek32(misc + kMiscStamps);
+            inv.songs = uint16_t(rd16(misc + kMiscSongs));
+        }
+    }
+
+    // Valid once Link's state and ItemManager are live (at least 3 full hearts = 12 quarters).
+    inv.valid = inv.im != 0 && inv.max_hearts >= 12 && inv.max_hearts <= 80;
+    return inv;
+}
+
+std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count) {
+    std::array<Write, 1> w{};
+    count = 0;
+    if (!inv.valid || !inv.im || !inv.has_item(item)) return w;
+    if (item == inv.equipped) return w;
+    w[0] = {inv.im + kImEquipped, uint32_t(item)};
+    count = 1;
+    return w;
+}
+
+std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32, int item, uint32_t ui_counters,
+                                 uint32_t items_vtable, int& count) {
+    std::array<Write, 2> w{};
+    count = 0;
+    if (item < 0 || item >= kItemCount || !ui_counters) return w;
+    const uint32_t counters = peek32(ui_counters);
+    if (!in_main_ram(counters)) return w;
+    const uint32_t items = peek32(counters + kUiItems);
+    if (!in_main_ram(items) || peek32(items) != items_vtable) return w;
+    w[0] = {items + kUiItemPicture, uint32_t(item)};
+    w[1] = {items + kUiItemLoad, (peek32(items + kUiItemLoad) & ~0xFFu) | 1u};
+    count = 2;
+    return w;
+}
+
+const char* tab_name(Tab t) {
+    switch (t) {
+        case Tab::Items: return "Items";
+        case Tab::Collection: return "Collection";
+        case Tab::Map: return "Map";
+        case Tab::RailMap: return "Rail Map";
+        case Tab::Saves: return "Save";
+        default: return "";
+    }
+}
+
+// ---- layout (640 x 360 canvas pixels, matching PH Adventure Menu) ------------------------------------------------------
+Box tab_box(int tab) { return {74 + tab * 100, 4, 98, 28}; }
+
+Box slot_box(int slot) {
+    int cx, cy;
+    if (slot < 6) {
+        // Two rows of 3 field items (Whirlwind, Boomerang, Whip / Bow, Bombs, Sand Wand).
+        cx = 76 + (slot % 3) * 60;
+        cy = 106 + (slot / 3) * 56;
+    } else {
+        // Two potion slots underneath.
+        cx = 76 + (slot - 6) * 60;
+        cy = 232;
+    }
+    return {cx - 20, cy - 20, 40, 40};
+}
+
+Box song_box(int song) {
+    if (song < 0 || song >= kTotalSongs) return {};
+    // Right-hand list of Spirit Flute songs on the Collection tab (matches PH Collection panel layout).
+    return {356, 92 + song * 28, 224, 24};
+}
+
+Box button_box(Tab tab, int i) {
+    (void)i;
+    switch (tab) {
+        case Tab::Map: return {230, 266, 180, 28};
+        case Tab::RailMap: return {230, 266, 180, 28};
+        case Tab::Saves: return {230, 266, 180, 28};
+        default: return {};
+    }
+}
+
+Box back_box() { return {16, 322, 28, 32}; }
+
+int buttons_on(Tab tab) {
+    switch (tab) {
+        case Tab::Map:
+        case Tab::RailMap:
+        case Tab::Saves: return 1;
+        default: return 0;
+    }
+}
+
+Fit fit(int w, int h) {
+    Fit f;
+    const float fits = std::min(float(w) / float(kCanvasW), float(h) / float(kCanvasH));
+    f.scale = fits >= 2.0f ? std::floor(fits) : std::max(0.5f, fits);
+    f.x = int((float(w) - float(kCanvasW) * f.scale) / 2.0f);
+    f.y = int((float(h) - float(kCanvasH) * f.scale) / 2.0f);
+    return f;
+}
+
+// ---- input -------------------------------------------------------------------------------------------------------------
+void Menu::open(Tab tab) {
+    open_ = true;
+    tab_ = tab;
+    repeat_ = 0;
+    held_dir_ = 0;
+}
+
+void Menu::move(int dir) {
+    int& c = cursor_[size_t(tab_)];
+    if (tab_ == Tab::Items) {
+        // rows: 0-2, 3-5, potions 6-7
+        const auto row_of = [](int s) { return s < 3 ? 0 : s < 6 ? 1 : 2; };
+        static const int kStart[3] = {0, 3, 6};
+        static const int kLen[3] = {3, 3, 2};
+        const int r = row_of(c);
+        const int col = c - kStart[r];
+        if (dir == 3) c = kStart[r] + (col + kLen[r] - 1) % kLen[r];
+        else if (dir == 4) c = kStart[r] + (col + 1) % kLen[r];
+        else if (dir == 1 || dir == 2) {
+            const int nr = (r + (dir == 1 ? 2 : 1)) % 3;
+            c = kStart[nr] + std::min(col, kLen[nr] - 1);
+        }
+    } else if (tab_ == Tab::Collection) {
+        if (dir == 1) c = (c + kTotalSongs - 1) % kTotalSongs;
+        else if (dir == 2) c = (c + 1) % kTotalSongs;
+    } else if (const int n = buttons_on(tab_); n > 1) {
+        if (dir == 3) c = (c + n - 1) % n;
+        else if (dir == 4) c = (c + 1) % n;
+    }
+}
+
+Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
+    Out out;
+    if (!open_) return out;
+
+    const int tabs = int(Tab::Count);
+    const auto act = [&]() {
+        const int c = cursor();
+        switch (tab_) {
+            case Tab::Items:
+                if (c < kItemCount && inv.has_item(kItemSlots[size_t(c)])) {
+                    out.action = Action::Equip;
+                    out.item = kItemSlots[size_t(c)];
+                }
+                break;
+            case Tab::Collection:
+                if (c >= 0 && c < kTotalSongs && inv.has_song(c)) {
+                    out.action = Action::PlaySong;
+                    out.song = c;
+                }
+                break;
+            case Tab::Map: out.action = Action::OpenMap; break;
+            case Tab::RailMap:
+                // (by the land Menu bar's Rail Map button; the train's bar is not measured yet)
+                if (!on_train) out.action = Action::OpenRailMap;
+                break;
+            case Tab::Saves: out.action = Action::OpenSave; break;
+            default: break;
+        }
+    };
+
+    if (in.back || (in.pressed & (ntr::KeyB | ntr::KeyStart | ntr::KeySelect))) {
+        out.action = Action::Close;
+        return out;
+    }
+    if (in.pressed & ntr::KeyL) {
+        tab_ = Tab((int(tab_) + tabs - 1) % tabs);
+        repeat_ = 0;
+    }
+    if (in.pressed & ntr::KeyR) {
+        tab_ = Tab((int(tab_) + 1) % tabs);
+        repeat_ = 0;
+    }
+
+    int sdir = 0;
+    if (std::hypot(in.stick_x, in.stick_y) > 0.5f) {
+        sdir = std::abs(in.stick_x) > std::abs(in.stick_y) ? (in.stick_x < 0 ? 3 : 4) : (in.stick_y < 0 ? 1 : 2);
+    }
+    int dir = 0;
+    if (in.pressed & ntr::KeyUp) dir = 1;
+    else if (in.pressed & ntr::KeyDown) dir = 2;
+    else if (in.pressed & ntr::KeyLeft) dir = 3;
+    else if (in.pressed & ntr::KeyRight) dir = 4;
+
+    if (dir) {
+        move(dir);
+        held_dir_ = sdir;
+        repeat_ = 18;
+    } else if (!sdir) {
+        held_dir_ = 0;
+        repeat_ = 0;
+    } else if (sdir != held_dir_) {
+        held_dir_ = sdir;
+        repeat_ = 18;
+        move(sdir);
+    } else if (--repeat_ <= 0) {
+        repeat_ = 6;
+        move(sdir);
+    }
+
+    if (in.pressed & ntr::KeyA) act();
+
+    if (in.tap) {
+        if (back_box().contains(in.tap_x, in.tap_y)) {
+            out.action = Action::Close;
+            return out;
+        }
+        for (int t = 0; t < tabs; t++) {
+            if (tab_box(t).contains(in.tap_x, in.tap_y)) tab_ = Tab(t);
+        }
+        if (tab_ == Tab::Items) {
+            for (int s = 0; s < kSlots; s++) {
+                if (slot_box(s).contains(in.tap_x, in.tap_y)) {
+                    const bool again = cursor() == s;
+                    set_cursor(s);
+                    if (again) act();
+                }
+            }
+        } else if (tab_ == Tab::Collection) {
+            for (int s = 0; s < kTotalSongs; s++) {
+                if (song_box(s).contains(in.tap_x, in.tap_y)) {
+                    const bool again = cursor() == s;
+                    set_cursor(s);
+                    if (again) act();  // (second tap on the selected song plays it)
+                }
+            }
+        }
+        for (int b = 0; b < buttons_on(tab_); b++) {
+            if (button_box(tab_, b).contains(in.tap_x, in.tap_y)) {
+                set_cursor(b);
+                act();
+            }
+        }
+    }
+    return out;
+}
+
+void PendingSong::queue(int song, int max_wait_frames) {
+    if (song < 0 || song >= kTotalSongs || max_wait_frames <= 0) {
+        cancel();
+        return;
+    }
+    song_ = song;
+    wait_frames_ = max_wait_frames;
+}
+
+void PendingSong::cancel() {
+    song_ = -1;
+    wait_frames_ = 0;
+}
+
+int PendingSong::poll(bool flute_active) {
+    if (song_ < 0) return -1;
+    if (flute_active) {
+        const int s = song_;
+        cancel();
+        return s;
+    }
+    if (--wait_frames_ <= 0) cancel();
+    return -1;
+}
+
+}  // namespace st::showcase

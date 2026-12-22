@@ -126,6 +126,7 @@ public final class NativeInput {
 
     /** 3D frame rate index: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240. */
     public static native void nativeSetFrameRate(int rateIndex);
+    public static native void nativeSetSmoothCuts(boolean on);
 
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
@@ -213,6 +214,8 @@ public final class NativeInput {
 
     /** Hold Start for 1.5 s to open this menu; tap passes Start to the game. */
     public static native void nativeSetStartHold(boolean on);
+    /** The menu took Select + Start: the first of the two, already on its way, is not the game's (menu_chord.hpp). */
+    public static native void nativeMenuChord();
 
     /** Returns true once when StartHold requests opening the in-game menu. */
     public static native boolean nativeTakeStartMenuRequest();

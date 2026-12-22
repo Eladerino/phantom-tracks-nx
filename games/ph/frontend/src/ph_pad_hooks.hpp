@@ -21,6 +21,17 @@ void set_clean_keys(bool on);
 // taken once by take_adventure_select().
 void set_adventure_select(bool on);
 bool take_adventure_select();
+// The adventure menu put `item` in Link's hand: the big picture of it (the orange button while it is out) is loaded by
+// the game's own function as the next frame starts. The game does that where its own item screen is tapped
+// (func_ov014_0213c0fc), so equipping it any other way left the old item's picture there.
+void load_item_picture(int item);
+// That function (func_ov014_021537c8(item), Thumb) is in overlay 14, which is not always loaded: is it there, at
+// `address`? Its first words, and the literal it reads the game's state through.
+template <class Peek32>
+bool item_picture_loader_at(Peek32&& peek32, uint32_t address) {
+    return peek32(address) == 0xB0FFB5F0u && peek32(address + 4) == 0xB089B0FFu &&
+           peek32(address + 8) == 0x48321C05u && peek32(address + 0xD4) == 0x027E0D38u;
+}
 void set_debug(bool on);
 bool debug();        // log A's presses and taps (PH_PAD_DEBUG, or pad-debug.txt in the data folder)
 // Each frame, before the game runs: the DS buttons the player holds and pressed (before ph::actions::Layout takes
@@ -33,6 +44,10 @@ void set_stick(float x, float y);
 bool tap(int& x, int& y);
 // Where Link was on the touch screen when he last could move (DS pixels); false: not known yet.
 bool link_on_screen(int& x, int& y);
+// How many frames old that place is: the hook that writes it runs only while Button actions are live and
+// the pointer is down, so after the pointer has been up (a menu, the map) it can be well out of date at the
+// moment an item's aim takes it. (The largest value: never written.)
+uint64_t link_anchor_age();
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
 // Link holds a block (a rock, a box, a crate): both interact sites refresh it whether the buttons' hooks are on or
