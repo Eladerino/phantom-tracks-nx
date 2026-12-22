@@ -738,22 +738,74 @@ std::vector<VertexList> vertex_lists(const std::vector<Entry>& e) {
     return out;
 }
 
-// The state a chunk inherits for its vertices from the stream before it, as commands to send first: the polygon and
-// texture attributes, and the vertex colour and texture coordinates when its first vertex comes before its own.
-// false when that state cannot be given by a command (a colour from lighting a normal: it depends on the matrices).
+// A POP's 6-bit signed count.
+inline int pop_count(uint32_t param) { return int32_t(param << 26) >> 26; }
+
+// Commands that change no matrix, the stack or lights (between a POP and its PUSH, a chunk may set its attributes).
+inline bool is_state_op(uint8_t op) {
+    return op == 0x00 || op == 0x20 || op == 0x22 || (op >= 0x29 && op <= 0x2B) || op == 0x30 || op == 0x31;
+}
+
+// Before each entry (and after the last), the PUSH that put on the position stack the matrix a POP 1 there would take
+// back: SIZE_MAX where that is not known (pushed before the stream, or a STORE since, which may have written over it).
+// A PUSH of the matrix a POP 1 just took back (a row of trees each drawn from the camera) keeps the PUSH it came from.
+std::vector<size_t> stack_tops(const std::vector<Entry>& e) {
+    std::vector<size_t> top(e.size() + 1, SIZE_MAX), level;  // (pushes by level, counted from where the stream began)
+    int64_t sp = 0;
+    uint8_t mode = 0;
+    bool popped = false;  // (the matrix is the one a POP 1 took back)
+    const auto below_top = [&] { return sp > 0 && size_t(sp) <= level.size() ? level[size_t(sp) - 1] : SIZE_MAX; };
+    for (size_t i = 0; i < e.size();) {
+        const size_t n = std::min<size_t>(std::max<size_t>(1, entry_count(e[i].op)), e.size() - i);
+        const size_t t = below_top();
+        for (size_t k = 0; k < n; k++) top[i + k] = t;
+        const uint8_t op = e[i].op;
+        if (op == 0x10) {
+            mode = uint8_t(e[i].param & 3);
+        } else if (mode == 1 || mode == 2) {
+            if (op == 0x11) {
+                if (sp >= 0) {
+                    if (level.size() <= size_t(sp)) level.resize(size_t(sp) + 1, SIZE_MAX);
+                    if (!popped) level[size_t(sp)] = i;
+                }
+                ++sp;
+            } else if (op == 0x12) {
+                sp -= pop_count(e[i].param);
+            } else if (op == 0x13) {
+                std::fill(level.begin(), level.end(), SIZE_MAX);
+            }
+        }
+        if (op == 0x12) popped = (mode == 1 || mode == 2) && pop_count(e[i].param) == 1;
+        else if (!is_state_op(op)) popped = false;
+        i += n;
+    }
+    top[e.size()] = below_top();
+    return top;
+}
+
+// The state a chunk inherits for its vertices from the stream before it, as commands to send first: the material, the
+// polygon and texture attributes, and the vertex colour and texture coordinates when its first vertex comes before its
+// own. false when that state cannot be given by a command (a colour from lighting a normal: it depends on the matrices).
 bool inherited_state(const std::vector<Entry>& e, size_t chunk_first, size_t chunk_end, std::vector<Entry>& out) {
-    for (uint8_t op : {uint8_t(0x29), uint8_t(0x2A), uint8_t(0x2B)})
+    for (uint8_t op : {uint8_t(0x30), uint8_t(0x31), uint8_t(0x29), uint8_t(0x2A), uint8_t(0x2B)})
         if (const size_t i = last_before(e, chunk_first, op); i != SIZE_MAX) out.push_back(e[i]);
+    // (DIF_AMB with bit 15 set gives the vertex colour its diffuse colour too)
+    const auto sets_colour = [&](size_t i) { return e[i].op == 0x20 || (e[i].op == 0x30 && (e[i].param & 0x8000)); };
     bool colour = false, texcoord = false;
     for (size_t i = chunk_first; i < chunk_end && i < e.size(); i += std::max<size_t>(1, entry_count(e[i].op))) {
         const uint8_t op = e[i].op;
-        colour |= op == 0x20 || op == 0x21;
+        colour |= sets_colour(i) || op == 0x21;
         texcoord |= op == 0x22;
         if (!is_position_op(op)) continue;
         if (!colour) {
-            const size_t c = last_before(e, chunk_first, 0x20), nrm = last_before(e, chunk_first, 0x21);
-            if (nrm != SIZE_MAX && (c == SIZE_MAX || nrm > c)) return false;
-            if (c != SIZE_MAX) out.push_back(e[c]);
+            size_t c = SIZE_MAX;
+            for (size_t k = std::min(chunk_first, e.size()); k-- > 0;)
+                if (sets_colour(k) || e[k].op == 0x21) {
+                    c = k;
+                    break;
+                }
+            if (c != SIZE_MAX && e[c].op == 0x21) return false;
+            if (c != SIZE_MAX) out.push_back(Entry{0x20, e[c].param & 0x7FFF});
         }
         if (!texcoord)
             if (const size_t t = last_before(e, chunk_first, 0x22); t != SIZE_MAX) out.push_back(e[t]);
@@ -778,33 +830,71 @@ void switch_halfway(const std::vector<Entry>& a, const std::vector<Entry>& b, co
     const std::vector<size_t> cia = chunk_of(a, ca), cib = chunk_of(b, cb);
     const std::vector<uint8_t> mode_a = modes_before(a), mode_b = modes_before(b);
     const std::vector<VertexList> la = vertex_lists(a), lb = vertex_lists(b);
+    const std::vector<size_t> top_a = stack_tops(a), top_b = stack_tops(b);
 
-    // Chunks of `a` that hold a whole vertex list of their own and nothing that changes state beyond the next chunk
-    // (the matrix stack's position, the mode, lights): they can be drawn in another stream.
-    std::vector<bool> a_has_list(ca.size(), false), a_split(ca.size(), false);
+    // Chunks of `a` that hold whole vertex lists and nothing that changes state beyond the next chunk (the matrix
+    // stack's position, the mode, lights): they can be drawn in another stream. A list that runs on into later chunks
+    // (a skinned model, restoring another bone's matrix between its vertices) makes them one unit, drawn together:
+    // unit_end[its first chunk] is its last, and the others are in_unit.
+    std::vector<bool> a_has_list(ca.size(), false), a_split(ca.size(), false), in_unit(ca.size(), false);
+    std::vector<size_t> unit_end(ca.size());
+    for (size_t c = 0; c < ca.size(); c++) unit_end[c] = c;
+    size_t u0 = SIZE_MAX, u1 = 0;
+    const auto close_unit = [&] {
+        if (u0 == SIZE_MAX) return;
+        unit_end[u0] = u1;
+        for (size_t c = u0 + 1; c <= u1; c++) in_unit[c] = true;
+        u0 = SIZE_MAX;
+    };
     for (const VertexList& l : la) {
         const size_t c0 = cia[l.first], c1 = cia[l.last];
         if (c0 == SIZE_MAX || c1 == SIZE_MAX) continue;
         a_has_list[c0] = true;
-        if (c0 != c1 || a[l.first].op != 0x40)
+        if (a[l.first].op != 0x40) {
             for (size_t c = c0; c <= c1; c++) a_split[c] = true;
+            continue;
+        }
+        if (c0 == c1) continue;
+        if (u0 != SIZE_MAX && c0 <= u1) u1 = std::max(u1, c1);
+        else close_unit(), u0 = c0, u1 = c1;
     }
-    const auto a_drawable = [&](size_t i, size_t j1) {
-        const Chunk& c = ca[i];
-        if (a_split[i] || c.entries == 0) return false;
-        const uint8_t first = a[c.first].op;
-        if (first != 0x14 && first != 0x15 && first != 0x16 && first != 0x17) return false;  // (sets the matrix whole)
-        const uint8_t m = mode_a[c.first];
+    close_unit();
+    const auto a_drawable = [&](size_t i0, size_t i1, size_t j1) {
+        for (size_t i = i0; i <= i1; i++) {
+            if (a_split[i] || ca[i].entries == 0) return false;
+            if (i > i0 && ca[i].first != ca[i - 1].first + ca[i - 1].entries) return false;
+        }
+        const size_t first = ca[i0].first, end = ca[i1].first + ca[i1].entries;
+        const uint8_t op0 = a[first].op;
+        // (sets the matrix whole, or takes one back from the stack)
+        if (op0 != 0x12 && op0 != 0x14 && op0 != 0x15 && op0 != 0x16 && op0 != 0x17) return false;
+        const uint8_t m = mode_a[first];
         if ((m != 1 && m != 2) || m != mode_b[cb[j1].first]) return false;
-        for (size_t x = c.first; x < c.first + c.entries; x += std::max<size_t>(1, entry_count(a[x].op))) {
+        size_t push = SIZE_MAX;  // (the PUSH after the first POP)
+        for (size_t x = first; x < end; x += std::max<size_t>(1, entry_count(a[x].op))) {
             const uint8_t op = a[x].op;
-            const bool ok = op == 0x14 || op == 0x15 || (op >= 0x16 && op <= 0x1C) || (op >= 0x20 && op <= 0x2B) ||
-                            op == 0x40 || op == 0x41;
+            if (op == 0x12 && x == first) {
+                // POP 1 and PUSH (each of a row of trees drawn from the matrix under it; its attributes may be set in
+                // between): the stack is left as it was. The matrix taken back is the same one in both streams: pushed at the same place in chunks
+                // that align (the camera).
+                if (pop_count(a[x].param) != 1) return false;
+                push = x + 1;
+                while (push < end && is_state_op(a[push].op)) push += std::max<size_t>(1, entry_count(a[push].op));
+                if (push >= end || a[push].op != 0x11) return false;
+                const size_t pa = top_a[x], pb = top_b[cb[j1].first];
+                if (pa == SIZE_MAX || pb == SIZE_MAX || cia[pa] == SIZE_MAX || cib[pb] == SIZE_MAX) return false;
+                if (pair_of_a[cia[pa]] != cib[pb] || pa - ca[cia[pa]].first != pb - cb[cib[pb]].first) return false;
+                continue;
+            }
+            if (op == 0x11 && x == push) continue;
+            // (the material too: what it was is sent back after, as the attributes; and NOPs)
+            const bool ok = op == 0x00 || op == 0x14 || op == 0x15 || (op >= 0x16 && op <= 0x1C) ||
+                            (op >= 0x20 && op <= 0x2B) || op == 0x30 || op == 0x31 || op == 0x40 || op == 0x41;
             if (!ok) return false;
             if (op != 0x14) continue;
             // A restored matrix is the same one in both streams: stored by chunks that align (the camera).
             const int slot = int(a[x].param & 0x1F);
-            const size_t sa = last_before(a, c.first, 0x13, slot), sb = last_before(b, cb[j1].first, 0x13, slot);
+            const size_t sa = last_before(a, first, 0x13, slot), sb = last_before(b, cb[j1].first, 0x13, slot);
             if (sa == SIZE_MAX || sb == SIZE_MAX || pair_of_a[cia[sa]] != cib[sb]) return false;
         }
         return true;
@@ -828,9 +918,20 @@ void switch_halfway(const std::vector<Entry>& a, const std::vector<Entry>& b, co
             if (whole) gone.push_back(&l);
             else bad = true;  // (shared with an aligned chunk)
         }
-        std::vector<size_t> back;  // the older scene's chunks to draw
-        for (size_t i = ai0; i < ai1; i++)
-            if (a_has_list[i]) back.push_back(i);
+        std::vector<std::pair<size_t, size_t>> back;  // the older scene's units to draw (first and last chunk)
+        for (size_t i = ai0; i < ai1; i++) {
+            if (in_unit[i]) {
+                bad |= a_has_list[i];  // (in a unit begun before the gap, in an aligned chunk)
+                continue;
+            }
+            if (!a_has_list[i]) continue;
+            if (unit_end[i] >= ai1) {
+                bad = true;  // (runs on into an aligned chunk)
+                break;
+            }
+            back.push_back({i, unit_end[i]});
+            i = unit_end[i];
+        }
         if (gone.empty() && back.empty()) continue;
         std::vector<Entry> ins;
         if (!back.empty() && !bad) {
@@ -845,19 +946,20 @@ void switch_halfway(const std::vector<Entry>& a, const std::vector<Entry>& b, co
                 const uint8_t fop = f < b.size() ? b[f].op : 0;
                 bad = !(fop == 0x12 || fop == 0x14 || fop == 0x15 || fop == 0x16 || fop == 0x17 || fop == 0x50);
                 for (const VertexList& l : lb) bad |= l.first < next.first && l.last >= next.first;
-                for (size_t i : back) {
+                for (const auto& [i0, i1] : back) {
                     if (bad) break;
-                    if (!a_drawable(i, j1)) {
+                    if (!a_drawable(i0, i1, j1)) {
                         bad = true;
                         break;
                     }
+                    const size_t first = ca[i0].first, end = ca[i1].first + ca[i1].entries;
                     std::vector<Entry> pre;
-                    if (!inherited_state(a, ca[i].first, ca[i].first + ca[i].entries, pre)) {
+                    if (!inherited_state(a, first, end, pre)) {
                         bad = true;
                         break;
                     }
                     ins.insert(ins.end(), pre.begin(), pre.end());
-                    ins.insert(ins.end(), a.begin() + ptrdiff_t(ca[i].first), a.begin() + ptrdiff_t(ca[i].first + ca[i].entries));
+                    ins.insert(ins.end(), a.begin() + ptrdiff_t(first), a.begin() + ptrdiff_t(end));
                 }
                 // Then the newer stream's own state back, as it was at that point.
                 std::vector<Entry> post;
