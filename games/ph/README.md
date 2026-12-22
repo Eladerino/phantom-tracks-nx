@@ -168,7 +168,7 @@ Save states and the in-game save: a save state holds the game's save as it was w
 
   A clean dump is the one to use: the D-pad patch's controls are built in. The USA D-pad patch plays as a clean dump
   (Button actions take over from the patch's code); the other patched dumps still work, with the patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
-  (reports welcome).
+  (reports welcome). A dump whose secure area is still encrypted, such as the Wii U one, plays as it is.
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
 - For Android: an Android 8+ arm64 phone (OpenGL ES 3.2 for the GPU renderer) and a USB cable.
 
