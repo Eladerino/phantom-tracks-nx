@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "button_icons.hpp"
+#include "flip_grip.hpp"
 #include "hd_text.hpp"
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
@@ -44,7 +45,10 @@ public:
     bool can_display(const ntr::Frame& frame) const;
 
     // One displayed frame: begin, draw, end (shows it).
-    void begin(int width, int height);  // window pixels
+    // `width`, `height`: window pixels, or the picture's with a `turn` (picture_size): all is drawn upright in those.
+    void begin(int width, int height, ScreenTurn turn = ScreenTurn::None);
+    int width() const { return width_; }  // (as begin() was given them)
+    int height() const { return height_; }
     // `flat`: this frame's scene is not drawn by screen() (the Single layout's own boards), so no filter bends it.
     void set_screen_filter(ScreenFilter filter, float strength, bool flat = false) {
         flat_ = flat;
@@ -204,7 +208,8 @@ private:
     const FilterProgram* ensure_filter_program(ScreenFilter filter);
     bool draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
                               int grid_w, int grid_h, float layer_idx, int swap);
-    void begin_to(unsigned framebuffer, int width, int height);  // begin(), into the window (0) or a framebuffer
+    void scissor(int x, int y, int w, int h);  // glScissor, in the picture's pixels (flip_grip.hpp)
+    void begin_to(unsigned framebuffer, int width, int height, ScreenTurn turn = ScreenTurn::None);  // begin(), into the window (0) or a framebuffer
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
         int w = 0, h = 0, xoff = 0, yoff = 0;
@@ -305,6 +310,8 @@ private:
     int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_tex_ = -1, u_font_ = -1;
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
     float shift_ = 0, fade_ = 1.0f;  // (ui_layer's dy and fade)
+    int u_turn_ = -1;
+    ScreenTurn turn_ = ScreenTurn::None;
     int width_ = 1, height_ = 1;
     bool offscreen_ = false;
     ScreenFilter screen_filter_ = ScreenFilter::None;
@@ -321,5 +328,9 @@ private:
 
 // The GL context attributes, set before the window is made (Android picks the surface's format then).
 void set_gl_attributes();
+
+// The size to lay the picture out for, in pixels, and how it is turned on the display (`flip_grip`: the setting,
+// flip_grip.hpp). The window's own size and no turn but on a Switch in the hands with Flip Grip on.
+ScreenTurn picture_size(SDL_Window* window, int flip_grip, int& w, int& h);
 
 }  // namespace ntr

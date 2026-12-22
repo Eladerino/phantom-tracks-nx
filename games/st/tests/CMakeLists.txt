@@ -209,6 +209,14 @@ target_compile_definitions(test_menu PRIVATE "MENU_MANIFEST=\"${NTR_ENGINE_DIR}/
                            "MENU_TEST_FONT=\"${NTR_ENGINE_DIR}/frontend/res/fonts/Inter-Bold.ttf\"")
 target_link_libraries(test_menu PRIVATE SDL3::Headers)
 add_test(NAME menu COMMAND test_menu)
+# Its Flip Grip row, which only the Switch has: the same sources with __SWITCH__ defined.
+add_executable(test_menu_switch ${NTR_ENGINE_DIR}/tests/test_menu_switch.cpp ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${MENU_ICONS_SRC})
+target_include_directories(test_menu_switch PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
+                           ${NTR_ENGINE_DIR}/third_party/stb)
+target_compile_definitions(test_menu_switch PRIVATE __SWITCH__)
+target_link_libraries(test_menu_switch PRIVATE SDL3::Headers)
+add_test(NAME menu_switch COMMAND test_menu_switch)
 endif()
 
 # Where the game's saves are written (frontend/src/save_sink.cpp): the player's file or the dev sandbox's; the

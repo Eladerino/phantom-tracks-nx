@@ -403,6 +403,13 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                             "Un jefe en ambas pantallas: como indica Pantalla, o como una sola imagen amplia con "
                             "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL)."),
                          std::vector<bool>(two_enabled.begin(), two_enabled.end())));
+#ifdef __SWITCH__
+    out.push_back(choice(kRowFlipGrip, "display.flip_grip", "Flip Grip", {"Off", "Left end up", "Right end up"},
+                         std::clamp(s.flip_grip, 0, 2),
+                         "For the console held upright in a Flip Grip: turns the picture, the menu and the touch screen. "
+                         "Turning it on shows both screens, one over the other. Pick the end that is up in your grip. "
+                         "Docked, the picture is not turned."));
+#endif
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", tr("Fullscreen", "Pantalla completa"), s.fullscreen,
                tr("The game fills the whole display. F11 or Alt+Enter does it too.",
@@ -1174,6 +1181,11 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         }
         case kRowFullscreen: s.fullscreen = c == 1; break;
+        case kRowFlipGrip:
+            if (c < 0 || c > 2) return MenuResult::None;
+            if (c && !s.flip_grip) s.layout = Layout::Both;  // (what the grip is for; Screen can still change it)
+            s.flip_grip = c;
+            break;
         case kRowPicture: s.smooth = c == 1; break;
         case kRowHdText: s.hd_text = c == 1; break;
         case kRowSubtitles: s.subtitles = c == 1; break;

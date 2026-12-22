@@ -540,6 +540,7 @@ struct Settings {
     bool adventure_menu = true;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
     bool rumble = false;          // PH enhancement: controller rumble
     bool action_prompt = false;   // PH enhancement: action prompt HUD
+    int flip_grip = 0;     // Switch: the picture turned, the console upright (flip_grip.hpp): 0 Off, 1 Left end up, 2 Right
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     bool button_text = false;     // the game's text names the bound keys or buttons (ph_dialogue.hpp)
     bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
@@ -690,6 +691,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
         else if (k == "rumble") s.rumble = v == "1";
         else if (k == "action_prompt") s.action_prompt = v == "1";
+        else if (k == "flip_grip") s.flip_grip = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
         else if (k == "button_text") s.button_text = v == "1";
         else if (k == "button_icons") s.button_icons = v == "1";
@@ -772,7 +774,7 @@ bool settings_key_written(const std::string& k) {
     static const char* const kKeys[] = {
         "action_prompt", "aim_mode", "aim_speed", "arm7_hot", "arm7_idle", "arm7_pc", "blow_key", "boat_map",
         "button_icons", "button_text", "cart_batch", "choice_select", "cinema_bars", "cinema_dof", "deko_diag", "dev", "fixes", "fps",
-        "fps_corner", "frame_rate", "frame_time", "free_cam", "fullscreen", "gx_probe", "gx_worker", "gyro",
+        "fps_corner", "frame_rate", "frame_time", "free_cam", "flip_grip", "fullscreen", "gx_probe", "gx_worker", "gyro",
         "hd_text", "item_hold", "join_screens", "key_map", "language", "layout", "lid_key", "menu_pause",
         "mic_fast", "minimap", "minimap_place", "one_camera", "pad_map", "pad_mode", "pad_play", "perf_log",
         "pointer_speed", "present_thread", "prompt_style", "renderer", "rtc_batch", "rumble", "sail_speed",
@@ -859,6 +861,7 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
+    f << "flip_grip=" << s.flip_grip << "\n";
     f << "prompt_style=" << s.prompt_style << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
@@ -3493,6 +3496,7 @@ private:
         int extra = 0;
         bool moved = false;
         int w = 0, h = 0;
+        ntr::ScreenTurn turn = ntr::ScreenTurn::None;  // (w and h are the picture's: picture_size)
         float ui = 1.0f;
         std::array<ntr::HudMove, 32> frame_hud{};
         int frame_hud_count = 0;
@@ -3692,7 +3696,7 @@ private:
 
         int& w = prep.w;
         int& h = prep.h;
-        SDL_GetWindowSizeInPixels(window_, &w, &h);
+        prep.turn = ntr::picture_size(window_, view.flip_grip, w, h);
         prep.ui = std::max(1.0f, SDL_GetWindowDisplayScale(window_));
         s_.wide_extra = extra;
         s_.wide_layer = dual_3d_ ? 2 : frame.wide_layer;
@@ -4177,7 +4181,7 @@ private:
         const bool single = prep.single && !two_displays;
         const bool seam = prep.seam && single;
         const bool far_view = prep.far_view, eye_intro = prep.eye_intro;
-        gl_->begin(w, h);
+        gl_->begin(w, h, prep.turn);
         gl_->set_screen_filter(
             ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
             float(std::clamp(view.filter_strength, 0, 100)) / 100.0f, single && single_.custom);
@@ -4683,6 +4687,7 @@ private:
             ms.rumble = view.rumble;
             ms.action_prompt = view.action_prompt;
             ms.prompt_style = view.prompt_style;
+            ms.flip_grip = view.flip_grip;
             ms.button_text = view.button_text;
             ms.button_icons = view.button_icons;
             ms.compute = view.compute;
@@ -6904,6 +6909,7 @@ int main(int argc, char** argv) {
         ms.rumble = settings.rumble;
         ms.action_prompt = settings.action_prompt;
         ms.prompt_style = settings.prompt_style;
+        ms.flip_grip = settings.flip_grip;
         ms.button_text = settings.button_text;
         ms.button_icons = settings.button_icons;
         ms.compute = settings.compute;
@@ -7037,6 +7043,7 @@ int main(int argc, char** argv) {
         settings.rumble = ms.rumble;
         settings.action_prompt = ms.action_prompt;
         settings.prompt_style = ms.prompt_style;
+        settings.flip_grip = ms.flip_grip;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
         settings.compute = ms.compute;
@@ -7340,7 +7347,7 @@ int main(int argc, char** argv) {
     float phasej_finger_x = 0, phasej_finger_y = 0;
     {  // Phase J: what screen(s) the player actually sees, once per boot.
         int boot_w = 1, boot_h = 1;
-        SDL_GetWindowSizeInPixels(window, &boot_w, &boot_h);
+        ntr::picture_size(window, settings.flip_grip, boot_w, boot_h);
         const int boot_wide_extra = settings.wide ? shared.wide_extra.load() : 0;
         phasej_log_views("boot", boot_w, boot_h, ntr::effective_layout(settings.layout), kStretch, boot_wide_extra,
                          shared.wide_layer.load());
@@ -7449,7 +7456,7 @@ int main(int argc, char** argv) {
 #endif
         SDL_Event e;
         int win_pw = 1, win_ph = 1;
-        SDL_GetWindowSizeInPixels(window, &win_pw, &win_ph);
+        [[maybe_unused]] const ntr::ScreenTurn turn = ntr::picture_size(window, settings.flip_grip, win_pw, win_ph);
         const float density = std::max(0.1f, SDL_GetWindowPixelDensity(window));
         // The monitor's rate, for VSync (the window may have moved to another, or the player changed it).
         if (const uint64_t now = SDL_GetTicks(); now >= refresh_check) {
@@ -8471,9 +8478,14 @@ int main(int argc, char** argv) {
             if (hidGetTouchScreenStates(&ts, 1) >= 1) {
                 ntr::PolledFinger now[ntr::TouchPoll::kMax];
                 const int count = std::clamp(int(ts.count), 0, ntr::TouchPoll::kMax);
-                for (int i = 0; i < count; i++)
-                    now[i] = {uint64_t(ts.touches[i].finger_id) + 1, float(ts.touches[i].x) * float(win_pw) / 1280.0f,
-                              float(ts.touches[i].y) * float(win_ph) / 720.0f};
+                int display_w = win_pw, display_h = win_ph;
+                ntr::turn_size(turn, display_w, display_h);
+                for (int i = 0; i < count; i++) {
+                    const auto [x, y] = ntr::to_picture(turn, float(display_w), float(display_h),
+                                                        float(ts.touches[i].x) * float(display_w) / 1280.0f,
+                                                        float(ts.touches[i].y) * float(display_h) / 720.0f);
+                    now[i] = {uint64_t(ts.touches[i].finger_id) + 1, x, y};
+                }
                 touch_poll.frame(now, count, [&](ntr::TouchPoll::Event type, const ntr::PolledFinger& f) {
                     const bool was_stylus = finger_down, was_map = map_fingers.active();
                     finger_event(type == ntr::TouchPoll::Event::Down   ? SDL_EVENT_FINGER_DOWN

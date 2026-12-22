@@ -15,6 +15,7 @@
 // switch-mesa's libGLESv2 has the entry points as linkable symbols. The GPU renderer there is deko3d, which hands its
 // pictures over as pixels, (256 x 192) * Frame::scale each, not as a GL texture.)
 #include <GLES3/gl3.h>
+#include <switch.h>  // (appletGetOperationMode: picture_size)
 #ifndef GL_BGRA
 #define GL_BGRA 0x80E1  // (never used: kEs)
 #endif
@@ -47,6 +48,7 @@ layout(location = 1) in vec2 aUV;
 layout(location = 2) in vec4 aColor;
 uniform vec2 uView;
 uniform float uShift;
+uniform float uTurn;
 out vec2 vUV;
 out vec2 vPos;
 flat out vec4 vColor;
@@ -54,7 +56,9 @@ void main() {
     vUV = aUV;
     vColor = aColor;
     vPos = aPos;
-    gl_Position = vec4(aPos.x / uView.x * 2.0 - 1.0, 1.0 - (aPos.y + uShift) / uView.y * 2.0, 0.0, 1.0);
+    vec2 p = vec2(aPos.x / uView.x * 2.0 - 1.0, 1.0 - (aPos.y + uShift) / uView.y * 2.0);
+    if (uTurn != 0.0) p = vec2(uTurn * p.y, -uTurn * p.x);
+    gl_Position = vec4(p, 0.0, 1.0);
 }
 )";
 
@@ -270,6 +274,7 @@ bool GlPresenter::init(SDL_Window* window, std::string& error) {
         return false;
     }
     u_view_ = glGetUniformLocation(program_, "uView");
+    u_turn_ = glGetUniformLocation(program_, "uTurn");
     u_mode_ = glGetUniformLocation(program_, "uMode");
     u_layer_ = glGetUniformLocation(program_, "uLayer");
     u_tex_ = glGetUniformLocation(program_, "uTex");
@@ -385,16 +390,35 @@ void GlPresenter::shutdown() {
 }
 
 
-void GlPresenter::begin(int width, int height) { begin_to(0, width, height); }
+ScreenTurn picture_size(SDL_Window* window, [[maybe_unused]] int flip_grip, int& w, int& h) {
+    SDL_GetWindowSizeInPixels(window, &w, &h);
+#ifdef __SWITCH__
+    const ScreenTurn turn = effective_turn(flip_grip, appletGetOperationMode() == AppletOperationMode_Handheld);
+#else
+    const ScreenTurn turn = ScreenTurn::None;
+#endif
+    turn_size(turn, w, h);
+    return turn;
+}
 
-void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
+void GlPresenter::begin(int width, int height, ScreenTurn turn) { begin_to(0, width, height, turn); }
+
+void GlPresenter::scissor(int x, int y, int w, int h) {
+    const ScissorBox b = turn_scissor(turn_, width_, height_, {x, y, w, h});
+    glScissor(b.x, b.y, b.w, b.h);
+}
+
+void GlPresenter::begin_to(unsigned framebuffer, int width, int height, ScreenTurn turn) {
     offscreen_ = framebuffer != 0;
+    turn_ = turn;
     width_ = width > 0 ? width : 1;
     height_ = height > 0 ? height : 1;
     if (!max_texture_) glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_);
     // The runtime's GPU renderer leaves its own state behind: set everything this draw relies on.
     glBindFramebuffer(GL_FRAMEBUFFER, framebuffer);
-    glViewport(0, 0, width_, height_);
+    int view_w = width_, view_h = height_;
+    turn_size(turn_, view_w, view_h);
+    glViewport(0, 0, view_w, view_h);
     glDisable(GL_DEPTH_TEST);
     glDisable(GL_STENCIL_TEST);
     glDisable(GL_SCISSOR_TEST);
@@ -409,6 +433,7 @@ void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
     glUniform2f(u_view_, float(width_), float(height_));
+    glUniform1f(u_turn_, turn_uniform(turn_));
     glUniform1i(u_tex_, 0);
     glUniform1i(u_font_, 1);
     glUniform1i(u_image_, 2);
@@ -1007,7 +1032,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     const int sc_w = std::clamp(int(std::ceil(cr.w)), 0, width_ - sc_x);
     const int sc_h = std::clamp(int(std::ceil(cr.h)), 0, height_ - sc_y);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(sc_x, sc_y, sc_w, sc_h);
+    scissor(sc_x, sc_y, sc_w, sc_h);
     const BentOver bent(*this, cr);
 
     glUniform1i(u_mode_, 2);
@@ -1183,7 +1208,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
     const int sc_w = std::clamp(int(std::ceil(where.w)), 0, width_ - sc_x);
     const int sc_h = std::clamp(int(std::ceil(where.h)), 0, height_ - sc_y);
     glEnable(GL_SCISSOR_TEST);
-    glScissor(sc_x, sc_y, sc_w, sc_h);
+    scissor(sc_x, sc_y, sc_w, sc_h);
 
     glUniform1i(u_mode_, 2);
     glActiveTexture(GL_TEXTURE1);
@@ -1442,7 +1467,7 @@ float GlPresenter::label(float x, float y, float cap, const std::string& s, uint
         const int sy = std::clamp(int(std::lround(float(height_) - (y + cap * 0.5f))), 0, height_);
         flush();
         glEnable(GL_SCISSOR_TEST);
-        glScissor(0, sy, width_, height_ - sy);
+        scissor(0, sy, width_, height_ - sy);
         pass(0, 0, fill_top);
         flush();
         glDisable(GL_SCISSOR_TEST);
@@ -1536,7 +1561,7 @@ void GlPresenter::clip(const Rect* where) {
     const int y0 = std::max(0, int(std::floor(where->y + shift_)));
     const int y1 = std::min(height_, int(std::ceil(where->y + shift_ + where->h)));
     glEnable(GL_SCISSOR_TEST);
-    glScissor(x0, height_ - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
+    scissor(x0, height_ - y1, std::max(0, x1 - x0), std::max(0, y1 - y0));
 }
 
 const GlPresenter::HdAtlasGlyph* GlPresenter::ui_glyph(uint32_t codepoint, int px) {
@@ -1867,6 +1892,7 @@ bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::
         return false;
     }
     const int was_w = width_, was_h = height_;
+    const ScreenTurn was_turn = turn_;
     begin_to(fbo, w, h);
     // Nearest: at the renderer's own scale this is its pixels exactly, below 4x their exact blocks (no detail
     // invented, none blurred away). No menu, FPS counter, touch zones or layout boards: the screen and its words.
@@ -1887,6 +1913,7 @@ bool GlPresenter::read_continue_screen(const ntr::Frame& frame, int layer, std::
     glUseProgram(0);
     glDeleteFramebuffers(1, &fbo);
     glDeleteTextures(1, &tex);
+    turn_ = was_turn;
     width_ = was_w, height_ = was_h;  // (the next begin() sets the rest, as it always does)
     // A framebuffer reads back bottom row first; the picture is rows top to bottom.
     for (int y = 0; y < h / 2; y++)
