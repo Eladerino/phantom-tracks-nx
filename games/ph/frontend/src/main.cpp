@@ -203,6 +203,7 @@ constexpr int kBothWide1610Extra = 179;  // stacked dual-screen 16:10: 256 + 2 x
 // Phantom Hourglass's Menu button on the touch screen (DS pixels, the HUD's bottom band, at the left): a gamepad's
 // Start taps it, since the game opens its menu only by touch (issue #24).
 constexpr int kMenuButtonX = 20, kMenuButtonY = 182;
+constexpr float kMenuButtonW = 56, kMenuButtonH = 28;  // (its size in the touch screen's bottom-left corner, in DS pixels)
 constexpr int kDevSlot = 96;  // (save_slot_ while a dev state is taken: dev_states/, not a file slot)
 constexpr int kDebugSlot = 97;  // the developer debug state (debug.state: the menu's Debug save / load)
 constexpr int kTestSlot = 98;  // (load_slot_ while a developer test state loads: not a file slot)
@@ -6151,6 +6152,12 @@ int main(int argc, char** argv) {
             const int extra = settings.wide ? shared.wide_extra.load() : 0, layer = shared.wide_layer.load();
             map_aspect = (256.0f + 2.0f * float(extra > 0 && (layer == 2 || layer == hidden) ? extra : 0)) / 192.0f;
             const float W = float(win_pw), H = float(win_ph);
+            {  // (its default place is off the game's Menu button, also while the screens are swapped: it does not jump)
+                const ntr::Rect p = ntr::compute_views(W, H, Layout::Bottom, false, extra, layer).bottom;
+                const float px_ds = p.h / 192.0f;
+                const ntr::Rect button{p.x, p.y + p.h - kMenuButtonH * px_ds, kMenuButtonW * px_ds, kMenuButtonH * px_ds};
+                settings.map_place.lift = ntr::minimap::lift_over(button, W, H, map_aspect);
+            }
             if (!map_on && map_capture) map_mouse.cancel(settings.map_place), map_capture = false;
             if (!map_on || menu.open) map_fingers.cancel(settings.map_place);  // (the zones keep off its finger)
             if (!map_on) map_edit_end(true);

@@ -94,6 +94,7 @@ public final class DsPad extends View {
 
     private final Activity activity;
     private final SharedPreferences prefs;
+    private final boolean menuBottomLeft;  // the game's Menu button is there (Phantom Hourglass)
     private final List<Control> controls = new ArrayList<>();
     private final SparseArray<Control> fingers = new SparseArray<>();  // pointer id -> control it holds
     private final SparseArray<Integer> dpadBits = new SparseArray<>();  // pointer id -> direction on the D-pad
@@ -139,6 +140,7 @@ public final class DsPad extends View {
         super(activity);
         this.activity = activity;
         prefs = activity.getSharedPreferences(cfg.prefsName, Activity.MODE_PRIVATE);
+        menuBottomLeft = cfg.boatControls;
         // Left bar: the D-pad, L, Select, and the menu and Top-screen buttons above.
         controls.add(new Control(KIND_DPAD, 0, 0, "dpad", "", "dpad", LEFT, 0.24f, 0.62f, 0.17f));
         controls.add(new Control(KIND_SHOULDER, NativeInput.L, 0, "l", "L", "shoulders", LEFT, 0.16f, 0.30f, 0.06f));
@@ -406,10 +408,11 @@ public final class DsPad extends View {
 
     // The picture, as frontend/src/layout.hpp places it: its width (landscape) or bottom edge (portrait: at the top, a
     // small margin, one or two DS screens the width of the phone).
-    private float pictureWidth() {
-        final float content = bothShown ? 384f : 192f, across = wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f;
-        return across * Math.min(getWidth() / across, getHeight() / content);
-    }
+    private float pictureWidth() { return pictureAcross() * pictureScale(); }
+
+    private float pictureAcross() { return wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f; }
+
+    private float pictureScale() { return Math.min(getWidth() / pictureAcross(), getHeight() / (bothShown ? 384f : 192f)); }
 
     private float portraitTop() {
         final float h = getHeight(), w = getWidth();
@@ -499,8 +502,16 @@ public final class DsPad extends View {
             else buttons.add(box);
         }
         final float[] r = MapPlace.place(getHeight(), defaultMapHeight(), mapMargin(),
-                (getWidth() - pictureWidth()) / 2f, buttons, dpad);
+                (getWidth() - pictureWidth()) / 2f, buttons, dpad, gameButton());
         return new RectF(r[0], r[1], r[2], r[3]);
+    }
+
+    // Phantom Hourglass's Menu button, in the picture's bottom-left corner: 56 x 28 of the DS's pixels. (Also while the
+    // top screen is shown, so the minimap does not jump when a tap on it swaps the screens.) Spirit Tracks': on the right.
+    private float[] gameButton() {
+        if (!menuBottomLeft) return null;
+        final float ds = pictureScale(), left = (getWidth() - pictureWidth()) / 2f, bottom = (getHeight() + 192f * ds) / 2f;
+        return new float[] {left, bottom - 28f * ds, left + 56f * ds, bottom};
     }
 
     private RectF mapRect(Control c) {

@@ -23,7 +23,7 @@ public class MapPlaceTest {
     }
 
     private static float[] place(float bar, float[]... boxes) {
-        return MapPlace.place(H, MAP, M, bar, of(boxes), DPAD);
+        return MapPlace.place(H, MAP, M, bar, of(boxes), DPAD, null);
     }
 
     @Test
@@ -41,7 +41,7 @@ public class MapPlaceTest {
 
     @Test
     public void justAboveSelectWithoutADpad() {
-        final float[] r = MapPlace.place(H, MAP, M, BAR, of(MENU, MAP_BUTTON, SELECT), null);
+        final float[] r = MapPlace.place(H, MAP, M, BAR, of(MENU, MAP_BUTTON, SELECT), null, null);
         assertEquals(SELECT[1] - M, r[3], 0.1f);
     }
 
@@ -50,7 +50,7 @@ public class MapPlaceTest {
         assertEquals("L is over the D-pad", SELECT[2] + M, place(BAR, MENU, MAP_BUTTON, L, SELECT)[0], 0.1f);
         assertEquals("no bar, and L", SELECT[2] + M, place(0, MENU, MAP_BUTTON, L, SELECT)[0], 0.1f);
         assertEquals("no bar, no D-pad", SELECT[2] + M,
-                MapPlace.place(H, MAP, M, 0, of(MENU, MAP_BUTTON, SELECT), null)[0], 0.1f);
+                MapPlace.place(H, MAP, M, 0, of(MENU, MAP_BUTTON, SELECT), null, null)[0], 0.1f);
     }
 
     @Test
@@ -69,6 +69,45 @@ public class MapPlaceTest {
         assertEquals("to the picture's edge", 238, r[2], 0.1f);
         assertEquals("4:3", (r[2] - r[0]) * 3 / 4, r[3] - r[1], 0.1f);
         assertTrue(r[3] - r[1] >= MAP * MapPlace.MIN_SHRINK);
+    }
+
+    // Phantom Hourglass's Menu button, in the corner of a picture that starts at `bar`.
+    private static float[] game(float bar) { return new float[] {bar, 922, bar + 315, H}; }
+
+    private static void clear(float[] r, float[]... boxes) {
+        for (float[] b : boxes)
+            assertTrue("clear of " + java.util.Arrays.toString(b),
+                    r[0] >= b[2] || r[2] <= b[0] || r[1] >= b[3] || r[3] <= b[1]);
+    }
+
+    @Test
+    public void aboveTheGamesMenuWithAController() {  // (the touch controls hidden, only the menu button stays)
+        for (float bar : new float[] {0, 150}) {
+            final float[] r = MapPlace.place(H, MAP, M, bar, of(MENU), null, game(bar));
+            assertArrayEquals(new float[] {M, 922 - M - MAP, M + MAP * 4 / 3, 922 - M}, r, 0.1f);
+        }
+        final float[] wide = MapPlace.place(H, MAP, M, BAR, of(MENU), null, game(BAR));
+        assertEquals("a wide bar: still the corner", H - M, wide[3], 0.1f);
+        final float[] narrow = MapPlace.place(H, MAP, M, 238, of(MENU), null, game(238));
+        assertEquals("a narrow bar: smaller, in it", 238, narrow[2], 0.1f);
+        assertEquals("...in the corner", H - M, narrow[3], 0.1f);
+    }
+
+    @Test
+    public void offTheGamesMenuWithL() {
+        for (float bar : new float[] {0, 150, 238, BAR}) {
+            final float[] r = MapPlace.place(H, MAP, M, bar, of(MENU, MAP_BUTTON, L, SELECT), DPAD, game(bar));
+            clear(r, MENU, MAP_BUTTON, L, SELECT, DPAD, game(bar));
+            assertEquals("its size", MAP, r[3] - r[1], 0.1f);
+        }
+    }
+
+    @Test
+    public void theGamesMenuChangesNothingWhereItWasClear() {
+        for (float bar : new float[] {0, 200, 238, BAR}) {
+            final float[] r = MapPlace.place(H, MAP, M, bar, of(MENU, MAP_BUTTON, SELECT), DPAD, game(bar));
+            assertArrayEquals(place(bar, MENU, MAP_BUTTON, SELECT), r, 0.1f);
+        }
     }
 
     @Test
