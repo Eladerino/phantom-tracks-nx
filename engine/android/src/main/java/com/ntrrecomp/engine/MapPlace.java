@@ -12,8 +12,9 @@ final class MapPlace {
     /**
      * The bottom-left corner if no button is there. Otherwise the lowest free place in the bar beside the picture, just
      * above a control (over the D-pad, say), so the map stays off the game's own buttons: smaller if the bar is too
-     * narrow for it, down to MIN_SHRINK. With no such place (hardly any bar, L switched on), right of the button in the
-     * corner, over the picture.
+     * narrow for it, down to MIN_SHRINK. With hardly any bar (21:9) it is over the picture: above the D-pad first, as
+     * the game's hearts and Menu button are in the corners. With no room anywhere (L switched on), right of the button
+     * in the corner.
      *
      * @param mapHeight the map's height (it is 4:3)
      * @param margin    the room kept around it
@@ -24,10 +25,15 @@ final class MapPlace {
     static float[] place(float screenHeight, float mapHeight, float margin, float barWidth, List<float[]> buttons,
                          float[] dpad) {
         final float w = mapHeight * 4f / 3f;
+        final float fits = Math.min(1f, (barWidth - margin) / w);
+        if (fits < MIN_SHRINK && dpad != null) {
+            final float[] r = at(dpad[1] - margin, w, mapHeight, margin);
+            if (r[1] >= margin && free(r, buttons)) return r;
+        }
+
         final float[] corner = at(screenHeight - margin, w, mapHeight, margin);
         if (free(corner, buttons)) return corner;
 
-        final float fits = Math.min(1f, (barWidth - margin) / w);
         if (fits >= MIN_SHRINK) {
             float[] best = null;
             for (int i = 0; i <= buttons.size(); i++) {

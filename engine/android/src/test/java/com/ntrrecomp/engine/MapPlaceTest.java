@@ -48,8 +48,19 @@ public class MapPlaceTest {
     @Test
     public void rightOfSelectWhenNothingElseFits() {
         assertEquals("L is over the D-pad", SELECT[2] + M, place(BAR, MENU, MAP_BUTTON, L, SELECT)[0], 0.1f);
-        assertEquals("a bar too narrow", SELECT[2] + M, place(200, MENU, MAP_BUTTON, SELECT)[0], 0.1f);
-        assertEquals("no bar (21:9)", SELECT[2] + M, place(0, MENU, MAP_BUTTON, SELECT)[0], 0.1f);
+        assertEquals("no bar, and L", SELECT[2] + M, place(0, MENU, MAP_BUTTON, L, SELECT)[0], 0.1f);
+        assertEquals("no bar, no D-pad", SELECT[2] + M,
+                MapPlace.place(H, MAP, M, 0, of(MENU, MAP_BUTTON, SELECT), null)[0], 0.1f);
+    }
+
+    @Test
+    public void overTheDpadWithoutABar() {
+        for (float bar : new float[] {0, 200}) {  // 21:9; a bar too narrow to shrink into
+            final float[] r = place(bar, MENU, MAP_BUTTON, SELECT);
+            assertArrayEquals(new float[] {M, DPAD[1] - M - MAP, M + MAP * 4 / 3, DPAD[1] - M}, r, 0.1f);
+            assertTrue("clear of the MAP button", r[1] >= MAP_BUTTON[3]);
+            assertArrayEquals("SELECT off: the same, not on the game's Menu", r, place(bar, MENU, MAP_BUTTON), 0.1f);
+        }
     }
 
     @Test
