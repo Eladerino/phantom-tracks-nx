@@ -1290,7 +1290,17 @@ final class GameMenu {
                     NativeInput.nativeSetWide(mode);
                     pad.setWide(mode);
                 });
-        if (cfg.wideHelp != null && !cfg.wideHelp.isEmpty()) wide.help(cfg.wideHelp);
+        // A phone narrower than 21:9 (most are 20:9) shows a 21:9 picture edge to edge, and the touch controls keep a
+        // strip over each side of it (DsPad.areaWidth): there they cover the game's own HUD at the picture's edges.
+        final android.util.DisplayMetrics screen = activity.getResources().getDisplayMetrics();
+        final boolean narrowerThan21x9 = Math.max(screen.widthPixels, screen.heightPixels) * 9
+                < Math.min(screen.widthPixels, screen.heightPixels) * 21;
+        final String wideHelp = (cfg.wideHelp == null ? "" : cfg.wideHelp) + (narrowerThan21x9
+                ? " This screen is narrower than 21:9: at 21:9 the picture fills it and the on-screen buttons sit over "
+                + "its edges, where the game shows its hearts, map and buttons. 16:9 keeps them beside the picture, and "
+                + "a controller hides them."
+                : "");
+        if (!wideHelp.trim().isEmpty()) wide.help(wideHelp.trim());
 
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
