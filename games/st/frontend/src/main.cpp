@@ -380,7 +380,7 @@ struct Settings {
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool start_hold = false;    // holding Start for 1.5 s opens the menu; a tap passes Start to the game
-    bool adventure_menu = false;  // ST Adventure Menu Showcase / Collection panel (st_showcase.hpp)
+    bool adventure_menu = true;  // ST Adventure Menu Showcase / Collection panel (st_showcase.hpp)
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
@@ -476,7 +476,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
         else if (k == "start_hold") s.start_hold = v != "0";
-        else if (k == "adventure_menu") s.adventure_menu = v == "1";
+        else if (k == "adventure_menu") s.adventure_menu = v != "0";
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
@@ -630,12 +630,15 @@ struct ScriptStep {
     int dev_state = 0;  // devstate save (1) / load (2): a dev state (dev_states.hpp)
 };
 
+// (a script's "press padup": a controller's D-pad Up, which opens the adventure menu; not a DS button)
+constexpr uint32_t kScriptPadUp = 1u << 30;
+
 uint32_t button_bit(std::string name) {
     for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
     static const std::map<std::string, uint32_t> kBits = {
         {"a", ntr::KeyA}, {"b", ntr::KeyB}, {"x", ntr::KeyX}, {"y", ntr::KeyY}, {"l", ntr::KeyL}, {"r", ntr::KeyR},
         {"start", ntr::KeyStart}, {"select", ntr::KeySelect}, {"up", ntr::KeyUp}, {"down", ntr::KeyDown},
-        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}};
+        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}, {"padup", kScriptPadUp}};
     const auto it = kBits.find(name);
     return it == kBits.end() ? 0 : it->second;
 }
@@ -744,6 +747,8 @@ struct Shared {
     std::atomic<bool> action_prompt{false};  // Settings::action_prompt (st_prompt.hpp)
     std::atomic<int> prompt_style{0};         // Settings::prompt_style
     std::atomic<bool> adventure_menu{false};  // Settings::adventure_menu (st_showcase.hpp)
+    std::atomic<bool> adventure_usable{false};  // ...and it can open: the USA release, and something to draw it with
+    std::atomic<bool> pad_up{false};            // a controller's D-pad Up is held (it opens the adventure menu)
     std::atomic<bool> adventure_open{false};  // the Showcase panel is currently open
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
@@ -962,7 +967,7 @@ public:
         bool blow_sample = live && s_.blow_sample.load();
         bool shout = live && s_.shout.load();
         // (a script's steps first, as in Phantom Hourglass: its buttons drive Button actions as a player's would)
-        bool quit = false;
+        bool quit = false, pad_up = live && s_.pad_up.load();  // (a controller's D-pad Up)
         for (const ScriptStep& st : script_) {
             if (st.frame == f) {
                 if (st.quit) quit = true;
@@ -981,6 +986,12 @@ public:
                 if (st.shout) shout = true;
             }
         }
+        if (held & kScriptPadUp) {
+            pad_up = true;
+            held &= ~kScriptPadUp, held_buttons &= ~kScriptPadUp, pressed &= ~kScriptPadUp;
+        }
+        const bool pad_up_down = pad_up && !last_pad_up_;  // (going down)
+        last_pad_up_ = pad_up;
         // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
         // touches the screen until it ends, so a finger or the pointer cannot break a drag half way.
         const bool seq_busy = seq_.busy();
@@ -1529,12 +1540,18 @@ public:
         // As in Phantom Hourglass, only while the player controls Link or drives the train: over a message (a song's too,
         // which is no conversation), the maps or the save's question, the touches it makes on the Menu bar would land there.
         // (The game holds Link while its own Menu bar is up, too: there it may open, and those touches go straight to the bar.)
-        const bool showcase_asked = s_.adventure_menu.load() && !s_.europe && !menu_open_now && open_key != 0 &&
+        s_.adventure_usable = s_.adventure_menu.load() && !s_.europe && gl_;  // (no gl_: it would open unseen)
+        const bool showcase_asked = s_.adventure_usable.load() && !menu_open_now && open_key != 0 &&
                                     !s_.adventure_open.load();
         const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
                                     !shop_.active && !map_open();
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && land_bar_up();
-        const bool showcase_want = showcase_asked && showcase_quiet && (train || link_free || showcase_bar);
+        // (a controller's D-pad Up too: not where Up moves something on the screen, nor Select + Up, the Collection, nor
+        // while Phantom Zelda is there, whose key it is)
+        const bool showcase_up = s_.adventure_usable.load() && !menu_open_now && !s_.adventure_open.load() && pad_up_down &&
+                                 !(held & ntr::KeySelect) && showcase_quiet && (train || link_free) && !zelda_here_ &&
+                                 !pointing && !choice_.active;
+        const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || showcase_bar)) || showcase_up;
         if (showcase_bar) showcase_from_bar_ = true;
         if (showcase_asked && !showcase_want)  // (why not: the log)
             std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
@@ -1544,8 +1561,8 @@ public:
         const st::showcase::Tab showcase_open_tab =
             (open_key & ntr::KeySelect) ? st::showcase::Tab::Collection : showcase_last_tab_;
         if (showcase_want) {
-            pressed &= ~(ntr::KeyStart | ntr::KeySelect);
-            held &= ~(ntr::KeyStart | ntr::KeySelect);
+            const uint32_t keys = ntr::KeyStart | ntr::KeySelect | (pad_up ? uint32_t(ntr::KeyUp) : 0u);
+            pressed &= ~keys, held &= ~keys;
             play_.reset();  // (Button actions saw the Select going down: let go, it would open the game's Collection)
         }
         // (the key that closed the panel, still down: the game does not see it until it is let go, or its own
@@ -1559,17 +1576,22 @@ public:
         // (on its Collection), and the game does not see that touch (nor a touch still down as the menu closed) until
         // it is let go. The bar is told by its picture (land_bar_up()): Spirit Tracks draws it on a background, not
         // with sprites.
-        bool bar_open = false;
+        bool bar_open = false, button_open = false;
         {
             const bool begun = touching && !showcase_last_touch_;
             showcase_last_touch_ = touching;
-            if (begun && !seq_busy && s_.adventure_menu.load() && !s_.europe && !menu_open_now && !cutscene &&
+            if (begun && !seq_busy && s_.adventure_usable.load() && !menu_open_now && !cutscene &&
                 !dialogue && !flute_active && !train && !s_.adventure_open.load() && tx >= kBarCollection[0] &&
                 tx < kBarCollection[2] && ty >= kBarCollection[1] && ty < kBarCollection[3] && land_bar_up()) {
                 bar_open = true;
                 showcase_from_bar_ = true;
             }
-            if (bar_open) showcase_touch_eaten_ = true;
+            // ...and one begun on the Menu button opens it on the tab it was last on.
+            if (begun && !showcase_want && !bar_open && showcase_quiet && s_.adventure_usable.load() && !menu_open_now &&
+                (train || link_free) && !s_.adventure_open.load() && tx >= kMenuButton[0] && ty >= kMenuButton[1] &&
+                menu_button_up())
+                button_open = true;
+            if (bar_open || button_open) showcase_touch_eaten_ = true;
             if (seq_busy) showcase_touch_eaten_ = false;  // (the panel's own taps on the game's screen)
             if (showcase_touch_eaten_) {
                 if (touching) touching = false;
@@ -1618,7 +1640,7 @@ public:
                 }
             }
         }
-        if ((showcase_want || bar_open) && have_last_)
+        if ((showcase_want || bar_open || button_open) && have_last_)
             showcase_run(bar_open ? st::showcase::Tab::Collection : showcase_open_tab, train);
         pace();
         return !s_.quit.load();
@@ -1711,7 +1733,7 @@ public:
             SDL_Delay(scripted ? 16 : gl_ ? 1 : 16);  // (a scripted run's menu frames at about the game's rate)
         }
         showcase_last_tab_ = showcase_.tab();
-        showcase_hold_back_ = last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB);
+        showcase_hold_back_ = last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp);
         showcase_.close();
         s_.adventure_open = false;
         ntr::pad::overlay_open = false;
@@ -2999,6 +3021,27 @@ private:
         for (const auto& g : kGreen) green += int(near(at(g[0], g[1]), 144, 224, 0) || near(at(g[0], g[1]), 120, 200, 0));
         return wood >= 6 && green >= 3;
     }
+    // The Menu button (its top left, to the screen's corner), and whether it is shown: its wood frame and green oval, in
+    // places where an open Menu bar has other colours (read back once, on a touch begun there, as land_bar_up() is).
+    static constexpr int kMenuButton[2] = {201, 170};
+    bool menu_button_up() {
+        std::vector<uint32_t> px;
+        int w = 0, h = 0;
+        screens(px, w, h);
+        if (w <= 0 || h <= 0 || px.size() < size_t(w) * size_t(h)) return false;
+        const int k = std::max(1, h / (kH * 2)), ox = std::max(0, (w - kW * k) / 2);
+        const auto near = [&](int x, int y, int r, int g, int b) {
+            const uint32_t p = px[size_t((kH + y) * k + k / 2) * size_t(w) + size_t(ox + x * k + k / 2)];
+            return std::abs(int(p >> 16 & 255) - r) < 28 && std::abs(int(p >> 8 & 255) - g) < 28 && std::abs(int(p & 255) - b) < 28;
+        };
+        const auto wood = [&](int x, int y) { return near(x, y, 112, 48, 24) || near(x, y, 120, 72, 40); };
+        int frame = 0, oval = 0;
+        for (const auto& at : {std::pair{204, 174}, {204, 181}, {204, 188}, {208, 174}, {250, 174}, {250, 181}}) frame += int(wood(at.first, at.second));
+        for (const auto& at : {std::pair{216, 174}, {220, 174}, {208, 181}, {216, 188}, {220, 188}})
+            oval += int(near(at.first, at.second, 144, 224, 0) || near(at.first, at.second, 120, 200, 0) || near(at.first, at.second, 176, 232, 0));
+        return frame >= 5 && oval >= 4;
+    }
+    bool last_pad_up_ = false;
     bool showcase_uploaded_ = false;  // the atlas given to the presenter (again after its context goes)
     uint32_t showcase_hold_back_ = 0;  // the keys down as the panel closed, kept from the game until let go
     st::actions::Layout play_;       // Button actions: what the game still sees of the buttons (st_actions.hpp)
@@ -4102,6 +4145,7 @@ int main(int argc, char** argv) {
 #endif  // (the phone sends its own, kept as "auto_duet", before the game starts: DsPad.setAutoDuet)
 #endif
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
+    if (testing) settings.adventure_menu = false;  // (and their Start is the game's own, unless --adventure-menu)
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
@@ -5240,6 +5284,11 @@ int main(int argc, char** argv) {
         const bool chord_taken = ntr::pad::menu_chord.exchange(false);  // (before the buttons are read: it came after them)
 #endif
         uint32_t pad_held = 0, pad_buttons = 0;
+        // Speed up is on D-pad Up by default and on RT always: with the adventure menu on, Up opens that and RT does this. (Another
+        // action the player put on Up keeps it.)
+        const uint32_t up_bits = on_train ? ntr::vehicle_pad_bits(settings.train_binds, ntr::VehicleSet::Train, ntr::kPadUp) : 0u;
+        const bool up_opens = shared.adventure_usable.load() && up_bits == ntr::kVbGearUp;
+        const bool up_is_vehicles = up_bits != 0 && !up_opens;
         const ntr::VehicleBinds* train_binds = on_train ? &settings.train_binds : nullptr;
         for (SDL_Gamepad* p : pads) {
             pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, train_binds);
@@ -5253,7 +5302,8 @@ int main(int argc, char** argv) {
                     const int sc = settings.train_binds.key[size_t(a)], pb = settings.train_binds.pad[size_t(a)];
                     bool on = sc > 0 && sc < SDL_SCANCODE_COUNT && kb[sc];
                     for (SDL_Gamepad* p : pads)
-                        if (pb >= 0 && SDL_GetGamepadButton(p, SDL_GamepadButton(pb))) on = true;
+                        if (pb >= 0 && !(up_opens && pb == ntr::kPadUp) && SDL_GetGamepadButton(p, SDL_GamepadButton(pb)))
+                            on = true;
                     if (on) tb |= ntr::vehicle_action(ntr::VehicleSet::Train, a).bit;
                 }
             }
@@ -5290,6 +5340,14 @@ int main(int argc, char** argv) {
             menu_dpad_tap = 0;
         }
 #endif
+        {
+            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu: the sticks
+            // move Link and the view, the D-pad is for menus. Driving, a player's own binding on it comes first.
+            bool up = false;
+            if (!menu_open && !up_is_vehicles)
+                for (SDL_Gamepad* p : pads) up |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP);
+            shared.pad_up = up;
+        }
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;
@@ -5953,7 +6011,7 @@ int main(int argc, char** argv) {
             shared.touch_x = tx;
             shared.touch_y = ty;
         }
-        if (menu_open || settings.adventure_menu) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
+        if (menu_open || shared.adventure_usable.load()) menu_tap = 0;  // (a Start's tap still to come when the menu opened is not saved for its close)
         if (moved_touch) {
             touching = true;
             shared.touch_x = moved_x;

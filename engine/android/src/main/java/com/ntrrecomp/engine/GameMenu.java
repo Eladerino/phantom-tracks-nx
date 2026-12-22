@@ -1349,7 +1349,7 @@ final class GameMenu {
         {
             // (the adventure menu: both games, USA releases: ph_adventure.hpp and st_showcase.hpp)
             final Item adv = toggleRow(list, "controls.adventure_menu", null,
-                    !eur && prefs.getBoolean("adventure_menu", false), on -> {
+                    !eur && prefs.getBoolean("adventure_menu", true), on -> {
                         prefs.edit().putBoolean("adventure_menu", on).apply();
                         NativeInput.nativeSetAdventureMenu(on);
                     });

@@ -406,7 +406,7 @@ struct Settings {
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
     bool free_cam = false;        // PH enhancement: free land camera
-    bool adventure_menu = false;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
+    bool adventure_menu = true;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
     bool rumble = false;          // PH enhancement: controller rumble
     bool action_prompt = false;   // PH enhancement: action prompt HUD
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
@@ -496,7 +496,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "sail_speed") s.sail_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "sea_cam_invert") s.sea_cam_invert = v == "1";
         else if (k == "free_cam") s.free_cam = v == "1";
-        else if (k == "adventure_menu") s.adventure_menu = v == "1";
+        else if (k == "adventure_menu") s.adventure_menu = v != "0";
         else if (k == "rumble") s.rumble = v == "1";
         else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
@@ -652,12 +652,15 @@ struct ScriptStep {
     float cam_yaw = 0, cam_h = 0;
 };
 
+// (a script's "press padup": a controller's D-pad Up, which opens the adventure menu; not a DS button)
+constexpr uint32_t kScriptPadUp = 1u << 30;
+
 uint32_t button_bit(std::string name) {
     for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
     static const std::map<std::string, uint32_t> kBits = {
         {"a", ntr::KeyA}, {"b", ntr::KeyB}, {"x", ntr::KeyX}, {"y", ntr::KeyY}, {"l", ntr::KeyL}, {"r", ntr::KeyR},
         {"start", ntr::KeyStart}, {"select", ntr::KeySelect}, {"up", ntr::KeyUp}, {"down", ntr::KeyDown},
-        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}};
+        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}, {"padup", kScriptPadUp}};
     const auto it = kBits.find(name);
     return it == kBits.end() ? 0 : it->second;
 }
@@ -788,6 +791,8 @@ struct Shared {
     // The adventure menu: it could open now (the game thread says, for the main thread's Start); it is open (the main
     // thread's clicks and fingers are its taps then, in window pixels, and the phone's Back closes it).
     std::atomic<bool> adventure_ready{false}, adventure_open{false};
+    std::atomic<bool> adventure_usable{false};  // ...it is on, and the release and the video can show it
+    std::atomic<bool> pad_up{false};            // a controller's D-pad Up is held (it opens the adventure menu)
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
     std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
@@ -1018,7 +1023,7 @@ public:
         const bool blow_tap = live && s_.blow_pressed.exchange(false);
         bool blow_sample = (live && s_.blow_sample.load()) || blow_tap;
         bool shout = live && s_.shout.load();
-        bool quit = false;
+        bool quit = false, pad_up = live && s_.pad_up.load();  // (a controller's D-pad Up)
         for (const ScriptStep& st : script_) {
             if (st.frame == f) {
                 if (st.quit) quit = true;
@@ -1038,6 +1043,12 @@ public:
                 if (st.shout) shout = true;
             }
         }
+        if (held & kScriptPadUp) {
+            pad_up = true;
+            held &= ~kScriptPadUp, held_buttons &= ~kScriptPadUp, pressed &= ~kScriptPadUp;
+        }
+        const bool pad_up_down = pad_up && !last_pad_up_;  // (going down)
+        last_pad_up_ = pad_up;
         // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
         // touches the screen until it ends, so a finger or the pointer cannot break a drag half way.
         const bool seq_busy = seq_.busy();
@@ -1610,7 +1621,8 @@ public:
         int adv_open = -1;
         {
             namespace adv = ph::adventure;
-            const bool can = s_.adventure_menu.load() && s_.adventure_art.ok() && !s_.europe &&
+            s_.adventure_usable = s_.adventure_menu.load() && gl_ && s_.adventure_art.ok() && !s_.europe;
+            const bool can = s_.adventure_usable.load() &&
                              (link_free || boat_on) && !cutscene && !message && !item && !aiming && !seq_busy &&
                              !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(adv::kGameModeId) == 2 && ph::warp::current_course() >= 0;
@@ -1621,6 +1633,10 @@ public:
             const bool start_down = ((pressed | (held & ~adv_last_held_)) & ntr::KeyStart) != 0;
             adv_last_held_ = held;
             if (can && start_down && !(held & ntr::KeySelect)) adv_open = int(adv_last_tab_);
+            // (a controller's D-pad Up too: not where Up moves something on the screen, nor Select + Up, the Collection)
+            if (can && adv_open < 0 && pad_up_down && !(held & ntr::KeySelect) && !pointing && !choice_.active && !menu_.active)
+                adv_open = int(adv_last_tab_);
+            if (can && adv_open >= 0 && pad_up) held &= ~ntr::KeyUp, pressed &= ~ntr::KeyUp;
             if (!can && start_down && s_.adventure_menu.load())  // (why not: the log)
                 std::fprintf(stderr, "adventure menu: not now (art %d free %d boat %d cutscene %d message %d item %d "
                              "aim %d seq %d shop %d mode %u course %d) (frame %llu)\n", int(s_.adventure_art.ok()),
@@ -1635,7 +1651,7 @@ public:
         rt_->set_buttons(held, pressed);
         if (seq_busy && !rub_touch_.on) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         {
-            // A touch begun on the Menu bar's Collection (land or ship) opens the adventure menu instead, and the game
+            // A touch begun on the Menu button, or on the Menu bar's Collection (land or ship), opens the adventure menu instead, and the game
             // does not see that touch (nor a touch that was down as the menu closed) until it is let go.
             const bool begun = touching && !adv_last_touch_;
             adv_last_touch_ = touching;
@@ -1643,6 +1659,7 @@ public:
                 std::vector<ntr::ObjRect> objs;
                 uint32_t seq = 0;
                 ph::touch_objs(1, objs, seq);
+                if (ph::menus::menu_button_at(objs, tx, ty)) adv_open = int(adv_last_tab_);
                 for (const ntr::MenuPanel& bar : {ph::menus::land_menu(), ph::menus::boat_menu()}) {
                     ntr::MenuMatch m;
                     if (!ntr::match_panel(objs, bar, m)) continue;
@@ -3088,6 +3105,7 @@ private:
     ph::adventure::Tab adv_last_tab_ = ph::adventure::Tab::Items;
     bool adv_uploaded_ = false, adv_from_bar_ = false, adv_touch_eaten_ = false, adv_last_touch_ = false;
     uint32_t adv_mask_ = 0, adv_last_held_ = 0;
+    bool last_pad_up_ = false;
     std::string adv_shot_;  // (a scripted run: the window's picture to write, with the menu)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     ph::rub::Rub rub_;              // the RUB! prompt's rubbing, on A / B (ph_rub.hpp)
@@ -4393,6 +4411,7 @@ int main(int argc, char** argv) {
     if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
         std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
+    if (testing) settings.adventure_menu = false;  // (and their Start is the game's own, unless --adventure-menu)
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
@@ -5562,6 +5581,11 @@ int main(int argc, char** argv) {
         const bool chord_taken = ntr::pad::menu_chord.exchange(false);  // (before the buttons are read: it came after them)
 #endif
         uint32_t pad_held = 0, pad_buttons = 0;
+        // Go is on D-pad Up by default and on RT always: with the adventure menu on, Up opens that and RT does this. (Another
+        // action the player put on Up keeps it.)
+        const uint32_t up_bits = on_boat ? ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, ntr::kPadUp) : 0u;
+        const bool up_opens = shared.adventure_usable.load() && up_bits == ntr::kVbGearUp;
+        const bool up_is_vehicles = up_bits != 0 && !up_opens;
         const ntr::VehicleBinds* boat_binds = on_boat ? &settings.boat_binds : nullptr;
         for (SDL_Gamepad* p : pads) {
             pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, boat_binds);
@@ -5574,7 +5598,8 @@ int main(int argc, char** argv) {
                     const int sc = settings.boat_binds.key[size_t(a)], pb = settings.boat_binds.pad[size_t(a)];
                     bool on = sc > 0 && sc < SDL_SCANCODE_COUNT && keys[sc];
                     for (SDL_Gamepad* p : pads)
-                        if (pb >= 0 && SDL_GetGamepadButton(p, SDL_GamepadButton(pb))) on = true;
+                        if (pb >= 0 && !(up_opens && pb == ntr::kPadUp) && SDL_GetGamepadButton(p, SDL_GamepadButton(pb)))
+                            on = true;
                     if (on) bb |= ntr::vehicle_action(ntr::VehicleSet::Boat, a).bit;
                 }
             }
@@ -5611,6 +5636,14 @@ int main(int argc, char** argv) {
             menu_dpad_tap = 0;
         }
 #endif
+        {
+            // A controller's own D-pad Up (never its stick, nor the arrow keys) opens the adventure menu: the sticks
+            // move Link and the view, the D-pad is for menus. Driving, a player's own binding on it comes first.
+            bool up = false;
+            if (!menu_open && !up_is_vehicles)
+                for (SDL_Gamepad* p : pads) up |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP);
+            shared.pad_up = up;
+        }
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;

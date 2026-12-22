@@ -69,7 +69,7 @@ keys.
 
 | Input | Does |
 |---|---|
-| D-pad or left stick | Run. In Phantom Hourglass a light stick push walks and a fuller push runs, in any direction. In Spirit Tracks the left stick is eight-way unless Left stick is set to Analog |
+| Left stick or D-pad | Run (D-pad Up opens the Adventure menu instead while that is on; the arrow keys always run). In Phantom Hourglass a light stick push walks and a fuller push runs, in any direction. In Spirit Tracks the left stick is eight-way unless Left stick is set to Analog |
 | Y held + direction | Walk |
 | A | Talk, look, pick up, throw, or attack in front. Also the next page of dialogue |
 | A + direction | Roll that way |
@@ -78,6 +78,7 @@ keys.
 | X, or Y + B | Spin attack |
 | L or R held | Hold the equipped item ready (see Items) |
 | Start (gamepad) | The game's Menu button, and DS Start |
+| D-pad Up (gamepad), or a click on the Menu button | The Adventure menu, while it is on (see below) |
 | Select, or Select + Up | Collection |
 | Select + Down | Map |
 | Select + Left or Right | The game's other D-pad screens |
@@ -87,8 +88,8 @@ sideways or B lets go. L in the Temple of the Ocean King lobby cycles the checkp
 Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
 on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
 other rooms built for the DS's own view.
-The Adventure menu (off by default, USA only) replaces the game's Menu: Start (Enter) opens one
-menu with Items, Collection, Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection
+The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
+click or tap on the Menu button, or D-pad Up on a gamepad opens one menu with Items, Collection, Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection
 opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
 opens the game's map, chart, Cyclone Slate or save screen, and B, Start or the phone's Back closes it.
 
@@ -136,7 +137,7 @@ There is no free steering. The ship follows the route you draw on the sea chart.
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
-| Go | D-pad Up or RT | Up |
+| Go | RT (and D-pad Up with the Adventure menu off) | Up |
 | Stop | D-pad Down or LT | Down |
 | Jump | Left face button | Space |
 | Fire the cannon | Bottom face button, at the sight | F, or click the sea |
@@ -152,7 +153,7 @@ Fishing and the Ghost Ship wheel are stylus screens: mouse or pointer, no specia
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
-| Speed up | D-pad Up or RT, one notch a press | Up |
+| Speed up | RT, one notch a press (and D-pad Up with the Adventure menu off) | Up |
 | Slow down, reverse | D-pad Down or LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
 | Whistle | Hold the left face button | Hold Space |
@@ -189,7 +190,8 @@ Duet's way.
 ### Phantom Zelda
 
 USA release only; other releases keep the DS stylus controls, so draw with the mouse. The
-Zelda key is R on the keyboard and D-pad Up on a gamepad while she is with you.
+Zelda key is R on the keyboard and D-pad Up on a gamepad while she is with you (Start still opens the
+Adventure menu).
 
 - **Drawn path (default):** hold the Zelda key and steer with the stick or arrows to draw her
   path, release and she walks it. A quick tap turns the view to her or back. Holding it while

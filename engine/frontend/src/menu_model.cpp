@@ -597,9 +597,9 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
     r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
                s.adventure_menu && !s.europe,
-               tr("Start, Select or the Menu bar's Collection open one menu with tabs: items, collection, map, "
+               tr("The Menu button, Start, Select or a controller's D-pad up open one menu with tabs: items, collection, map, "
                   "chart/rail map and save.",
-                  "Start, Select o Colección abren un menú con pestañas: objetos, colección, mapa y guardado."));
+                  "El botón Menu, Start, Select o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa y guardado."));
     if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
