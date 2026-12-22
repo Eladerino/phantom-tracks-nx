@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ntr/recomp.h"
@@ -280,6 +281,28 @@ int main() {
     // An enemy without the mark is still struck when there is nothing else.
     start(), add_enemy(0, 1), wr(kActorAt + 0x58, 3, 4);
     CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // An enemy against his side or his back is struck; not one a step off there, on another level or without the mark. One
+    // ahead of him, as near, comes first, and so does a pot in front of him.
+    for (const auto& [x, z] : {std::pair{1.2, 0.0}, {-1.2, 0.0}, {0.0, -1.2}}) {
+        const int px = kLinkX + int(std::lround(x * kPixels)), py = kLinkY + int(std::lround(z * kPixels));
+        start(), add_enemy(x, z);
+        CHECK(lands(press(), px, py - 8));
+        start(), add_enemy(x * 1.6, z * 1.6);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 8, uint32_t(-6144), 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 0x58, 3, 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), add_object(), place(kObjectAt, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 6));
+        start(), add_enemy(x * 0.5, z * 0.5);
+        const uint32_t ahead = kActorAt + 0x800;
+        wr(0x02320004, 0x02320108, 4), wr(0x02320104, ahead, 4);
+        for (uint32_t i = 0; i < 0x400; i += 4) wr(ahead + i, rd(kActorAt + i, 4), 4);
+        place(ahead, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+    }
 
     // A rock in reach but off the touch screen: in front of him instead.
     start(), add_object(), place(kObjectAt, 0, 1);

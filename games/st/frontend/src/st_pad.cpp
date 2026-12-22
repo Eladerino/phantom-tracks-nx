@@ -190,6 +190,9 @@ int g_facing = -1;  // the way he faces there (0 down the screen, 0x4000 right);
 constexpr uint32_t kActorManager = 0x027E0CE4;
 constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58, kActorProfile = 0x90;
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// An enemy with its edge this near, on his level, is A's wherever Link faces (it stands against his side or his back).
+constexpr double kAgainst = 1.0 * 4096, kLevel = 1.0 * 4096;
+constexpr uint32_t kEnemyFlag = 0x40;  // (in mFlags: the mark enemies have, as st_prompt's strikeable reads it)
 // 'MLCK': the room's own logic, five of them unseen in the middle of a room, "shown" and with a hit sphere all the same.
 constexpr uint32_t kRoomLock = 0x4D4C434B;
 
@@ -202,7 +205,8 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
     const uint32_t table = ntr_rd32(c, mgr), end = ntr_rd32(c, mgr + 4);
     if (!guest(table) || end < table) return 0;
     const uint32_t count = std::min<uint32_t>((end - table) / 4, 1024);
-    const double lx = double(int32_t(ntr_rd32(c, link))), lz = double(int32_t(ntr_rd32(c, link + 8)));
+    const double lx = double(int32_t(ntr_rd32(c, link))), ly = double(int32_t(ntr_rd32(c, link + 4))),
+                 lz = double(int32_t(ntr_rd32(c, link + 8)));
     const double r = double(facing & 0xFFFF) * (6.283185307179586 / 65536.0), fx = std::sin(r), fz = std::cos(r);
     uint32_t best = 0;
     double best_score = 1e30;
@@ -227,8 +231,12 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
             std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (sphere %.2f), %.0f degrees off\n", char(id >> 24),
                          char(id >> 16), char(id >> 8), char(id), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
-        if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
-        const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
+        const double above = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
+        const bool ahead = cosine >= kReachCos;
+        const bool against = edge <= kAgainst && std::abs(above) <= kLevel && (flags & kEnemyFlag);
+        if (size <= 0 || edge > kReach || (!ahead && !against)) continue;
+        // (near, and straight ahead, first; one against his side after any as near ahead of him)
+        const double score = (ahead ? edge : std::max(edge, 0.0) + kAgainst) * (2.0 - cosine);
         if (score < best_score) best_score = score, best = a;
     }
     return best;
