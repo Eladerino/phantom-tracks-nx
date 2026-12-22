@@ -72,6 +72,7 @@ extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prom
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
 extern std::atomic<int> start_hold;     // Hold Start for menu (0 off, 1 on); -1: no change
+extern std::atomic<bool> menu_chord;     // Android's menu took Select + Start: neither is the game's (menu_chord.hpp)
 extern std::atomic<bool> start_menu_request;  // StartHold (start_hold.hpp) asked Android to open the menu
 extern std::atomic<int> clock_hour;     // DS clock (-1 Real, 0..23 hour); -3: no change
 // The game waits between frames while this is set: the menu is open with Pause in this menu on (the phone's menu sets

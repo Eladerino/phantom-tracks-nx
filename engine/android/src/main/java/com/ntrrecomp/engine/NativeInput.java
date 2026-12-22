@@ -214,6 +214,8 @@ public final class NativeInput {
 
     /** Hold Start for 1.5 s to open this menu; tap passes Start to the game. */
     public static native void nativeSetStartHold(boolean on);
+    /** The menu took Select + Start: the first of the two, already on its way, is not the game's (menu_chord.hpp). */
+    public static native void nativeMenuChord();
 
     /** Returns true once when StartHold requests opening the in-game menu. */
     public static native boolean nativeTakeStartMenuRequest();

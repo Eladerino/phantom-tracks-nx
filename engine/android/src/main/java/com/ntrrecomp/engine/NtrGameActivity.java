@@ -273,7 +273,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
-        NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", false));  // (both games)
+        NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", true));  // (both games)
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
         NativeInput.nativeSetPromptStyle(ScopedPrefs.getPromptStyle(prefs));  // (both games)
         NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
@@ -499,6 +499,7 @@ public class NtrGameActivity extends SDLActivity {
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
                 startAlone = false;
+                NativeInput.nativeMenuChord();  // (the first of the two waits there: not the game's either)
                 if (menu.isOpen()) menu.close();
                 else menu.open();
                 // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which

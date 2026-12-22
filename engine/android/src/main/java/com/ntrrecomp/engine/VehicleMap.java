@@ -11,10 +11,10 @@ final class VehicleMap {
     static final int TRAIN = 0, BOAT = 1;  // (ntr::VehicleSet)
     // label, default controller button, default key (scancode)
     private static final String[][] TRAIN_ACTIONS = {
-            {"Speed up", "up", "82"}, {"Slow down / reverse", "down", "81"}, {"Switch track left", "left", "80"},
+            {"Speed up", "none", "82"}, {"Slow down / reverse", "none", "81"}, {"Switch track left", "left", "80"},
             {"Switch track right", "right", "79"}, {"Whistle", "west", "44"}};
     private static final String[][] BOAT_ACTIONS = {
-            {"Go", "up", "82"}, {"Stop", "down", "81"}, {"Jump", "west", "44"}, {"Fire the cannon (at the sight)", "south", "9"},
+            {"Go", "none", "82"}, {"Stop", "none", "81"}, {"Jump", "west", "44"}, {"Fire the cannon (at the sight)", "south", "9"},
             {"Sea chart (draw a route)", "north", "21"}};
 
     final int set;
@@ -45,6 +45,13 @@ final class VehicleMap {
         return actions(set)[action][0];
     }
 
+    /** The action's controller button in words: the lever's are the triggers, always, with any button put on them. */
+    String padText(int action) {
+        if (action > 1) return PadMap.label(pad[action]);
+        final String trigger = action == 0 ? "R2 / RT" : "L2 / LT";
+        return pad[action].equals("none") ? trigger : trigger + " or " + PadMap.label(pad[action]);
+    }
+
     static VehicleMap parse(int set, String text) {
         final VehicleMap m = new VehicleMap(set);
         if (text == null) return m;
@@ -56,6 +63,7 @@ final class VehicleMap {
             if (pk[0].equals("none") || !PadMap.label(pk[0]).equals("(none)")) p[i] = pk[0];
             if (pk[1].matches("\\d{1,3}")) k[i] = pk[1];
         }
+        if (p[0].equals("up") && p[1].equals("down")) p[0] = p[1] = "none";  // (the first defaults: the triggers' now)
         for (int i = 0; i < p.length; i++)  // (one button twice: edited by hand; keep the default)
             for (int j = i + 1; j < p.length; j++)
                 if ((!p[i].equals("none") && p[i].equals(p[j])) || (!k[i].equals("0") && k[i].equals(k[j]))) return m;

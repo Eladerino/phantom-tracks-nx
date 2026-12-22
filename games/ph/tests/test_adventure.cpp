@@ -104,6 +104,11 @@ void test_read() {
     CHECK(inv.potions[0] == 1 && inv.potions[1] == 3);
     CHECK(inv.has(kBow) && inv.has(kCycloneSlate) && !inv.has(kHammer) && !inv.has(kPhantomSword));
     CHECK(inv.treasure_maps() == 2);
+    {  // a finished file: every bit of the word is set, 31 of them maps
+        Inventory all;
+        all.flags[3] = 0xFFFFFFFFu;
+        CHECK(all.treasure_maps() == 31);
+    }
     CHECK(inv.hearts == 22 && inv.max_hearts == 24);
     CHECK(inv.adventure_flag(kFrogFlag0 + 2) && !inv.adventure_flag(kFrogFlag0));
 

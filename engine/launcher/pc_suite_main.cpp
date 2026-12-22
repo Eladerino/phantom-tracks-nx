@@ -896,7 +896,7 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
     // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
-    opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "0")) ? 1 : 0,
+    opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "1")) ? 1 : 0,
                     {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (USA)", "adventure_menu"});
     opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
@@ -931,7 +931,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
                 {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
-                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"adventure_menu", "0"},
+                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"adventure_menu", "1"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {

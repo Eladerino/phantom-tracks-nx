@@ -1359,7 +1359,7 @@ final class GameMenu {
         {
             // (the adventure menu: both games, USA releases: ph_adventure.hpp and st_showcase.hpp)
             final Item adv = toggleRow(list, "controls.adventure_menu", null,
-                    !eur && prefs.getBoolean("adventure_menu", false), on -> {
+                    !eur && prefs.getBoolean("adventure_menu", true), on -> {
                         prefs.edit().putBoolean("adventure_menu", on).apply();
                         NativeInput.nativeSetAdventureMenu(on);
                     });
@@ -1418,12 +1418,12 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         final String help = set == VehicleMap.TRAIN
                 ? "While the train runs these buttons are its own, whatever they are on foot; the rest work as on "
-                + "foot. The triggers move the lever too, the right stick looks around."
+                + "foot. The triggers move the lever, the right stick looks around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop too, the right stick looks around, the pointer and A fire where it points.";
+                + "The triggers go and stop, the right stick looks around, the pointer and A fire where it points.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
-            captureRow(list, "bind.vehicle", vm.label(i), PadMap.label(vm.pad[i]), () -> captureVehicle(vm, action))
+            captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
                     .id(String.valueOf(i)).help(i == 0 ? help : "");
         }
         actionRow(list, "bind.vehicle_reset", "Reset " + (set == VehicleMap.TRAIN ? "train" : "ship") + " buttons",
