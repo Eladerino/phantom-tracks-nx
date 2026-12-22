@@ -203,7 +203,6 @@ private:
     int last_line_ = 0;
     int last_cap_line_ = 0;
     uint32_t aux_usage_mask_ = 0;
-    bool vramcap_logged_ = false;
     // The parent's image descriptors.
     static constexpr uint32_t kPDescOutA = 0, kPDescOutB = 1, kPDescAuxVRAM = 2, kPDescAuxFIFO = 3,
                               kPDesc3D = 4, kPDescCap256 = 5, kPDescCapCopy = 6, kPDescCount = 7;
