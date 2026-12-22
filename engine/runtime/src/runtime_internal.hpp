@@ -24,6 +24,11 @@
 
 namespace ntr {
 
+class SchedShadow;
+class SchedOwner;
+class SpiShadow;
+class SpiNative;
+
 using u8 = uint8_t;
 using u16 = uint16_t;
 using u32 = uint32_t;
@@ -43,6 +48,8 @@ public:
     void run_system(u64 ts) { RunSystem(ts); }
     u64 next_target() { return NextTarget(); }
     melonDS::DMA& dma(int i) { return DMAs[i]; }
+    melonDS::SchedEvent* sched_list() { return SchedList; }
+    uint32_t* sched_mask() { return &SchedListMask; }
     // One DS frame asleep, as melonDS's NDS::RunFrame runs it: the CPUs, timers and the LCD are stopped, only the RTC
     // runs (the other events wait). True when the whole frame went by asleep (the frame is blank), false when woken
     // during it.
@@ -289,6 +296,14 @@ private:
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;
     u64 perf_steps_mark_ = 0, perf_calls_mark_ = 0;
+
+    // Track 2 opt-in native subsystems (destroyed before `nds`).
+    std::string sched_mode_ = "melonds";
+    std::string spi_mode_ = "melonds";
+    std::unique_ptr<SchedShadow> sched_shadow_;
+    std::unique_ptr<SchedOwner> sched_owner_;
+    std::unique_ptr<SpiShadow> spi_shadow_;
+    std::unique_ptr<SpiNative> spi_native_;
 };
 
 inline RuntimeImpl& rt(NtrCpu* c) { return *static_cast<RuntimeImpl*>(c->runtime); }

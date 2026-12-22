@@ -1,0 +1,221 @@
+// Unit tests for ntr::Sched: every behavioral requirement (a)-(h) of the melonDS scheduler
+// contract, reset preservation of registered bodies, and custom max_iteration_cycles.
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <vector>
+
+#include "sched.hpp"
+
+namespace {
+
+int g_fails = 0;
+
+#define CHECK(cond)                                                                                \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                   \
+            g_fails++;                                                                             \
+        }                                                                                          \
+    } while (0)
+
+#define CHECK_EQ(a, b)                                                                             \
+    do {                                                                                           \
+        const auto _a = (a);                                                                       \
+        const auto _b = (b);                                                                       \
+        if (!(_a == _b)) {                                                                         \
+            std::fprintf(stderr, "FAIL %s:%d: %s (%llu) != %s (%llu)\n", __FILE__, __LINE__, #a,   \
+                         (unsigned long long)_a, #b, (unsigned long long)_b);                      \
+            g_fails++;                                                                             \
+        }                                                                                          \
+    } while (0)
+
+struct Record {
+    int id;
+    uint32_t param;
+};
+
+struct Harness {
+    std::vector<Record> log;
+    ntr::Sched* s = nullptr;
+    uint64_t next_rearm_at = 0;
+    int rearm_delay = 0;
+    bool rearm_periodic = false;
+    uint32_t cancel_target = UINT32_MAX;
+    bool reregister_self = false;
+};
+
+void body_record0(void* that, uint32_t param) {
+    static_cast<Harness*>(that)->log.push_back({0, param});
+}
+void body_record1(void* that, uint32_t param) {
+    static_cast<Harness*>(that)->log.push_back({1, param});
+}
+void body_rearm(void* that, uint32_t param) {
+    auto* h = static_cast<Harness*>(that);
+    h->log.push_back({2, param});
+    h->s->schedule(param, h->rearm_periodic, h->rearm_delay, 0, param + 100, 1, 0, 0);
+}
+void body_arm_extra(void* that, uint32_t param) {
+    auto* h = static_cast<Harness*>(that);
+    h->log.push_back({3, param});
+    if (h->cancel_target < ntr::Sched::kMaxEvents) h->s->cancel(h->cancel_target);
+    // Arm a higher slot due immediately (<= timestamp): must NOT fire in this pass (snapshot taken at begin_pass).
+    h->s->schedule(6, false, 50, 0, 666, 1, 0, 0);
+}
+
+void test_clock_basis_a() {
+    ntr::Sched s;
+    const auto a9 = s.schedule(1, false, 100, 0, 1, /*cur_cpu=*/0, /*arm9ts=*/500, /*arm7ts=*/400);
+    CHECK(a9.armed);
+    CHECK_EQ(a9.deadline, 600ull);
+    CHECK_EQ(a9.pull_cpu, 0u);
+
+    const auto a7 = s.schedule(2, false, 100, 0, 2, /*cur_cpu=*/1, /*arm9ts=*/500, /*arm7ts=*/400);
+    CHECK(a7.armed);
+    CHECK_EQ(a7.deadline, 500ull);
+    CHECK_EQ(a7.pull_cpu, 1u);
+
+    // Negative s32 delay wraps via u64(s64(delay)).
+    const auto neg = s.schedule(3, false, -10, 0, 3, /*cur_cpu=*/1, /*arm9ts=*/0, /*arm7ts=*/100);
+    CHECK(neg.armed);
+    CHECK_EQ(neg.deadline, 90ull);
+}
+
+void test_periodic_phase_bc() {
+    ntr::Sched s;
+    // First periodic arm starts from 0 (deadlines zero-initialized).
+    const auto p0 = s.schedule(1, true, 512, 0, 0, 0, 1000, 1000);
+    CHECK(p0.armed);
+    CHECK_EQ(p0.deadline, 512ull);
+
+    s.cancel(1);
+    CHECK_EQ(s.mask(), 0u);
+    CHECK_EQ(s.deadline(1), 512ull);  // (c) deadline preserved across cancel
+
+    // Re-arm periodic continues on phase (512 + 512 = 1024), even if clocks moved.
+    const auto p1 = s.schedule(1, true, 512, 0, 0, 0, 9999, 9999);
+    CHECK(p1.armed);
+    CHECK_EQ(p1.deadline, 1024ull);
+}
+
+void test_drop_while_armed_d() {
+    ntr::Sched s;
+    const auto first = s.schedule(4, false, 200, 1, 0xAA, 1, 100, 100);
+    CHECK(first.armed);
+    CHECK_EQ(first.deadline, 300ull);
+
+    const auto second = s.schedule(4, false, 50, 2, 0xBB, 1, 100, 100);
+    CHECK(!second.armed);
+    CHECK_EQ(s.deadline(4), 300ull);
+    CHECK_EQ(s.funcid(4), 1u);
+    CHECK_EQ(s.param(4), 0xAAu);
+}
+
+void test_dispatch_order_and_snapshot_ef() {
+    ntr::Sched s;
+    Harness h;
+    h.s = &s;
+    h.rearm_periodic = false;
+    h.rearm_delay = 0;  // re-arms slot 0 at arm7ts=0 -> deadline 0 (<= timestamp 1000), MUST NOT run in same pass!
+
+    const ntr::Sched::EventFn f0[] = {&body_rearm, &body_record0};
+    const ntr::Sched::EventFn f1[] = {&body_arm_extra, &body_record1};
+    s.register_funcs(0, &h, f0, 2);
+    s.register_funcs(2, &h, f1, 2);
+    s.register_funcs(5, &h, f0, 2);
+    s.register_funcs(6, &h, f0, 2);
+
+    // Arm slot 0 (body_rearm), slot 2 (body_arm_extra -> cancels slot 5 & arms slot 6 due now), slot 5 (due now).
+    // Per melonDS RunSystem contract (e):
+    // - slot 0 re-arms itself into <= timestamp, ignored because its bit already passed in snapshot.
+    // - slot 2 arms slot 6 (higher id, due now), ignored because snapshot was taken at begin_pass.
+    // - slot 5 was in snapshot and CancelEvent clears SchedListMask only, NOT snapshot, so slot 5 still runs!
+    s.schedule(0, false, 100, 0, 0, 1, 0, 0);
+    s.schedule(2, false, 100, 0, 2, 1, 0, 0);
+    s.schedule(5, false, 100, 1, 55, 1, 0, 0);
+    h.cancel_target = 5;
+
+    auto pass = s.begin_pass(200);
+    ntr::Sched::Dispatch d;
+    int ran = 0;
+    while (pass.next(d)) {
+        ran++;
+        CHECK(s.invoke(d));
+    }
+    CHECK_EQ(ran, 3);
+    CHECK_EQ(h.log.size(), size_t(3));
+    CHECK_EQ(h.log[0].id, 2);
+    CHECK_EQ(h.log[1].id, 3);
+    CHECK_EQ(h.log[2].id, 0);
+    CHECK_EQ(h.log[2].param, 55u);
+    CHECK((s.mask() & (1u << 0)) != 0);
+    CHECK((s.mask() & (1u << 6)) != 0);
+    CHECK((s.mask() & (1u << 5)) == 0);
+}
+
+void test_next_target_margin_g() {
+    ntr::Sched s;
+    // SysTimestamp = 1000, cap = 64 -> max = 1064, margin = 8 -> threshold < 1072.
+    s.schedule(1, false, 1071, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target(1000), 1071ull);
+
+    s.cancel(1);
+    s.schedule(1, false, 1072, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target(1000), 1064ull);
+
+    // Custom FfccMaxIterationCycles = 256 -> max = 1256, threshold < 1264.
+    CHECK_EQ(s.next_target(1000, 256), 1072ull);
+    s.cancel(1);
+    s.schedule(1, false, 1264, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target(1000, 256), 1256ull);
+}
+
+void test_save_load_and_reset_h() {
+    ntr::Sched s;
+    Harness h;
+    const ntr::Sched::EventFn f[] = {&body_record0};
+    s.register_funcs(3, &h, f, 1);
+    s.schedule(3, false, 500, 0, 42, 1, 100, 100);
+
+    uint64_t deadlines[ntr::Sched::kMaxEvents] {};
+    uint32_t funcids[ntr::Sched::kMaxEvents] {};
+    uint32_t params[ntr::Sched::kMaxEvents] {};
+    uint32_t mask = 0;
+    s.save(deadlines, funcids, params, mask);
+    CHECK((mask & (1u << 3)) != 0);
+    CHECK_EQ(deadlines[3], 600ull);
+
+    s.reset();  // (h) clears mask and deadlines, preserves registered bodies
+    CHECK_EQ(s.mask(), 0u);
+    CHECK_EQ(s.deadline(3), 0ull);
+    CHECK(s.has_body(3, 0));
+
+    s.load(deadlines, funcids, params, mask);
+    auto pass = s.begin_pass(600);
+    ntr::Sched::Dispatch d;
+    CHECK(pass.next(d));
+    CHECK_EQ(d.id, 3u);
+    CHECK_EQ(d.param, 42u);
+    CHECK(s.invoke(d));
+    CHECK_EQ(h.log.size(), size_t(1));
+    CHECK_EQ(h.log[0].param, 42u);
+    CHECK(!pass.next(d));
+}
+
+}  // namespace
+
+int main() {
+    test_clock_basis_a();
+    test_periodic_phase_bc();
+    test_drop_while_armed_d();
+    test_dispatch_order_and_snapshot_ef();
+    test_next_target_margin_g();
+    test_save_load_and_reset_h();
+    if (g_fails) {
+        std::fprintf(stderr, "test_sched: %d FAILURES\n", g_fails);
+        return 1;
+    }
+    std::fprintf(stderr, "test_sched: all tests passed\n");
+    return 0;
+}

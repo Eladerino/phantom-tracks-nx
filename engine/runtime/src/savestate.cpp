@@ -15,6 +15,9 @@
 #include "Savestate.h"
 #include "ntr/nitro.h"
 #include "runtime_internal.hpp"
+#include "sched_owner.hpp"
+#include "sched_shadow.hpp"
+#include "spi_shadow.hpp"
 
 namespace ntr {
 
@@ -193,6 +196,7 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
 
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (sched_owner_) sched_owner_->push_mirror();
     nds->ARM9Timestamp = u64(cpu.cycles);
     melonDS::Savestate st(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for all of it)
     if (!nds->DoSavestate(&st) || st.Error) {
@@ -336,6 +340,10 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     frames_unread_ = 0;
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (sched_owner_) sched_owner_->pull_mirror();
+    if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
+    if (spi_native_) spi_native_->sync_from_nds();
+    if (spi_shadow_) spi_shadow_->sync_from_nds(nds.get());
     log("state: loaded (%u threads to resume)\n", count);
     return true;
 }

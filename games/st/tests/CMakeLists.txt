@@ -25,6 +25,16 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Pure C++ scheduler (runtime/src/sched.{hpp,cpp}) matching the melonDS scheduler contract (a)-(h).
+add_executable(test_sched ${NTR_ENGINE_DIR}/tests/test_sched.cpp ${NTR_ENGINE_DIR}/runtime/src/sched.cpp)
+target_include_directories(test_sched PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME sched COMMAND test_sched)
+
+# Pure C++ SPI bus and devices (runtime/src/spi.{hpp,cpp}) matching melonDS SPIHost/PowerMan/FirmwareMem/TSC.
+add_executable(test_spi ${NTR_ENGINE_DIR}/tests/test_spi.cpp ${NTR_ENGINE_DIR}/runtime/src/spi.cpp)
+target_include_directories(test_spi PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME spi COMMAND test_spi)
+
 # Host fibers (runtime/src/fiber.cpp): locals, floats and call depth kept across switches; run on every CI host,
 # macOS on Intel included (build-tools-macos.yml).
 add_executable(test_fiber ${NTR_ENGINE_DIR}/tests/test_fiber.cpp ${NTR_ENGINE_DIR}/runtime/src/fiber.cpp)
