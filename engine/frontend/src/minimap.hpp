@@ -20,6 +20,7 @@ struct MapPlace {
     int side = -1;
     float mx = 0, my = 0, scale = 1;
     bool custom = false;
+    float lift = 0;  // the default place only, not saved: this much higher (window heights), off a button of the game's
     bool operator==(const MapPlace& o) const {
         return custom == o.custom && (!custom || (side == o.side && mx == o.mx && my == o.my && scale == o.scale));
     }
@@ -44,6 +45,15 @@ inline Rect default_rect(float win_w, float win_h, float aspect) {
     return {m, win_h - m - h, h * aspect, h};
 }
 
+// How much higher the default place must be to stay off the game's own button there (`button`, window pixels): just above
+// it, 0 where they do not meet.
+inline float lift_over(const Rect& button, float win_w, float win_h, float aspect) {
+    const Rect d = default_rect(win_w, win_h, aspect);
+    if (win_h <= 0 || button.w <= 0 || button.h <= 0) return 0;
+    if (d.x >= button.x + button.w || button.x >= d.x + d.w || d.y >= button.y + button.h || button.y >= d.y + d.h) return 0;
+    return std::clamp(d.y + d.h + win_h * kMargin - button.y, 0.0f, std::max(0.0f, d.y)) / win_h;
+}
+
 // The place with its centre at (cx, cy) (window pixels), `scale` times the default size.
 inline MapPlace at(float cx, float cy, float scale, float win_w, float win_h) {
     MapPlace p;
@@ -57,7 +67,11 @@ inline MapPlace at(float cx, float cy, float scale, float win_w, float win_h) {
 
 // The rectangle as saved, not kept on screen (clamp does that).
 inline Rect raw_rect(const MapPlace& p, float win_w, float win_h, float aspect) {
-    if (!p.custom) return default_rect(win_w, win_h, aspect);
+    if (!p.custom) {
+        Rect r = default_rect(win_w, win_h, aspect);
+        r.y -= p.lift * win_h;
+        return r;
+    }
     const Rect d = default_rect(win_w, win_h, aspect);
     const float w = d.w * p.scale, h = d.h * p.scale;
     const float cx = p.side < 0 ? p.mx * win_h : win_w - p.mx * win_h, cy = p.my * win_h;
