@@ -652,15 +652,16 @@ struct ScriptStep {
     float cam_yaw = 0, cam_h = 0;
 };
 
-// (a script's "press padup": a controller's D-pad Up, which opens the adventure menu; not a DS button)
-constexpr uint32_t kScriptPadUp = 1u << 30;
+// (a script's "press padup" and so on: a controller's own D-pad, 16 bits up from the DS's)
+constexpr uint32_t kScriptPadDpad = (ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight) << 16;
 
 uint32_t button_bit(std::string name) {
     for (char& c : name) c = char(std::tolower(static_cast<unsigned char>(c)));
     static const std::map<std::string, uint32_t> kBits = {
         {"a", ntr::KeyA}, {"b", ntr::KeyB}, {"x", ntr::KeyX}, {"y", ntr::KeyY}, {"l", ntr::KeyL}, {"r", ntr::KeyR},
         {"start", ntr::KeyStart}, {"select", ntr::KeySelect}, {"up", ntr::KeyUp}, {"down", ntr::KeyDown},
-        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}, {"padup", kScriptPadUp}};
+        {"left", ntr::KeyLeft}, {"right", ntr::KeyRight}, {"padup", ntr::KeyUp << 16}, {"paddown", ntr::KeyDown << 16},
+        {"padleft", ntr::KeyLeft << 16}, {"padright", ntr::KeyRight << 16}};
     const auto it = kBits.find(name);
     return it == kBits.end() ? 0 : it->second;
 }
@@ -791,8 +792,9 @@ struct Shared {
     // The adventure menu: it could open now (the game thread says, for the main thread's Start); it is open (the main
     // thread's clicks and fingers are its taps then, in window pixels, and the phone's Back closes it).
     std::atomic<bool> adventure_ready{false}, adventure_open{false};
-    std::atomic<bool> adventure_usable{false};  // ...it is on, and the release and the video can show it
+    std::atomic<uint32_t> pad_dpad{0};          // the directions held on a controller's D-pad alone (not the stick, the keys)
     std::atomic<bool> pad_up{false};            // a controller's D-pad Up is held (it opens the adventure menu)
+    std::atomic<bool> adventure_key{false};     // ...and V on the keyboard, which closes it too
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
     std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
@@ -1043,12 +1045,17 @@ public:
                 if (st.shout) shout = true;
             }
         }
-        if (held & kScriptPadUp) {
-            pad_up = true;
-            held &= ~kScriptPadUp, held_buttons &= ~kScriptPadUp, pressed &= ~kScriptPadUp;
+        // (the directions held on a controller's own D-pad and nowhere else: the stick walks Link, so not those)
+        uint32_t pad_dpad = live ? s_.pad_dpad.load() : (held & kScriptPadDpad) >> 16;
+        if (!live) {
+            pad_up = (pad_dpad & ntr::KeyUp) != 0;
+            const auto own = [](uint32_t& b) { b = (b & 0xFFFFu) | (b & kScriptPadDpad) >> 16; };
+            own(held), own(held_buttons), own(pressed);
         }
         const bool pad_up_down = pad_up && !last_pad_up_;  // (going down)
         last_pad_up_ = pad_up;
+        const bool adv_key = live && s_.adventure_key.load(), adv_key_down = adv_key && !last_adv_key_;
+        last_adv_key_ = adv_key;
         // A touch sequence in progress (touch_seq.hpp: the vehicle controls' taps and drags) comes first: nothing else
         // touches the screen until it ends, so a finger or the pointer cannot break a drag half way.
         const bool seq_busy = seq_.busy();
@@ -1111,6 +1118,7 @@ public:
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
+        if (boat_on) held &= ~pad_dpad, pressed &= ~pad_dpad;  // (nor do they move the cannon's sight: the stick's)
         // (the salvage arm: its slider is the stick's - ph_boat.hpp - and no pointer meanwhile)
         const ph::boat::SalvageRead salvage_rd =
             (s_.boat.load() & 1) && ph::warp::current_course() == 0
@@ -1454,6 +1462,9 @@ public:
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
         const bool walk = !choice_.active && !shop_.active && !aim.suppress_move;
         ph::padhooks::set_stick(walk ? stick_x : 0.0f, walk ? stick_y : 0.0f);
+        // A controller's D-pad is for menus: it does not walk Link (a block or a lever held still takes it, and Select's screens).
+        if (link_free && !pointing && !choice_.active && !shop_.active && !at_block && !(held & ntr::KeySelect))
+            held &= ~pad_dpad, pressed &= ~pad_dpad;
         constexpr uint32_t kItemKeys = ntr::KeyA | ntr::KeyB;
         ph::padhooks::set_buttons(aiming ? held & ~kItemKeys : held, aiming ? pressed & ~kItemKeys : pressed);
         if (pad_play) play_.step(held, pressed);
@@ -1621,8 +1632,7 @@ public:
         int adv_open = -1;
         {
             namespace adv = ph::adventure;
-            s_.adventure_usable = s_.adventure_menu.load() && gl_ && s_.adventure_art.ok() && !s_.europe;
-            const bool can = s_.adventure_usable.load() &&
+            const bool can = s_.adventure_menu.load() && gl_ && s_.adventure_art.ok() && !s_.europe &&
                              (link_free || boat_on) && !cutscene && !message && !item && !aiming && !seq_busy &&
                              !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(adv::kGameModeId) == 2 && ph::warp::current_course() >= 0;
@@ -1634,7 +1644,8 @@ public:
             adv_last_held_ = held;
             if (can && start_down && !(held & ntr::KeySelect)) adv_open = int(adv_last_tab_);
             // (a controller's D-pad Up too: not where Up moves something on the screen, nor Select + Up, the Collection)
-            if (can && adv_open < 0 && pad_up_down && !(held & ntr::KeySelect) && !pointing && !choice_.active && !menu_.active)
+            if (can && adv_key_down) adv_open = int(adv_last_tab_);
+            if (can && adv_open < 0 && pad_up_down && !(held & ntr::KeySelect) && (boat_on || !pointing) && !choice_.active && !menu_.active)  // (at sea the pointer is the cannon's sight: the stick's)
                 adv_open = int(adv_last_tab_);
             if (can && adv_open >= 0 && pad_up) held &= ~ntr::KeyUp, pressed &= ~ntr::KeyUp;
             if (!can && start_down && s_.adventure_menu.load())  // (why not: the log)
@@ -1779,6 +1790,8 @@ public:
             }
             in.pressed = (scripted ? 0u : s_.pressed.exchange(0)) | (held & ~last_held);
             last_held = held;
+            if (const bool k = !scripted && s_.adventure_key.load(); k != last_adv_key_)  // (V again: closed)
+                last_adv_key_ = k, in.pressed |= k ? uint32_t(ntr::KeyStart) : 0u;
             in.held = held;
             if (!scripted)
                 in.stick_x = float(s_.pointer_stick_x.load()) / 1000.0f, in.stick_y = float(s_.pointer_stick_y.load()) / 1000.0f;
@@ -3105,7 +3118,7 @@ private:
     ph::adventure::Tab adv_last_tab_ = ph::adventure::Tab::Items;
     bool adv_uploaded_ = false, adv_from_bar_ = false, adv_touch_eaten_ = false, adv_last_touch_ = false;
     uint32_t adv_mask_ = 0, adv_last_held_ = 0;
-    bool last_pad_up_ = false;
+    bool last_pad_up_ = false, last_adv_key_ = false;
     std::string adv_shot_;  // (a scripted run: the window's picture to write, with the menu)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     ph::rub::Rub rub_;              // the RUB! prompt's rubbing, on A / B (ph_rub.hpp)
@@ -3612,11 +3625,12 @@ TextControls text_controls(const ntr::ButtonMap& m, bool pad_play, bool stick, i
             n = pad ? pad_text_name(pad, m.pad[size_t(ds)], icons) : icons ? ntr::icons::ds_button_icon(ds) : "";
             if (n.empty()) n = ntr::kDsButtonNames[ds];
         }
-        t.names["MOVE"] = !stick ? "the D-pad" : pad ? "the left stick" : "the joystick";
-        if (icons && (pad || !stick))  // (the phone's joystick: a ring, in words)
+        const bool by_stick = stick || SDL_GamepadHasAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);  // (its D-pad does not walk him)
+        t.names["MOVE"] = !by_stick ? "the D-pad" : pad ? "the left stick" : "the joystick";
+        if (icons && (pad || !by_stick))  // (the phone's joystick: a ring, in words)
             t.names["MOVE"] =
                 ntr::icons::pad_icon(pad ? ntr::icons::pad_family(pad) : ntr::icons::Family::Nintendo,
-                                     stick ? ntr::icons::kStick : ntr::icons::kDpad);
+                                     by_stick ? ntr::icons::kStick : ntr::icons::kDpad);
         return t;
     }
     t.scheme = ntr::bmg::kKeyboard;
@@ -3644,6 +3658,24 @@ uint32_t key_bit(const ntr::ButtonMap& m, SDL_Scancode sc) { return ntr::key_bit
 // Gamepad: by position by default (the DS's A is the right face button, as on a Nintendo pad), else as remapped.
 uint32_t pad_button_bit(const ntr::ButtonMap& m, int button) { return ntr::pad_bits(m, button); }
 
+// (a controller with sticks: its D-pad is for menus, the left stick walks Link)
+bool has_stick(SDL_Gamepad* pad) { return pad && SDL_GamepadHasAxis(pad, SDL_GAMEPAD_AXIS_LEFTX); }
+
+// The left stick as D-pad directions.
+uint32_t stick_dirs(SDL_Gamepad* pad) {
+    const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+    const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+    uint32_t b = 0;
+    if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
+        const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
+        if (x < -d) b |= ntr::KeyLeft;
+        if (x > d) b |= ntr::KeyRight;
+        if (y < -d) b |= ntr::KeyUp;
+        if (y > d) b |= ntr::KeyDown;
+    }
+    return b;
+}
+
 // `stick`: the left stick is the analog stick (ph_stick.hpp), not the D-pad. `boat`: on the ship, its own buttons
 // (vehicle_binds.hpp) are not the DS buttons.
 uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* boat = nullptr) {
@@ -3659,17 +3691,7 @@ uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, 
     if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 &&
         !(boat && ntr::vehicle_pad_bits(*boat, ntr::VehicleSet::Boat, ntr::kPadRightTrigger)))
         b |= pad_button_bit(m, ntr::kPadRightTrigger);
-    if (stick) return b;
-    const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
-    const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
-    if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
-        const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
-        if (x < -d) b |= ntr::KeyLeft;
-        if (x > d) b |= ntr::KeyRight;
-        if (y < -d) b |= ntr::KeyUp;
-        if (y > d) b |= ntr::KeyDown;
-    }
-    return b;
+    return stick ? b : b | stick_dirs(pad);
 }
 
 void error_box(const std::string& text, SDL_Window* window = nullptr) {
@@ -5581,11 +5603,8 @@ int main(int argc, char** argv) {
         const bool chord_taken = ntr::pad::menu_chord.exchange(false);  // (before the buttons are read: it came after them)
 #endif
         uint32_t pad_held = 0, pad_buttons = 0;
-        // Go is on D-pad Up by default and on RT always: with the adventure menu on, Up opens that and RT does this. (Another
-        // action the player put on Up keeps it.)
-        const uint32_t up_bits = on_boat ? ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, ntr::kPadUp) : 0u;
-        const bool up_opens = shared.adventure_usable.load() && up_bits == ntr::kVbGearUp;
-        const bool up_is_vehicles = up_bits != 0 && !up_opens;
+        // (driving, an action the player put on D-pad Up keeps it: by default the triggers drive, vehicle_binds.hpp)
+        const bool up_is_vehicles = on_boat && ntr::vehicle_pad_bits(settings.boat_binds, ntr::VehicleSet::Boat, ntr::kPadUp) != 0;
         const ntr::VehicleBinds* boat_binds = on_boat ? &settings.boat_binds : nullptr;
         for (SDL_Gamepad* p : pads) {
             pad_held |= gamepad_buttons(p, settings.stick, settings.buttons, boat_binds);
@@ -5598,8 +5617,7 @@ int main(int argc, char** argv) {
                     const int sc = settings.boat_binds.key[size_t(a)], pb = settings.boat_binds.pad[size_t(a)];
                     bool on = sc > 0 && sc < SDL_SCANCODE_COUNT && keys[sc];
                     for (SDL_Gamepad* p : pads)
-                        if (pb >= 0 && !(up_opens && pb == ntr::kPadUp) && SDL_GetGamepadButton(p, SDL_GamepadButton(pb)))
-                            on = true;
+                        if (pb >= 0 && SDL_GetGamepadButton(p, SDL_GamepadButton(pb))) on = true;
                     if (on) bb |= ntr::vehicle_action(ntr::VehicleSet::Boat, a).bit;
                 }
             }
@@ -5641,9 +5659,31 @@ int main(int argc, char** argv) {
             // move Link and the view, the D-pad is for menus. Driving, a player's own binding on it comes first.
             bool up = false;
             if (!menu_open && !up_is_vehicles)
-                for (SDL_Gamepad* p : pads) up |= SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP);
+                for (SDL_Gamepad* p : pads) up |= has_stick(p) && SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_DPAD_UP);
             shared.pad_up = up;
+            // (V on the keyboard, unless the player gave V another job)
+            const ntr::ButtonMap& m = settings.buttons;
+            shared.adventure_key = !menu_open && keys[SDL_SCANCODE_V] && key_bit(m, SDL_SCANCODE_V) == 0 && m.blow_key != SDL_SCANCODE_V &&
+                                   m.lid_key != SDL_SCANCODE_V && m.zelda_key != SDL_SCANCODE_V &&
+                                   !(on_boat && ntr::vehicle_key_bits(settings.boat_binds, ntr::VehicleSet::Boat, SDL_SCANCODE_V));
         }
+        // The directions held on a controller's own D-pad and nowhere else: they do not walk Link (a controller with no
+        // stick has only its D-pad, which does).
+        uint32_t pad_dpad = 0;
+        if (!menu_open) {
+            uint32_t other = keyboard_buttons(settings.buttons, boat_binds) | ntr::pad::held.load();
+            for (SDL_Gamepad* p : pads) {
+                if (!has_stick(p)) {
+                    other |= gamepad_buttons(p, true, settings.buttons, boat_binds);
+                    continue;
+                }
+                for (int i = SDL_GAMEPAD_BUTTON_DPAD_UP; i <= SDL_GAMEPAD_BUTTON_DPAD_RIGHT; i++)
+                    if (SDL_GetGamepadButton(p, SDL_GamepadButton(i))) pad_dpad |= pad_button_bit(settings.buttons, i) & ntr::Pointer::kDpad;
+                if (!settings.stick) other |= stick_dirs(p);
+            }
+            pad_dpad &= ~other;
+        }
+        shared.pad_dpad |= pad_dpad;  // (known before the game sees them held, and until after)
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
         shared.choice_select = settings.choice_select;
@@ -5654,6 +5694,7 @@ int main(int argc, char** argv) {
         // (the same, the buttons alone - the keyboard's, the pads', the on-screen pad's, whose stick holds no buttons)
         shared.held_buttons =
             (menu_open ? 0u : keyboard_buttons(settings.buttons, boat_binds) | pad_buttons) | ntr::pad::held.load();
+        shared.pad_dpad = pad_dpad;
         if (const uint32_t p = ntr::pad::pressed.exchange(0); p && !menu_open) shared.pressed |= p;
         if (menu_hold_back)
             shared.held = shared.held & ~menu_hold_back, shared.held_buttons &= ~menu_hold_back,

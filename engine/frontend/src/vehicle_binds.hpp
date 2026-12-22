@@ -52,6 +52,8 @@ uint32_t vehicle_key_bits(const VehicleBinds& b, VehicleSet set, int scancode);
 
 // settings.ini: "train_map=up:82,down:81,left:80,right:79,west:44" (each action's controller button, as pad_map names
 // them, and key, in action order; "none" / 0 unbound). Parsing starts from the default, so a missing or bad entry
+// An action's controller button in words: the lever's are the triggers, always, with any button put on them.
+std::string vehicle_pad_text(const VehicleBinds& b, VehicleSet set, int action);
 // keeps the default for that action.
 std::string vehicle_binds_string(const VehicleBinds& b, VehicleSet set);
 void parse_vehicle_binds(const std::string& s, VehicleSet set, VehicleBinds& b);

@@ -3,7 +3,7 @@
 // feet and draws a path; she walks it when the stylus lifts. A round icon at the bottom left of the touch screen turns
 // the view to her and back, and "Call", above it while she is away, brings her back.
 //
-// The Zelda key (keyboard R; a controller's D-pad Up while she is there; the phone's ZELDA button):
+// The Zelda key (keyboard R; a controller's LT while she is there; the phone's ZELDA button):
 // - Drawn path (DS): the stylus works as on the DS. Hold the key and steer: a path leaves her swirl the way the stick
 //   points, written into her own path list as it grows, so the game draws its line; let go and she walks it while
 //   the stick is Link's again. Ended on one of the things her line can go to (line_targets: a Warp Phantom's eyes, a
@@ -178,6 +178,22 @@ struct Out {
     bool viewed = false;  // the view is on her
     Icons icons;
     const char* toast = nullptr;
+};
+
+// A controller's LT as the Zelda key: a pull begun while `free` (she is there, no item held ready or aimed, whose quick
+// action LT is), until it is let go.
+class TriggerKey {
+public:
+    bool step(float lt, bool free) {
+        const bool was = down_;
+        down_ = lt >= (down_ ? 0.3f : 0.5f);
+        if (!down_) key_ = false;
+        else if (!was) key_ = free;
+        return key_;
+    }
+
+private:
+    bool down_ = false, key_ = false;
 };
 
 class Controller {

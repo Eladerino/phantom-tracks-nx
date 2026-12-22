@@ -166,7 +166,7 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 
 // The controls the key hints name (the window's thread works them out, as the title's Start): "" for none (touch:
 // the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read"). `zelda`:
-// Spirit Tracks' Phantom Zelda key, with a controller its D-pad up too ("R/D-Up"). With Button icons each is its icon.
+// Spirit Tracks' Phantom Zelda key, with a controller its LT too ("R/LT"). With Button icons each is its icon.
 struct HintKeys {
     std::string map, hide, act, back, zelda;
     std::string place;  // (not the Single layout's: the minimap's edit mode, its whole line, minimap_draw.hpp)

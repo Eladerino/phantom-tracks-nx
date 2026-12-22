@@ -127,7 +127,7 @@ final class MenuRows {
                 "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
         add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda", CHOICE,
-                "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move hands "
+                "The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move hands "
                         + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
 
         // ---- DISPLAY
@@ -219,7 +219,7 @@ final class MenuRows {
         add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,
                 "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.");
         add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
-                "The Menu button, Start, Select or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                "The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
                         + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
                 "On land, the right stick turns the camera around Link (a little in temples; USA release).", false, PH, "");

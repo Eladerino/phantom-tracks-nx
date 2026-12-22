@@ -186,6 +186,11 @@ static void test_unmove_hud_and_touch() {
     CHECK(ntr::unmove_hud_x(-80, 176, moves, 2) == 16);
     CHECK(ntr::unmove_hud_x(320, 176, moves, 2) == 224);
     CHECK(ntr::unmove_hud_x(50, 180, moves, 2) == 50);
+    // ...and forward: where the widescreen picture has the DS's pixel (the Menu button is looked for there)
+    CHECK(ntr::move_hud_x(16, 176, moves, 2) == -80);
+    CHECK(ntr::move_hud_x(224, 176, moves, 2) == 320);
+    CHECK(ntr::move_hud_x(50, 180, moves, 2) == 50);
+    CHECK(ntr::move_hud_x(224, 100, moves, 2) == 224);
 
     const ntr::Rect r{0.0f, 0.0f, 448.0f, 192.0f};
     int tx = 0, ty = 0;
