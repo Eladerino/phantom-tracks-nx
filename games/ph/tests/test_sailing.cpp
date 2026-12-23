@@ -120,6 +120,66 @@ static void test_helm() {
     CHECK(!a.steer && a.turn_view && !h.engaged());
 }
 
+static void test_reverse() {
+    const Addresses usa = addresses_for("AZEE");
+    Memory mem;
+    mem.m[0x027E0FAC] = 0x12344000;
+    CHECK(same_way(ship_heading(usa, mem.peek), 90 * kDeg));
+    turn_ship(usa, -90 * kDeg, mem.peek, mem.poke);
+    CHECK(mem.m[0x027E0FAC] == 0x1234C000 && same_way(ship_heading(usa, mem.peek), -90 * kDeg));
+
+    Reverse r;
+    Reverse::In in;
+    in.ready = true, in.ship = {100, 100}, in.heading = kPi;  // (looking north)
+    const auto run = [&](bool hold, float x, int frames) {
+        bool moved = false;
+        for (int i = 0; i < frames; i++) {
+            in.hold = hold, in.steer_x = x;
+            const Reverse::Out o = r.step(in);
+            if (o.move) in.ship = o.ship, in.heading = o.heading, moved = true;
+        }
+        return moved;
+    };
+    // A tap of Stop only stops. Nor does it back up while the ship still glides.
+    CHECK(!run(true, 0, 10) && !run(false, 0, 30));
+    for (int i = 0; i < 60; i++) {
+        in.hold = true, in.ship.y -= 0.01f;
+        CHECK(!r.step(in).move);
+    }
+    // Held: straight back, and it stops soon after.
+    const Point from = in.ship;
+    CHECK(run(true, 0, 200) && near(in.ship.x, from.x) && in.ship.y > from.y + 3 && same_way(in.heading, kPi));
+    const float y = in.ship.y;
+    run(false, 0, 60);
+    CHECK(!r.on() && in.ship.y - y < 0.5f && !run(false, 0, 30));
+    // The stern goes to the stick's side.
+    const Point was = in.ship;
+    run(true, 1, 200);
+    CHECK(in.ship.x > was.x + 1 && std::sin(in.heading) < -0.5f);
+    // Not under way, with the chart up, or where it may not go; and on again once it may.
+    in.ready = false;
+    CHECK(!run(true, 0, 60) && !r.on());
+    in.ready = true, in.clear = [](Point, Point) { return false; };
+    CHECK(!run(true, 0, 60));
+    in.clear = {};
+    CHECK(run(true, 0, 2));
+
+    // Land behind, the sea's edge, and a harbour (the Isle of Gust, 137,133): only away from them.
+    std::vector<uint32_t> px(256 * 192, 0xFF6AA0B8);
+    for (int py = 60; py < 80; py++)
+        for (int x = 60; x < 80; x++) px[size_t(py * 256 + x)] = 0xFF507830;
+    sc::Water w;
+    CHECK(!w.land(70, 70) && sc::may_back_up(1, w, {70, 85}, {70, 84.9f}));  // (no chart: not known)
+    w.build(px.data(), 256);
+    CHECK(w.land(70, 70) && !w.land(90, 70) && !w.land(-1, 70) && !w.land(300, 70));
+    CHECK(!sc::may_back_up(1, w, {70, 83}, {70, 82.9f}) && sc::may_back_up(1, w, {70, 83}, {70, 83.1f}));
+    CHECK(sc::may_back_up(1, w, {70, 90}, {70, 89.9f}));
+    CHECK(!sc::may_back_up(1, w, {200, 171}, {200, 171.1f}) && sc::may_back_up(1, w, {200, 171}, {200, 170.9f}));
+    CHECK(!sc::may_back_up(1, w, {21, 120}, {20.9f, 120}) && !sc::may_back_up(1, w, {236, 120}, {236.1f, 120}));
+    CHECK(!sc::may_back_up(1, w, {130, 133}, {130.1f, 133}) && sc::may_back_up(1, w, {130, 133}, {129.9f, 133}));
+    CHECK(sc::may_back_up(0, w, {130, 133}, {130.1f, 133}));  // (another sea's)
+}
+
 static void test_launch() {
     Launch l;
     Launch::In in;
@@ -214,6 +274,7 @@ int main() {
     test_route();
     test_camera();
     test_helm();
+    test_reverse();
     test_launch();
     test_chart();
     test_way();

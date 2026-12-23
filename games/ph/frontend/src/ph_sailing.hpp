@@ -17,6 +17,8 @@
 // - The world: a pixel of the chart (256 x 192, each sea its own) is one unit (4096) of the sea.
 // - The view's angle is the active camera's (ph_freecam.hpp) +0x226 and +0x22A, 0x10000 a turn, 0 looking north.
 //
+// - The ship itself: 0x027E0F94 its place and 0x027E0FAC its heading (0x10000 a turn, 0 south), both in DTCM. The game
+//   starts each step from them, so a standing ship written elsewhere is there. It takes no speed below 0.
 // Plain work, no SDL or OpenGL: tests/test_sailing.cpp.
 #pragma once
 
@@ -49,6 +51,7 @@ float wrap_angle(float rad);  // into -pi..pi
 struct Addresses {
     uint32_t player_pos = 0;  // the ship's place (Q12 x, y, z)
     uint32_t route = 0;       // -> the route
+    uint32_t player_angle = 0;  // the ship's heading (16 bits)
     bool known() const { return player_pos && route; }
 };
 Addresses addresses_for(const std::string& game_code);  // (known for "AZEE" alone)
@@ -106,6 +109,43 @@ private:
     Point last_;
     float course_ = kPi, hold_ = kPi;
     int view_wait_ = 0;
+};
+
+// The ship's heading, and turning it there.
+float ship_heading(const Addresses& a, const Peek& peek);
+void turn_ship(const Addresses& a, float heading, const Peek& peek, const Poke& poke);
+
+// Backing up: Stop held while the ship stands. The game's ship has no reverse, so it is moved from here, slowly. The
+// stick swings the stern to its side.
+class Reverse {
+public:
+    static constexpr int kHold = 15;             // frames Stop is held, the ship standing, before it backs up
+    static constexpr float kSpeed = 0.022f;      // units a frame at most (sailing: 0.033)
+    static constexpr float kRamp = kSpeed / 40;  // more a frame; it slows down twice as fast
+    static constexpr float kTurn = 0.45f * kPi / 180;  // a frame at full speed
+
+    struct In {
+        bool ready = false;  // on the deck, the lever not on Go
+        bool hold = false;   // Stop is held
+        float steer_x = 0;   // -1..1
+        Point ship;
+        float heading = 0;
+        std::function<bool(Point, Point)> clear;  // whether it may go from one to the other (none: always)
+    };
+    struct Out {
+        bool move = false;
+        Point ship;
+        float heading = 0;
+    };
+    Out step(const In& in);
+    bool on() const { return speed_ > 0; }
+    void reset() { speed_ = 0, held_ = 0, have_ = false; }
+
+private:
+    bool have_ = false;
+    Point last_;
+    int held_ = 0;
+    float speed_ = 0;
 };
 
 // Setting off without a drawn route: the chart opened (Route), a short line drawn from the ship with the stylus, and

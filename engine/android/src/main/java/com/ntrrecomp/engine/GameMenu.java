@@ -1451,7 +1451,8 @@ final class GameMenu {
                 + "foot. The triggers move the lever, the left stick moves the cannon's crosshair, the right stick looks "
                 + "around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around.";
+                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around. With "
+                + "Free sailing on, the left stick steers, the right stick aims, and holding Stop backs up.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
