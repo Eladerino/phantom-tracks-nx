@@ -2172,7 +2172,7 @@ public:
                 }
             }
             raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
-            last = raw.held;
+            last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
             draw(last_, false);
@@ -2273,7 +2273,8 @@ public:
         adv_.close();
         s_.adventure_open = false;
         ntr::pad::overlay_open = false;
-        adv_mask_ = s_.held.load();  // (what is held now is not the game's until let go)
+        // (what is held now, or was just pressed, is not the game's until let go)
+        adv_mask_ = s_.held.load() | (last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp));
         adv_touch_eaten_ = true;     // (nor a touch still down)
         next_ = {}, perf_end_ = {};  // (the time open is not a slow frame)
         // The game's own screen: the Menu bar's button for it (ph_menus.hpp).

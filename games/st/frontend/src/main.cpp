@@ -2146,7 +2146,7 @@ public:
                 }
             }
             raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
-            last = raw.held;
+            last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
             draw(last_, false);
