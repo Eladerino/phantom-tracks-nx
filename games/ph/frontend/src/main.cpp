@@ -2723,7 +2723,7 @@ private:
         ntr::VideoSettings vs = video_for(view);
         const int set_extra = vs.wide_extra;
         if (boss_cam_extra_ > 0 && view.gpu) vs.wide_extra = boss_cam_extra_;
-        if (fishing_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
+        if ((fishing_wide_ || range_cam_) && view.gpu) vs.hud_edges = vs.hud_sides = true;
         ph::set_wide_extra(fishing_wide_ ? vs.wide_extra : set_extra);
         rt_->set_video(vs);
     }

@@ -805,6 +805,7 @@ struct Shared {
     std::atomic<bool> cannon_mouse_valid{false}, cannon_mouse_l{false};
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
+    std::atomic<int> link_x{128}, link_y{100};  // Link on the touch screen (st_warp.hpp joined_touch)
     std::atomic<bool> rabbit_field{false}, aim_key_a{false};  // catching a rabbit from the train; the keyboard's A held
     std::atomic<int> aim_key_x{0}, aim_key_y{0};  // the keyboard's direction keys, when they aim (item_aim.hpp, KeyAim)
     std::atomic<bool> flute_active{false};
@@ -1152,6 +1153,7 @@ public:
         ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, ready,
                                                   pad_play && link_free, loaded, st::actions::kOverlaySlots);
         actx.range_px = st::aim::reach(st::warp::current_course(), actx.item, actx.range_px);
+        s_.link_x = int(actx.anchor_x), s_.link_y = int(actx.anchor_y);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         if (st::pad_debug()) {
             const std::string line = st::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
@@ -6777,7 +6779,13 @@ int main(int argc, char** argv) {
         }
         if (moved_touch) down = false;
         const ntr::Rect* touch_view = ntr::touch_screen(views);
-        if (!on_touch && stylus.update(down, touch_view, mx, my))
+        // (a mini-game's two screens as one picture: the upper one is pressed too, st_warp.hpp joined_touch)
+        const bool joined_touch = touch_view && single_now && wide_layer == 2 && views.top_shown &&
+                                  st::warp::joined_minigame(st::warp::current_course()) &&
+                                  ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
+        const ntr::Rect joined_view = joined_touch ? ntr::Rect{touch_view->x, touch_view->y - touch_view->h, touch_view->w, touch_view->h * 2}
+                                                   : ntr::Rect{};
+        if (!on_touch && stylus.update(down, joined_touch ? &joined_view : touch_view, mx, my))
             on_touch = touch_latched = true, touch_rect = *touch_view;
 #ifndef __ANDROID__
         {
@@ -6801,7 +6809,12 @@ int main(int argc, char** argv) {
             if (flute_single)
                 ntr::to_ds_crop(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, ntr::kFluteCropY, kH - 1, tx, ty,
                                 hud.data(), hud_count);
-            else
+            else if (joined_touch && my < touch_rect.y) {
+                float dx = 0, dy = 0;
+                ntr::to_ds_aim(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, dx, dy);
+                st::warp::joined_touch(dx, dy, float(shared.link_x.load()), float(shared.link_y.load()));
+                tx = std::clamp(int(dx), 0, 255), ty = std::clamp(int(dy), 0, 191);
+            } else
                 ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;
