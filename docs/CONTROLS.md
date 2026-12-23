@@ -61,6 +61,7 @@ Fixed gamepad inputs, never remapped:
 | C | DS lid: tap to close and open, hold to keep it shut |
 | R | Phantom Zelda (Spirit Tracks) |
 | V | The Adventure menu, open and close |
+| F | The quick wheel, on foot |
 
 A WASD preset is offered in the launcher: W/A/S/D move, K is A, J is B, I is X, U is Y, Q is L,
 E is R, Enter is Start and Backspace is Select. It does not change the separate ship and train
@@ -150,7 +151,37 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 | Shovel | Short-range reticle, tap Use to dig |
 | Whirlwind | Aim, hold Use, release. The blow is supplied for you |
 | Sand Rod | Hold Use to paint, move the stick or mouse, release. Quick lifts Link himself |
-| Potions and anything else | Pointer or mouse |
+| Potions | The quick wheel, the Adventure menu, or pointer or mouse |
+| Anything else | Pointer or mouse |
+
+### The quick wheel (on foot, USA releases)
+
+A ring of the items and potions Link has, with the game's own pictures. What he does not have yet is not there. The
+game waits while it is open.
+
+| | Open | Choose | Take | Close |
+|---|---|---|---|---|
+| Controller | D-pad Down | D-pad Left / Right, or either stick | A | B, or D-pad Down again |
+| Keyboard and mouse | F | Left / Right arrows, or point with the mouse | A's key (X), or click | B's key (Z), F again, or click beside the ring |
+| Touch | Hold the game's Items button (Spirit Tracks: its Menu button) | | Tap a picture | Tap beside the ring, or Back |
+
+Or hold D-pad Down (or F), choose, and let go to take it. Hold and let go with nothing chosen and nothing happens. A
+short tap on the Items or Menu button does what it always did.
+
+D-pad Left and Right step through the items without the wheel (the "D-pad quick-cycle" setting). The left stick and the
+arrow keys walk and never open it. With another keyboard layout, A and B are the keys you gave them; if you gave F
+another job, F does that and does not open the wheel.
+
+A potion is drunk by the game itself, so each kind heals what it always did. If Link's hearts are already full, the
+game's "Drink the potion?" is left for you to answer.
+
+### Saving from the Adventure menu
+
+Save asks "Save your adventure?" (A or a tap on Save; B or Cancel to go back), then the game saves with its own save
+screen, which is answered for you. "Saved!" shows once it is done.
+
+Quit, under it, asks "Quit the game?" and leaves as Quit in the main menu does: Continue brings you back to that
+moment. The question starts on Cancel.
 
 ## Phantom Hourglass: the ship
 

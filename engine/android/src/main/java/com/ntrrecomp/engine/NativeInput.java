@@ -90,6 +90,8 @@ public final class NativeInput {
     public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
+    /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
+    public static native void nativeSetQuickCycle(boolean on);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);

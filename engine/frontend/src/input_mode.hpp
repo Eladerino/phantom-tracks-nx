@@ -16,7 +16,7 @@ enum class InputMode : uint8_t {
     Shop,         // the shop selector is up
     MenuBar,      // a menu bar is open that the selector plays
     OverlayMenu,  // the port's own menu over the game (the adventure menu)
-    SaveScreen,   // the port's own save screen (no game sets it yet)
+    SaveScreen,   // the port's own save question, while it is up
     MapChart,     // the sea chart, the rail map, a land map: drawn on
     Vehicle,      // the ship or the train driven with its own buttons
     Minigame,     // the temple's floor picker, the salvage arm

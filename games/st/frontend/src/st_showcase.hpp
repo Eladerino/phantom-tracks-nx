@@ -134,6 +134,7 @@ struct Write {
     uint32_t value = 0;
 };
 std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count);
+const char* potion_name(int potion_kind);
 
 // The HUD keeps the item's big picture (the orange one while the item is out) of its own, loaded when the game itself
 // changes the item: UICounter_Items::func_ov031_0210f7e4 notes the item at +0x190 and sets +0x194, and its next update
@@ -149,7 +150,7 @@ std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32
 enum class Tab : int { Items, Collection, Map, RailMap, Saves, Count };
 const char* tab_name(Tab t);
 
-enum class Action : int { None, Close, Equip, PlaySong, OpenMap, OpenRailMap, OpenSave };
+enum class Action : int { None, Close, Equip, DrinkPotion, PlaySong, OpenMap, OpenRailMap, OpenSave, AskQuit };
 
 struct Box {
     int x = 0, y = 0, w = 0, h = 0;
@@ -162,7 +163,7 @@ constexpr int kCanvasH = 360;
 Box tab_box(int tab);
 Box slot_box(int slot);         // Items tab: 6 field items (3 + 3) + 2 potion slots
 Box song_box(int song);         // Collection tab: 5 Spirit Flute songs (0..4 matching st::actions::Flute::start_song)
-Box button_box(Tab tab, int i); // Map: 0 open; Rail Map: 0 open; Saves: 0 save
+Box button_box(Tab tab, int i); // Map: 0 open; Rail Map: 0 open; Saves: 0 save, 1 quit
 Box back_box();                 // red back arrow, bottom left
 int buttons_on(Tab tab);
 
@@ -187,8 +188,9 @@ public:
     };
     struct Out {
         Action action = Action::None;
-        int item = -1;  // Equip: which ST item
-        int song = -1;  // PlaySong: 0..4 matching st::actions::Flute::start_song
+        int item = -1;         // Equip: which ST item
+        int song = -1;         // PlaySong: 0..4 matching st::actions::Flute::start_song
+        int potion_slot = -1;  // DrinkPotion: 0 or 1
     };
 
     void open(Tab tab = Tab::Collection);
