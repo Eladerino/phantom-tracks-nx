@@ -40,9 +40,9 @@ constexpr Addresses kEur1 = {0x027E0198, 0x01FFBDC8, 0x0204AF1C, 0x0204C3AC, 0x0
                           0x020D87B8, 0x0211645C};
 const Addresses* A = &kUsa;
 // gGame and the GameMode vtables + 8 (st_hooks.hpp, ModeAddresses).
-constexpr ModeAddresses kModeUsa = {0x02049A0C, 0x020C5A48, 0x020D1D6C, 0x020D7B48, 0x0204A068};
-constexpr ModeAddresses kModeEur = {0x02049A2C, 0x020C5A68, 0x020D1D8C, 0x020D7B68, 0x0204A088};
-constexpr ModeAddresses kModeEur1 = {0x02049A2C, 0x020C5AA8, 0x020D1DCC, 0x020D7C88, 0x0204A088};
+constexpr ModeAddresses kModeUsa = {0x02049A0C, 0x020C5A48, 0x020D1D6C, 0x020D7B48, 0x0204A068, 0x0204A0F0};
+constexpr ModeAddresses kModeEur = {0x02049A2C, 0x020C5A68, 0x020D1D8C, 0x020D7B68, 0x0204A088, 0x0204A110};
+constexpr ModeAddresses kModeEur1 = {0x02049A2C, 0x020C5AA8, 0x020D1DCC, 0x020D7C88, 0x0204A088, 0x0204A110};
 const ModeAddresses* M = &kModeUsa;
 }  // namespace
 
@@ -345,6 +345,8 @@ int ui_mode(const std::function<uint32_t(uint32_t)>& peek32) {
     if (ui < 0x02000000u || ui >= 0x02400000u) return -2;
     return int(peek32(ui));
 }
+
+bool left_handed(const std::function<uint32_t(uint32_t)>& peek32) { return peek32(M->hand) == 1; }
 
 bool select_release(const std::string& game_code, int revision) {
     if (game_code == "BKIE") A = &kUsa, M = &kModeUsa;

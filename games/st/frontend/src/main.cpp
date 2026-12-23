@@ -184,9 +184,6 @@ constexpr int kWide1610Extra = 26;  // 256 + 2 x 26 = 308 pixels across 192, 16:
 constexpr int kBothWideExtra = 213;  // stacked dual-screen 16:9: 256 + 2 x 213 = 682 pixels across 384 (16:9)
 constexpr int kBothUltraWideExtra = 320;  // stacked dual-screen 21:9: 256 + 2 x 320 = 896 pixels across 384 (21:9)
 constexpr int kBothWide1610Extra = 179;  // stacked dual-screen 16:10: 256 + 2 x 179 = 614 pixels across 384 (16:10)
-// Spirit Tracks's Menu button on the touch screen (DS pixels, the HUD's bottom band, at the right): a gamepad's
-// Start taps it, since the game opens its menu only by touch (issue #24).
-constexpr int kMenuButtonX = 236, kMenuButtonY = 182;
 constexpr int kDevSlot = 96;  // (save_slot_ while a dev state is taken: dev_states/, not a file slot)
 constexpr int kDebugSlot = 97;  // the developer debug state (debug.state: the menu's Debug save / load)
 constexpr int kTestSlot = 98;  // (load_slot_ while a developer test state loads: not a file slot)
@@ -764,6 +761,7 @@ struct Shared {
     std::atomic<bool> zelda_ok{false};
     std::atomic<bool> shop_ok{false};  // the shop selector's addresses (st_shop.hpp): the USA release's
     std::atomic<bool> menus_ok{false};  // the menu bars' (st_menus.hpp): the USA release's too
+    std::atomic<bool> left_handed{false};  // the save in play: its Menu button is at the left (st::left_handed)
     std::atomic<int> zelda_move{0};
     std::atomic<bool> zelda_key{false}, zelda_pad_up{false}, zelda_lt{false};
     std::atomic<uint32_t> train_buttons{0};       // the train's actions held (VehicleButton bits; the main loop, by train_map)
@@ -1213,6 +1211,14 @@ public:
             bar_opening = st::menus::opening(peek, st::mode_addresses().ui, ui);
         }
         const bool game_bar = bar.panel != nullptr;
+        const bool left_handed = st::left_handed([this](uint32_t a) { return rt_->peek32(a); });
+        s_.left_handed = left_handed;
+        if (const auto did = bar_press_.step(seq_, bar); did != st::menus::BarPress::Did::Nothing) {
+            using Did = st::menus::BarPress::Did;
+            std::fprintf(stderr, "showcase: %s (frame %llu)\n", did == Did::Tapped ? "the Menu bar's button tapped"
+                         : did == Did::NoButton ? "the Menu bar has no such button now" : "the Menu bar did not open",
+                         (unsigned long long)f);
+        }
         s_.menu_bar_open = game_bar;
         // Real states, as Phantom Hourglass's boat answers: driving, or map/conversation/cutscene/menu bar where the
         // picture is the stylus alone and no lever or cord gesture can be queued into the wrong screen.
@@ -1592,7 +1598,7 @@ public:
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on && !train_driving) {
-            if (seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+            if (seq_.busy() && !bar_press_.active()) seq_.cancel();  // (no driving gesture plays into a map)
             cannon_aim_.reset();
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
@@ -1772,14 +1778,14 @@ public:
                                     !s_.adventure_open.load();
         const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
                                     !shop_.active && !question_ && !map_open();
-        const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && land_bar_up();
+        const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
         // (a controller's D-pad Up too: not where Up moves something on the screen - a held block, too - nor Select + Up,
         // the Collection, nor where it is Phantom Zelda's key; and V on the keyboard)
         const bool showcase_up = s_.adventure_usable.load() && !menu_open_now && !s_.adventure_open.load() && showcase_quiet && (train || link_free) &&
                                  (adv_key_down || (pad_up_down && !(held & ntr::KeySelect) && !zelda_up && (train || !pointing) && !choice_.active &&
                                                   !menu_.active && !last_block_));
         const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || showcase_bar)) || showcase_up;
-        if (showcase_bar) showcase_from_bar_ = true;
+        if (showcase_bar || (showcase_want && game_bar)) showcase_from_bar_ = true;  // (the train's bar up, too)
         if (showcase_asked && !showcase_want)  // (why not: the log)
             std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
                          "seq %d shop %d map %d) (frame %llu)\n", int(link_free), int(train), int(cutscene),
@@ -1801,22 +1807,21 @@ public:
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;  // (whatever came after)
         // As in Phantom Hourglass: a touch begun on the land Menu bar's Collection opens the adventure menu instead
         // (on its Collection), and the game does not see that touch (nor a touch still down as the menu closed) until
-        // it is let go. The bar is told by its picture (land_bar_up()): Spirit Tracks draws it on a background, not
-        // with sprites.
+        // it is let go. The bar and its Collection are the game's own (st_menus.hpp), for either hand.
         bool bar_open = false, button_open = false;
         {
             const bool begun = touching && !showcase_last_touch_;
             showcase_last_touch_ = touching;
             if (begun && !seq_busy && s_.adventure_usable.load() && !menu_open_now && !cutscene &&
-                !dialogue && !flute_active && !train && !s_.adventure_open.load() && tx >= kBarCollection[0] &&
-                tx < kBarCollection[2] && ty >= kBarCollection[1] && ty < kBarCollection[3] && land_bar_up()) {
+                !dialogue && !flute_active && !train && !s_.adventure_open.load() &&
+                st::menus::on_collection(bar, tx, ty)) {
                 bar_open = true;
                 showcase_from_bar_ = true;
             }
             // ...and one begun on the Menu button opens it on the tab it was last on.
             if (begun && !showcase_want && !bar_open && showcase_quiet && s_.adventure_usable.load() && !menu_open_now &&
-                (train || link_free) && !s_.adventure_open.load() && tx >= kMenuButton[0] && ty >= kMenuButton[1] &&
-                menu_button_up())
+                (train || link_free) && !s_.adventure_open.load() &&
+                st::menus::on_menu_button(tx, ty, left_handed) && menu_button_up(left_handed))
                 button_open = true;
             if (bar_open || button_open) showcase_touch_eaten_ = true;
             if (seq_busy) showcase_touch_eaten_ = false;  // (the panel's own taps on the game's screen)
@@ -1931,7 +1936,7 @@ public:
                 in.tap_x = f.to_canvas_x(s_.adventure_tap_x.load());
                 in.tap_y = f.to_canvas_y(s_.adventure_tap_y.load());
             }
-            const sc::Menu::Out out = showcase_.step(in, showcase_inv_, on_train);
+            const sc::Menu::Out out = showcase_.step(in, showcase_inv_);
             if (out.action == sc::Action::Equip) {
                 int n = 0;
                 const auto writes = sc::equip_writes(showcase_inv_, out.item, n);
@@ -1963,25 +1968,21 @@ public:
         ntr::pad::overlay_open = false;
         next_ = {}, perf_end_ = {};
         showcase_touch_eaten_ = true;  // (a touch still down is not the game's until let go)
-        // As in Phantom Hourglass, the game's own screen asked for, by a touch sequence on the land Menu bar (its
+        // As in Phantom Hourglass, the game's own screen asked for, by a touch sequence on its Menu bar (the
         // Menu button first unless the bar is up already: the panel was opened from it): Save, Map, Rail Map, or the
-        // Spirit Flute at the item bar's right end, whose song the queued one then plays (PendingSong). On the train
-        // the bar is another (not measured yet): the song waits for the flute, the rest stays closed.
-        int bx = -1, by = kBarY;
+        // Spirit Flute in its item row, whose song the queued one then plays (PendingSong). Each is tapped where the
+        // game has it, right- or left-handed (BarPress), on land and on the train; but the train's bar has no flute: there
+        // the song waits for it.
+        int button = -1;
         switch (done) {
-            case sc::Action::OpenSave: bx = kBarSaveX; break;
-            case sc::Action::OpenMap: bx = kBarMapX; break;
-            case sc::Action::OpenRailMap: bx = kBarRailMapX; break;
-            case sc::Action::PlaySong: bx = kFluteSlotX, by = kFluteSlotY; break;
+            case sc::Action::OpenSave: button = st::menus::kSave; break;
+            case sc::Action::OpenMap: button = st::menus::kMap; break;
+            case sc::Action::OpenRailMap: button = st::menus::kRailMap; break;
+            case sc::Action::PlaySong: button = on_train ? -1 : int(st::menus::kFlute); break;
             default: break;
         }
-        if (bx >= 0 && !on_train) {
-            seq_.cancel();
-            seq_.wait(6);
-            if (!showcase_from_bar_) seq_.tap(kMenuButtonX, kMenuButtonY, 3), seq_.wait(40);  // (the bar slides in)
-            seq_.tap(bx, by, 3);
-        }
-        std::fprintf(stderr, "showcase: closed%s\n", bx >= 0 && !on_train ? ", opening the game's screen" : "");
+        if (button >= 0) bar_press_.ask(seq_, button, showcase_from_bar_, s_.left_handed.load());
+        std::fprintf(stderr, "showcase: closed%s\n", button >= 0 ? ", opening the game's screen" : "");
         showcase_from_bar_ = false;
     }
 
@@ -3257,55 +3258,24 @@ private:
     st::showcase::Inventory showcase_inv_;
     st::showcase::Scene showcase_scene_;
     st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Collection;
-    // (the touch screen's Menu button and, in the item bar it opens, the Spirit Flute's place: DS pixels)
-    static constexpr int kMenuButtonX = 227, kMenuButtonY = 181, kFluteSlotX = 235, kFluteSlotY = 145;
-    // (the land Menu bar, open: its buttons' middles on one row, and the Collection button's box x0, y0, x1, y1)
-    static constexpr int kBarY = 175, kBarSaveX = 29, kBarMapX = 140, kBarRailMapX = 191;
-    static constexpr int kBarCollection[4] = {58, 158, 112, 192};
+    st::menus::BarPress bar_press_;           // ... the Menu bar's button it asked for, once that bar is open
     bool showcase_from_bar_ = false, showcase_touch_eaten_ = false, showcase_last_touch_ = false;
-    // The land Menu bar is up: its wood edges above and below the green strip of buttons (the touch screen's picture,
-    // read back once, on a touch begun on its Collection).
     // (where the picture read back has a DS pixel across: widescreen moves the HUD's clusters out)
     int shown_x(int x, int y) {
         std::lock_guard<std::mutex> lock(s_.hud_mutex);
         return ntr::move_hud_x(x, y, s_.hud.data(), s_.hud_count);
     }
-    bool land_bar_up() {
+    // The Menu button is shown (the touch screen's picture, read back once, on a touch begun there).
+    bool menu_button_up(bool left) {
         std::vector<uint32_t> px;
         int w = 0, h = 0;
         screens(px, w, h);
         if (w <= 0 || h <= 0 || px.size() < size_t(w) * size_t(h)) return false;
         const int k = std::max(1, h / (kH * 2)), ox = std::max(0, (w - kW * k) / 2);
-        const auto at = [&](int x, int y) { return px[size_t((kH + y) * k + k / 2) * size_t(w) + size_t(std::clamp(ox + shown_x(x, y) * k + k / 2, 0, w - 1))]; };
-        const auto near = [](uint32_t p, int r, int g, int b) {
-            return std::abs(int(p >> 16 & 255) - r) < 28 && std::abs(int(p >> 8 & 255) - g) < 28 &&
-                   std::abs(int(p & 255) - b) < 28;
+        const auto at = [&](int x, int y) {
+            return px[size_t((kH + y) * k + k / 2) * size_t(w) + size_t(std::clamp(ox + shown_x(x, y) * k + k / 2, 0, w - 1))];
         };
-        int wood = 0, green = 0;
-        for (const int x : {52, 58, 108, 114}) wood += int(near(at(x, 162), 112, 48, 24)) + int(near(at(x, 190), 112, 48, 24));
-        static const int kGreen[4][2] = {{64, 168}, {108, 168}, {64, 176}, {114, 176}};
-        for (const auto& g : kGreen) green += int(near(at(g[0], g[1]), 144, 224, 0) || near(at(g[0], g[1]), 120, 200, 0));
-        return wood >= 6 && green >= 3;
-    }
-    // The Menu button (its top left, to the screen's corner), and whether it is shown: its wood frame and green oval, in
-    // places where an open Menu bar has other colours (read back once, on a touch begun there, as land_bar_up() is).
-    static constexpr int kMenuButton[2] = {201, 170};
-    bool menu_button_up() {
-        std::vector<uint32_t> px;
-        int w = 0, h = 0;
-        screens(px, w, h);
-        if (w <= 0 || h <= 0 || px.size() < size_t(w) * size_t(h)) return false;
-        const int k = std::max(1, h / (kH * 2)), ox = std::max(0, (w - kW * k) / 2);
-        const auto near = [&](int x, int y, int r, int g, int b) {
-            const uint32_t p = px[size_t((kH + y) * k + k / 2) * size_t(w) + size_t(std::clamp(ox + shown_x(x, y) * k + k / 2, 0, w - 1))];
-            return std::abs(int(p >> 16 & 255) - r) < 28 && std::abs(int(p >> 8 & 255) - g) < 28 && std::abs(int(p & 255) - b) < 28;
-        };
-        const auto wood = [&](int x, int y) { return near(x, y, 112, 48, 24) || near(x, y, 120, 72, 40); };
-        int frame = 0, oval = 0;
-        for (const auto& at : {std::pair{204, 174}, {204, 181}, {204, 188}, {208, 174}, {250, 174}, {250, 181}}) frame += int(wood(at.first, at.second));
-        for (const auto& at : {std::pair{216, 174}, {220, 174}, {208, 181}, {216, 188}, {220, 188}})
-            oval += int(near(at.first, at.second, 144, 224, 0) || near(at.first, at.second, 120, 200, 0) || near(at.first, at.second, 176, 232, 0));
-        return frame >= 5 && oval >= 4;
+        return st::menus::menu_button_shown(at, left);
     }
     bool last_pad_up_ = false, last_adv_key_ = false;
     bool showcase_uploaded_ = false;  // the atlas given to the presenter (again after its context goes)
@@ -6414,8 +6384,9 @@ int main(int argc, char** argv) {
         if (menu_tap > 0 && !menu_open) {  // a gamepad's Start: the stylus on the game's Menu button for a moment
             menu_tap--;
             touching = true;
-            shared.touch_x = kMenuButtonX;
-            shared.touch_y = kMenuButtonY;
+            const ntr::TouchPoint button = st::menus::menu_button(shared.left_handed.load());  // (on the hand's side)
+            shared.touch_x = button.x;
+            shared.touch_y = button.y;
         }
         shared.touching = touching;
 
