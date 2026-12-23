@@ -244,6 +244,14 @@ void test_actions() {
     CHECK(menu.step(press(ntr::KeyA), no_slate, true).action == Action::None);
     menu.open(Tab::Saves);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    // Quit is under Save: Down and A, or a tap; opened again, the menu is back on Save.
+    menu.step(press(ntr::KeyDown), inv, false);
+    CHECK(menu.cursor() == 1 && menu.step(press(ntr::KeyA), inv, false).action == Action::AskQuit);
+    menu.step(press(ntr::KeyUp), inv, false);
+    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    CHECK(menu.step(tap(button_box(Tab::Saves, 1)), inv, false).action == Action::AskQuit);
+    menu.open(Tab::Saves);
+    CHECK(menu.cursor() == 0);
     menu.open(Tab::Collection);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
 }

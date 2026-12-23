@@ -178,6 +178,9 @@ game's "Drink the potion?" is left for you to answer.
 Save asks "Save your adventure?" (A or a tap on Save; B or Cancel to go back), then the game saves with its own save
 screen, which is answered for you. "Saved!" shows once it is done.
 
+Quit, under it, asks "Quit the game?" and leaves as Quit in the main menu does: Continue brings you back to that
+moment. The question starts on Cancel.
+
 ## Phantom Hourglass: the ship
 
 With Free sailing on (Game menu, USA release only), the ship goes where you point the left stick. Go sets off without

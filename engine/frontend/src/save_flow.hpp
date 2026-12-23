@@ -8,6 +8,7 @@
 //   (BarErrand, below, answers the game's own "Save your progress?" and turns its last message)
 //   Running --on_save + settle frames--> Done ("Saved!" toast for kToastFrames)
 //   Running --timeout / abort()--> Failed (toast shown briefly, then Idle)
+//   Idle --request_quit()--> Confirm ("Quit the game? [Quit] [Cancel]", on Cancel) --Quit--> Idle, Out::quit
 //
 // Guarantees 100% authentic DS save files: the game's own Save -> Yes UI performs the SRAM write.
 #pragma once
@@ -53,6 +54,7 @@ public:
         bool cancel_seq = false;    // edge: host should cancel the TouchSeq (abort/timeout)
         bool finished = false;      // edge: save completed cleanly
         bool failed = false;        // edge: save timed out or aborted
+        bool quit = false;          // edge: the player chose Quit
     };
 
     static constexpr int kDefaultTimeoutFrames = 900;  // ~15 s at 60 fps (the game's own save takes 4-5 s)
@@ -65,10 +67,20 @@ public:
     void request() {
         if (state_ == State::Confirm || state_ == State::Running) return;
         state_ = State::Confirm;
+        quitting_ = false;
         choice_ = 0;
         timer_ = 0;
         save_seen_ = false;
         settle_ = 0;
+    }
+
+    // The same question for leaving the game, on Cancel: A twice does not leave by accident. `keeps_place`: Continue
+    // will bring the player back here.
+    void request_quit(bool keeps_place) {
+        if (state_ == State::Confirm || state_ == State::Running) return;
+        request();
+        quitting_ = true, keeps_place_ = keeps_place;
+        choice_ = 1;
     }
 
     // Force-cancel from any state (e.g., scene change, game reset, quit).
@@ -100,6 +112,13 @@ public:
                 }
                 if (in.pressed & (SaveFlowKeys::kLeft | SaveFlowKeys::kRight | SaveFlowKeys::kUp | SaveFlowKeys::kDown)) {
                     choice_ = choice_ == 0 ? 1 : 0;
+                }
+                if (quitting_) {
+                    if (in.tap && (in.tap_choice == 0 || in.tap_choice == 1)) choice_ = in.tap_choice;
+                    else if (!(in.pressed & SaveFlowKeys::kA)) return out;
+                    out.quit = choice_ == 0;
+                    state_ = State::Idle;
+                    return out;
                 }
                 if (in.tap && (in.tap_choice == 0 || in.tap_choice == 1)) {
                     choice_ = in.tap_choice;
@@ -171,7 +190,12 @@ public:
     bool running() const { return state_ == State::Running; }
     bool toast_visible() const { return state_ == State::Done || state_ == State::Failed; }
     bool save_seen() const { return save_seen_; }
-    int choice() const { return choice_; }  // 0 = Save, 1 = Cancel
+    int choice() const { return choice_; }  // 0 = Save (or Quit), 1 = Cancel
+    const char* question() const { return quitting_ ? "Quit the game?" : "Save your adventure?"; }
+    const char* detail() const {
+        return !quitting_ ? "" : keeps_place_ ? "You can pick up from here next time." : "Your last save is kept.";
+    }
+    const char* yes() const { return quitting_ ? "Quit" : "Save"; }
     int timer() const { return timer_; }
     const char* toast_text() const {
         if (state_ == State::Done) return "Saved!";
@@ -185,6 +209,7 @@ public:
 
 private:
     State state_ = State::Idle;
+    bool quitting_ = false, keeps_place_ = false;
     int choice_ = 0;
     int timer_ = 0;
     bool save_seen_ = false;

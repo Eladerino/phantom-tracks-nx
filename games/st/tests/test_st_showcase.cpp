@@ -246,6 +246,21 @@ void test_menu_navigation_and_actions() {
     out = m.step(in, inv);
     CHECK(out.action == Action::OpenRailMap);
 
+    // The Save tab: Save, and Quit under it (Down and A, or a tap); opened again, back on Save.
+    m.open(Tab::Saves);
+    CHECK(m.step(in, inv).action == Action::OpenSave);
+    Menu::In move;
+    move.pressed = ntr::KeyDown;
+    m.step(move, inv);
+    CHECK(m.cursor() == 1 && m.step(in, inv).action == Action::AskQuit);
+    m.open(Tab::Saves);
+    CHECK(m.cursor() == 0);
+    in = {};
+    in.tap = true;
+    in.tap_x = button_box(Tab::Saves, 1).x + 5;
+    in.tap_y = button_box(Tab::Saves, 1).y + 5;
+    CHECK(m.step(in, inv).action == Action::AskQuit);
+
     // Tap back arrow closes menu.
     in = {};
     in.tap = true;

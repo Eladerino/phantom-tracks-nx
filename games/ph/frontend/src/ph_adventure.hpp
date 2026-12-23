@@ -88,7 +88,7 @@ const char* item_name(int item);
 const char* item_text(int item);  // a line or two about it ("\n" between lines)
 
 // What the menu asks of the game: nothing, its close, an item in hand, or one of the game's own screens.
-enum class Action : int { None, Close, Equip, DrinkPotion, OpenMap, OpenChart, OpenSlate, OpenSave };
+enum class Action : int { None, Close, Equip, DrinkPotion, OpenMap, OpenChart, OpenSlate, OpenSave, AskQuit };
 
 // Canvas geometry (640 x 360 DS pixels): shared by the drawing and the taps.
 struct Box {
@@ -98,7 +98,7 @@ struct Box {
 constexpr int kCanvasW = 640, kCanvasH = 360;
 Box tab_box(int tab);
 Box slot_box(int slot);         // Items: slot's gold frame
-Box button_box(Tab tab, int i);  // a tab's buttons (Map: 0 open; Sea Chart: 0 chart, 1 slate; Saves: 0 save)
+Box button_box(Tab tab, int i);  // a tab's buttons (Map: 0 open; Sea Chart: 0 chart, 1 slate; Saves: 0 save, 1 quit)
 Box back_box();                  // the red back arrow, bottom left
 int buttons_on(Tab tab);         // how many buttons the tab has
 

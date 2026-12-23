@@ -63,6 +63,39 @@ void test_confirm_and_cancel() {
     CHECK(sf.state() == ntr::SaveFlow::State::Idle);
 }
 
+void test_quit_question() {
+    ntr::SaveFlow sf;
+    ntr::SaveFlow::In a, left, b;
+    a.pressed = ntr::SaveFlowKeys::kA, left.pressed = ntr::SaveFlowKeys::kLeft, b.pressed = ntr::SaveFlowKeys::kB;
+    // It starts on Cancel: A keeps playing.
+    sf.request_quit(true);
+    CHECK(sf.dialog_open() && sf.choice() == 1 && std::string(sf.yes()) == "Quit");
+    CHECK(!sf.step(a).quit && !sf.active());
+    // Chosen, then A: leaves, and nothing is saved by the game.
+    sf.request_quit(true);
+    CHECK(!sf.step(left).quit && sf.choice() == 0);
+    auto out = sf.step(a);
+    CHECK(out.quit && !out.start_seq && !sf.active() && !sf.step(a).quit);
+    sf.request_quit(false);
+    CHECK(!sf.step(b).quit && !sf.active());
+    // Taps: beside the buttons nothing, Cancel closes, Quit leaves.
+    ntr::SaveFlow::In t;
+    t.tap = true;
+    sf.request_quit(false);
+    CHECK(!sf.step(t).quit && sf.dialog_open());
+    t.tap_choice = 1;
+    CHECK(!sf.step(t).quit && !sf.active());
+    sf.request_quit(false);
+    t.tap_choice = 0;
+    CHECK(sf.step(t).quit);
+    // Then Save asks its own question again.
+    sf.request();
+    CHECK(sf.choice() == 0 && std::string(sf.yes()) == "Save" && sf.step(a).start_seq);
+    // Not while a save is running.
+    sf.request_quit(true);
+    CHECK(sf.running());
+}
+
 void test_happy_path_save_complete() {
     ntr::SaveFlow sf;
     sf.request();
@@ -249,6 +282,7 @@ void test_errand_potion_and_lost() {
 
 int main() {
     test_confirm_and_cancel();
+    test_quit_question();
     test_happy_path_save_complete();
     test_timeout_and_abort_recovery();
     test_request_ignored_while_running();

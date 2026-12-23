@@ -791,6 +791,7 @@ struct Shared {
     // The quick wheel (quick_wheel.hpp): F on the keyboard is held; it is open, and the mouse moved to this window pixel.
     std::atomic<bool> wheel_key{false}, wheel_open{false}, wheel_moved{false};
     std::atomic<int> wheel_x{0}, wheel_y{0};
+    std::atomic<bool> quit_asked{false};   // the Adventure menu's Quit, answered yes: leave as the menu's Quit does
     std::atomic<bool> save_dialog{false};  // the Save question is up (save_flow.hpp): a tap is its answer
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
@@ -1907,6 +1908,7 @@ public:
                 save_open_from_bar_ = false;
             }
             if (sfout.cancel_seq) seq_.cancel(), errand_.cancel();
+            if (sfout.quit) std::fprintf(stderr, "menu: quit\n"), s_.quit_asked = true;
             if (sfout.finished || sfout.failed) std::fprintf(stderr, "save: %s (frame %llu)\n", save_flow_.toast_text(), (unsigned long long)f);
             if (was_dialog && !save_flow_.dialog_open()) {  // (closed: what is still down is not the game's)
                 s_.save_dialog = false;
@@ -2267,6 +2269,7 @@ public:
         int button = -1;
         switch (done) {
             case sc::Action::OpenSave: ask_save(showcase_from_bar_); break;
+            case sc::Action::AskQuit: ask_save(false, true); break;
             case sc::Action::DrinkPotion: drink_potion(potion_slot, showcase_inv_.hearts >= showcase_inv_.max_hearts, showcase_from_bar_); break;
             case sc::Action::OpenMap: button = st::menus::kMap; break;
             case sc::Action::OpenRailMap: button = st::menus::kRailMap; break;
@@ -2307,14 +2310,15 @@ public:
         errand_.start(ntr::BarErrand::Kind::Potion, !full);
     }
 
-    // The Save tab's Save: ask first.
-    void ask_save(bool from_bar) {
+    // The Save tab's Save, or its Quit: ask first.
+    void ask_save(bool from_bar, bool quit = false) {
         save_open_from_bar_ = from_bar;
         s_.adventure_tap = false, ntr::pad::overlay_back = false;
         s_.save_dialog = true, ntr::pad::overlay_open = true;
         overlay_last_held_ = ~0u;  // (the A that chose Save is no answer)
         save_stick_was_ = true;
-        save_flow_.request();
+        if (quit) save_flow_.request_quit(resume_);
+        else save_flow_.request();
     }
 
     void on_save(const uint8_t* data, size_t size) override {
@@ -6879,6 +6883,7 @@ int main(int argc, char** argv) {
             flush_save();
             last_flush = SDL_GetTicks();
         }
+        if (shared.quit_asked.exchange(false)) request_quit();  // (the Adventure menu's Quit)
         if (quit_deadline && (shared.resume_done.load() || SDL_GetTicks() > quit_deadline)) shared.quit = true;
     }
 

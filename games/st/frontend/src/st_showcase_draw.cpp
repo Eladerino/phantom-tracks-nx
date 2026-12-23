@@ -267,7 +267,14 @@ void draw_plain(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, co
             draw_action_tab(p, Tab::RailMap, "Rail Map", "Open the Spirit Tracks rail map.", "Open Rail Map", true);
             break;
         case Tab::Saves:
-            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Open Save", true);
+            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Save", true);
+            {
+                const Box b = button_box(Tab::Saves, 1), on = button_box(Tab::Saves, menu.cursor());
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kBtnBg);
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kWoodDark, 1.5f);
+                p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, "Quit", kPlainCream, 1);
+                p.round(float(on.x - 2), float(on.y - 2), float(on.w + 4), float(on.h + 4), 6, kPlainInk, 2.0f);
+            }
             break;
         default: break;
     }
@@ -561,17 +568,20 @@ void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, co
 }
 
 void art_page(const ArtPainter& P, Tab tab, int pic, const std::string& title, const std::string& line,
-              const std::string& button, bool usable, const Scene& sc) {
+              const std::string& button, bool usable, const Scene& sc, int chosen = 0) {
     P.cloth(16, 36, 624, 320);
     P.panel(28, 46, 612, 312);
     P.banner(200, 58, 440, 86, shown_place(sc.place).empty() ? title : shown_place(sc.place), kGold);
     const Art::Piece& p = P.art.piece(pic);
-    if (!p.empty()) P.center(pic, 320, 160, std::min(2.0f, 120.0f / float(std::max(p.w, p.h))));
-    P.text(320, 236, line, kCream, 1);
-    const Box b = button_box(tab, 0);
-    P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), button, usable ? kCream : kDim);
-    P.corners(b, 4);
-    P.hints({{"A", "Open"}, {"L R", "Tabs"}, {"B", "Close"}});
+    const bool saves = tab == Tab::Saves;  // (two buttons: Save and Quit)
+    if (!p.empty()) P.center(pic, 320, saves ? 132 : 160, std::min(2.0f, (saves ? 80.0f : 120.0f) / float(std::max(p.w, p.h))));
+    P.text(320, saves ? 190 : 236, line, kCream, 1);
+    for (int i = 0; i < buttons_on(tab); i++) {
+        const Box b = button_box(tab, i);
+        P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), i ? "Quit" : button, usable ? kCream : kDim);
+    }
+    P.corners(button_box(tab, chosen), 4);
+    P.hints({{"A", !saves ? "Open" : chosen ? "Quit" : "Save"}, {"L R", "Tabs"}, {"B", "Close"}});
 }
 
 // The atlas given to the presenter, the first time and again after its context went.
@@ -612,7 +622,7 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
             break;
         case Tab::Saves:
             art_page(P, Tab::Saves, kPicTabSave, "Save", "Saves with the game's own save screen.", "Save", true,
-                     scene);
+                     scene, menu.cursor());
             break;
         default: break;
     }

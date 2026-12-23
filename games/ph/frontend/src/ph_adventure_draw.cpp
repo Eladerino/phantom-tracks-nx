@@ -458,16 +458,18 @@ void draw_sea(const Painter& P, const Menu& m, const Inventory& inv, const Scene
     P.hints({{{"A"}, "Open"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
 }
 
-void draw_saves(const Painter& P) {
+void draw_saves(const Painter& P, int chosen) {
     P.sand_frame(16, 36, 624, 320);
     P.panel(150, 80, 490, 290);
     P.plank(200, 100, 440, 124, "Save your adventure");
-    P.text(320, 150, "Saves with the game's own save screen,", kGold, 1);
-    P.text(320, 166, "as the Menu bar's Save button does.", kGold, 1);
-    const Box b = button_box(Tab::Saves, 0);
-    P.plank(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), "Save");
-    P.corners(b, 5);
-    P.hints({{{"A"}, "Save"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
+    P.text(320, 146, "Saves with the game's own save screen,", kGold, 1);
+    P.text(320, 162, "as the Menu bar's Save button does.", kGold, 1);
+    for (int i = 0; i < buttons_on(Tab::Saves); i++) {
+        const Box b = button_box(Tab::Saves, i);
+        P.plank(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), i ? "Quit" : "Save");
+    }
+    P.corners(button_box(Tab::Saves, chosen), 5);
+    P.hints({{{"A"}, chosen ? "Quit" : "Save"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
 }
 
 // The atlas given to the presenter, the first time and again after its context went.
@@ -496,7 +498,7 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
         case Tab::Collection: draw_collection(P, inv); break;
         case Tab::Map: draw_map(P, inv, scene); break;
         case Tab::SeaChart: draw_sea(P, menu, inv, scene); break;
-        case Tab::Saves: draw_saves(P); break;
+        case Tab::Saves: draw_saves(P, menu.cursor()); break;
         default: break;
     }
 }

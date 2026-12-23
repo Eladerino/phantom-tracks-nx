@@ -141,15 +141,15 @@ Box button_box(Tab tab, int i) {
     switch (tab) {
         case Tab::Map: return {416, 268, 180, 24};
         case Tab::SeaChart: return i == 0 ? Box{344, 276, 124, 24} : Box{476, 276, 124, 24};
-        case Tab::Saves: return {230, 210, 180, 28};
+        case Tab::Saves: return {230, 200 + i * 40, 180, 28};
         default: return {};
     }
 }
 Box back_box() { return {16, 322, 28, 32}; }
 int buttons_on(Tab tab) {
     switch (tab) {
-        case Tab::Map:
-        case Tab::Saves: return 1;
+        case Tab::Map: return 1;
+        case Tab::Saves:
         case Tab::SeaChart: return 2;
         default: return 0;
     }
@@ -171,6 +171,7 @@ void Menu::open(Tab tab) {
     open_ = true;
     tab_ = tab;
     repeat_ = 0, held_dir_ = 0;
+    cursor_[size_t(Tab::Saves)] = 0;  // (never left on Quit)
 }
 
 void Menu::move(int dir, bool at_sea) {
@@ -188,6 +189,7 @@ void Menu::move(int dir, bool at_sea) {
             c = kStart[nr] + std::min(col, kLen[nr] - 1);
         }
     } else if (const int n = buttons_on(tab_); n > 1) {
+        if (tab_ == Tab::Saves && (dir == 1 || dir == 2)) dir += 2;  // (one under the other)
         if (dir == 3) c = (c + n - 1) % n;
         else if (dir == 4) c = (c + 1) % n;
     }
@@ -212,7 +214,7 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool at_sea) {
                 if (c == 0) out.action = Action::OpenChart;
                 else if (at_sea && inv.has(kCycloneSlate)) out.action = Action::OpenSlate;
                 break;
-            case Tab::Saves: out.action = Action::OpenSave; break;
+            case Tab::Saves: out.action = c == 1 ? Action::AskQuit : Action::OpenSave; break;
             default: break;
         }
     };

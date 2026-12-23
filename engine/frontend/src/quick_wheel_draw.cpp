@@ -86,15 +86,18 @@ void draw_save_overlay(GlPresenter& gl, int win_w, int win_h, const SaveFlow& fl
         const SaveLayout l = save_layout(win_w, win_h);
         draw_card(gl, l.x, l.y, l.w, l.h, 8.0f * l.scale,
                   argb(246, 36, 28, 20), argb(255, 217, 184, 97), 2.0f * l.scale);
-        gl.ui_text(l.x + l.w * 0.5f, l.y + 32.0f * l.scale, 16.0f * l.scale, "Save your adventure?",
+        const std::string detail = flow.detail();
+        gl.ui_text(l.x + l.w * 0.5f, l.y + (detail.empty() ? 32.0f : 24.0f) * l.scale, 16.0f * l.scale, flow.question(),
                    argb(255, 255, 245, 220), 1);
+        if (!detail.empty())
+            gl.ui_text(l.x + l.w * 0.5f, l.y + 45.0f * l.scale, 11.0f * l.scale, detail, argb(255, 214, 200, 168), 1);
 
         const bool save_sel = flow.choice() == 0;
         draw_card(gl, l.save_x, l.save_y, l.btn_w, l.btn_h, 6.0f * l.scale,
                   save_sel ? argb(246, 86, 72, 28) : argb(240, 52, 42, 30),
                   save_sel ? argb(255, 255, 220, 76) : argb(255, 166, 148, 97),
                   (save_sel ? 2.2f : 1.0f) * l.scale);
-        gl.ui_text(l.save_x + l.btn_w * 0.5f, l.save_y + l.btn_h * 0.5f, 15.0f * l.scale, "Save",
+        gl.ui_text(l.save_x + l.btn_w * 0.5f, l.save_y + l.btn_h * 0.5f, 15.0f * l.scale, flow.yes(),
                    argb(255, 255, 245, 214), 1);
 
         const bool cancel_sel = flow.choice() == 1;
