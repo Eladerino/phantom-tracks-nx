@@ -18,7 +18,8 @@ final class VehicleMap {
             {"Fire the cannon", "south", "9"}, {"Rail map (route)", "north", "21"}};
     private static final String[][] BOAT_ACTIONS = {
             {"Go", "none", "82"}, {"Stop", "none", "81"}, {"Jump", "west", "44"}, {"Fire the cannon", "south", "9"},
-            {"Sea chart (draw a route)", "north", "21"}};
+            {"Sea chart (draw a route)", "north", "21"}, {"Steer left (free sailing)", "none", "80"},
+            {"Steer right (free sailing)", "none", "79"}};
 
     final int set;
     final String[] pad;

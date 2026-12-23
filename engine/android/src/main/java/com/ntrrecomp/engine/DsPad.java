@@ -698,11 +698,31 @@ public final class DsPad extends View {
     private int screenPolls;
     private boolean away;
 
+    // At sea in Phantom Hourglass, a wide picture has the game's lever, Route and Menu button under these: a group that
+    // covers one of them is away as a whole, so a tap on Stop stops the ship. Beside the picture they stay.
+    private static final int VEHICLE_BOAT = 1;  // ntr::VehicleMode::Boat
+    private boolean atSea;
+
+    private boolean coversShip(String group) {
+        final float ds = pictureScale(), wide = pictureWidth();
+        for (Control c : controls)
+            if (group.equals(c.group) && visible(c) && ShipButtons.covers(cx(c), cy(c), radius(c) * HIT_GROW,
+                    (getWidth() - wide) / 2f, (getHeight() - 192f * ds) / 2f, wide, ds)) return true;
+        return false;
+    }
+
     private boolean away(Control c) {
+        if (atSea && !portrait() && !bothShown && ("face".equals(c.group) || "startselect".equals(c.group))
+                && coversShip(c.group)) return true;
         return away && (c.kind == KIND_DPAD || "face".equals(c.group) || "shoulders".equals(c.group));
     }
 
     private void pollScreen() {
+        final boolean sea = NativeInput.nativeVehicleMode() == VEHICLE_BOAT;
+        if (sea != atSea && (!sea || (fingers.size() == 0 && !stick.held()))) {  // (never while a control is held)
+            atSea = sea;
+            invalidate();
+        }
         final boolean on = hideInMenus() && NativeInput.nativeStylusScreen();
         screenPolls = on ? Math.min(AWAY_POLLS, screenPolls + 1) : 0;
         final boolean now = on && (away || (screenPolls >= AWAY_POLLS && fingers.size() == 0 && !stick.held()));

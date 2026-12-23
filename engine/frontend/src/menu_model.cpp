@@ -240,6 +240,14 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                              {tr("Normal", "Normal"), tr("Inverted", "Invertida")},
                              s.sea_cam_invert ? 1 : 0,
                              tr("Which way the camera turns at sea.", "Hacia dónde gira la cámara en el mar.")));
+        r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
+                   !s.europe && s.free_sailing,
+                   s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
+                                 "Dirige el barco directamente en el mar. Solo edición EE. UU.: modo ruta clásica en esta ROM europea.")
+                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart (classic route mode when off).",
+                                 "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica (modo ruta clásica si está desactivado)."));
+        if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
+        out.push_back(std::move(r));
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
@@ -1156,6 +1164,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.sail_speed = c;
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
+        case kRowFreeSailing:
+            if (c == 1 && s.europe) return MenuResult::None;
+            s.free_sailing = c == 1;
+            break;
         case kRowFreeCam:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_cam = c == 1;

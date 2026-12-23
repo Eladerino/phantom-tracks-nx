@@ -170,7 +170,18 @@ screen, which is answered for you. "Saved!" shows once it is done.
 
 ## Phantom Hourglass: the ship
 
-There is no free steering. The ship follows the route you draw on the sea chart.
+With Free sailing on (Game menu, USA release only), the ship goes where you point the left stick. Go sets off without
+drawing a route: the chart comes up for a moment, then the ship is yours. Let go of the stick and it holds its course.
+The view comes round behind it. Land, rocks, enemies, cyclones and harbours work as they always have, and the ship
+sails on by itself into the next sea.
+
+On the chart, click a harbour's anchor, or go between them with D-pad Left and Right and press A, and the ship sails
+there by itself, round land and rocks. Push the stick to take over. You can still draw your own route from the ship.
+
+On a phone with a wide picture, the on-screen A B X Y, Start and Select step aside at sea where they would cover the
+Go / Stop lever, Route or Menu.
+
+With Free sailing off, or on other releases, the ship only follows the route you draw on the sea chart.
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
@@ -178,9 +189,10 @@ There is no free steering. The ship follows the route you draw on the sea chart.
 | Stop | LT | Down |
 | Jump | Left face button | Space |
 | Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the sea; hold to keep firing |
-| Move the crosshair | Left stick | Move the mouse |
+| Steer (free sailing) | Left stick | Left and Right |
+| Move the crosshair | Left stick; right stick with free sailing | Move the mouse |
 | Sea chart | Top face button (Y) | R, or click Route |
-| Camera | Right stick | Hold the right mouse button and move |
+| Camera | Right stick (free sailing: push the crosshair past the screen's edge) | Hold the right mouse button and move |
 
 The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
 stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
@@ -292,7 +304,7 @@ mouse, without the suite letter shortcuts.
 - **On foot:** the 12 DS buttons, on the gamepad and the keyboard, plus the blow, lid and
   Zelda keys. In game under Controls, or in the suite launcher's Controller mapping. Guide,
   L3 and R3 stay reserved, and sticks and triggers are not DS-bindable.
-- **Train and Boat:** their actions (seven for the train, five for the ship; Go, Stop and the lever are always on the
+- **Train and Boat:** their actions (seven for each; Go, Stop and the lever are always on the
   triggers too), gamepad and keyboard in the suite launcher's Controller mapping, the gamepad's on the phone under
   Controls, Gamepad buttons. Sticks, triggers and the mouse camera stay fixed. While you are
   driving, a vehicle button wins over the on-foot map.
