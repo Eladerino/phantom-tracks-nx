@@ -717,80 +717,6 @@ void test_item_hold_toggle() {
     CHECK(!h.latched() && held == 0);
 }
 
-void test_kb_aim_all_profiles_and_target_cycle() {
-    // 1. Radial: kb_x/kb_y steers aim and sets suppress_move even with pen up.
-    {
-        Rig r;
-        r.ctx = radial_ctx();
-        AimRaw raw;
-        raw.kb_x = 1.0f;
-        AimOut o = r.run(raw);
-        CHECK(r.aim.kb_mode() && o.suppress_move);
-        CHECK(std::fabs(o.hud.x - 168.0f) < 0.5f && std::fabs(o.hud.y - 96.0f) < 0.5f);
-        raw.rt = 1.0f;
-        o = r.run(raw);
-        CHECK(o.touch.on && o.touch.x > 160);
-    }
-    // 2. Path: kb_x/kb_y draws from Link and suppresses walk.
-    {
-        Rig r;
-        r.ctx = path_ctx();
-        AimRaw raw;
-        raw.rt = 1.0f;
-        raw.kb_y = -1.0f;
-        auto f = r.run(raw, 10);
-        CHECK(r.aim.kb_mode() && f.back().suppress_move);
-        CHECK(f.back().touch.on && f.back().touch.y < 110);
-    }
-    // 3. Reticle: kb_x/kb_y moves reticle and suppresses walk.
-    {
-        Rig r;
-        r.ctx = reticle_ctx();
-        r.tune.reticle_speed = 4.0f;
-        AimRaw raw;
-        raw.kb_x = -1.0f;
-        auto f = r.run(raw, 5);
-        CHECK(r.aim.kb_mode() && f.back().suppress_move);
-        CHECK(f.back().hud.x < 144.0f);
-    }
-    // 4. Brush: kb_x/kb_y steers reticle/painting and suppresses walk.
-    {
-        Rig r;
-        r.ctx = brush_ctx();
-        r.tune.reticle_speed = 4.0f;
-        AimRaw raw;
-        raw.rt = 1.0f;
-        raw.kb_y = 1.0f;
-        auto f = r.run(raw, 8);
-        CHECK(r.aim.kb_mode() && f.back().suppress_move);
-        CHECK(f.back().touch.on && f.back().touch.y > 105);
-    }
-    // 5. Smart initial aim uses nearest target when targets exist, and Shift/G cycles sorted by distance/angle.
-    {
-        Rig r;
-        r.ctx = radial_ctx();
-        r.ctx.target_count = 3;
-        // Far right (dist 80), near down (dist 30), near up (dist 30 -> smaller angle -pi/2 < +pi/2)
-        r.ctx.target_x[0] = 208, r.ctx.target_y[0] = 96;
-        r.ctx.target_x[1] = 128, r.ctx.target_y[1] = 126;
-        r.ctx.target_x[2] = 128, r.ctx.target_y[2] = 66;
-        AimRaw raw;
-        AimOut o = r.run(raw);
-        // Nearest (tie-broken by angle: up at -pi/2 before down at +pi/2)
-        CHECK(std::fabs(o.hud.x - 128.0f) < 1.0f && o.hud.y < 96.0f);
-        raw.cycle_target_pressed = true;
-        o = r.run(raw);
-        CHECK(r.aim.target_index() == 0 && o.hud.y < 96.0f);  // first sorted: up
-        CHECK(r.aim.kb_mode() && o.suppress_move);
-        o = r.run(raw);
-        CHECK(r.aim.target_index() == 1 && o.hud.y > 96.0f);  // second sorted: down
-        o = r.run(raw);
-        CHECK(r.aim.target_index() == 2 && o.hud.x > 128.0f);  // third sorted: far right
-        o = r.run(raw);
-        CHECK(r.aim.target_index() == 0 && o.hud.y < 96.0f);  // wraps around
-    }
-}
-
 }  // namespace
 
 int main() {
@@ -818,7 +744,6 @@ int main() {
     test_brush_paints_and_lifts();
     test_brush_self_lift_and_b();
     test_item_hold_toggle();
-    test_kb_aim_all_profiles_and_target_cycle();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

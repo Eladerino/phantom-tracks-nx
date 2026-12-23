@@ -6,11 +6,9 @@ the ship and train controls on.
 
 A few things to know first:
 
-- **Semantic-first input (Zero-Pointer default):** Gamepad, keyboard, mouse, and touch act directly
-  on menus, choices, items, vehicles, charts, and mini-games without simulating a DS stylus in
-  normal play. The legacy **Virtual stylus** setting defaults to **Fallback** (`Off` / `Fallback` /
-  `Always`), activating only on genuinely unmapped screens (e.g. door-drawing puzzles, Cyclone Slate
-  glyphs, or unmapped non-USA screens).
+- **The mouse is always the stylus.** Left-click and drag on the touch screen whenever a screen
+  has no button scheme, or whenever you just prefer it. Charts, notes, fishing, the Ghost Ship
+  wheel and the Collection all work this way.
 - **Controls: Auto** turns the controller pointer and the D-pad selectors on only while a
   gamepad is connected. Set Controls to Controller to use them from the keyboard, or Touch to
   turn them off.
@@ -38,7 +36,7 @@ Fixed gamepad inputs, never remapped:
 
 | Input | Does |
 |---|---|
-| Left stick | Move, pointer, selectors, cannon sight |
+| Left stick | Move, pointer, selectors, cannon crosshair |
 | Right stick | Summon and move the pointer, aim items, vehicle camera |
 | LT / RT | Item actions, vehicle speed steps |
 | L3 | Swap screens (map peek in Single layout); hold to show or hide the minimap |
@@ -82,8 +80,6 @@ keys.
 | L or R held | Hold the equipped item ready (see Items) |
 | Start (gamepad) | The game's Menu button, and DS Start |
 | D-pad Up (gamepad), V (keyboard), or a click on the Menu button | The Adventure menu, while it is on (see below) |
-| D-pad Down (gamepad), Tab (keyboard) | Hold to open the Item/Potion Quick-Wheel (stick or mouse picks; release equips or drinks) |
-| D-pad Left / Right (gamepad) | Quick-cycle unlocked equipped items on foot (when enabled, default on) |
 | Select, or Select + Up | Collection |
 | Select + Down | Map |
 | Select + Left or Right | The game's other D-pad screens |
@@ -93,29 +89,32 @@ sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
-Phantom Hourglass only: in the Temple of the Ocean King lobby, `L` cycles the checkpoint floor;
-when the floor-picker screen is open, D-pad/stick/arrows + `A`/`B` (or a mouse click) select a floor.
+Phantom Hourglass only: L in the Temple of the Ocean King lobby cycles the checkpoint floor.
 Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
 on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
 other rooms built for the DS's own view.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
-Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand, drinks a filled potion, or
-opens the game's map, chart, Cyclone Slate or native Save confirmation (`Save` / `Cancel`), and B, Start, V or the phone's Back closes it.
+Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
+opens the game's map, chart, Cyclone Slate or save screen, and B, Start, V or the phone's Back closes it.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
 
-### Pointer, choices, shops and menu bars
+### Pointer, choices and shops
 
-With **Virtual stylus: Fallback** (default), the legacy pointer activates only on unmapped screens
-(such as door-drawing puzzles or Cyclone Slate glyphs) — never during normal play. When it is up,
-sticks or D-pad move it, A touches or drags, and B taps the back arrow. Set **Virtual stylus** to
-**Always** to restore right-stick summoning everywhere, or **Off** to disable it completely.
+Where the touch screen has to be played, a pointer appears: sticks or D-pad move it, A touches
+or drags (hold to draw), B taps the back arrow. Pushing the right stick summons it in ordinary
+play where that is allowed; B or a short idle dismisses it.
 
-Conversation choices in both games: D-pad or left stick highlights, A chooses, mouse hovers and
-clicks. Both Phantom Hourglass and Spirit Tracks provide D-pad/stick/keyboard/mouse-click selectors
-for shops, menu bars, and items bars (A to tap/buy, B for Quit/Close).
+Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
+Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
+close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
+then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector
+on its menu bar, on land and on the train, right- or left-handed: it starts on the item in hand, the D-pad moves, A
+taps, B closes the bar. On land the right stick brings the pointer there instead. Other releases play their bar with the
+pointer or the mouse. The mouse moves these highlights too: pointing at a button highlights it, a click taps it,
+and a mouse left still does not take the highlight from the D-pad.
 
 The optional action prompt (off by default) only labels what A will do. It changes no controls.
 
@@ -126,10 +125,8 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 - **Use:** RT, A, or left mouse button
 - **Quick action:** LT or right mouse button
 - **Cancel:** B
-- **Aim:** right stick, mouse position, or **keyboard movement keys (Arrows / WASD)** while L or R
-  is held (movement is suppressed while aiming in keyboard mode). With no direction pressed, aim
-  starts along Link's facing or the nearest target; **`Shift` or `G`** cycles targets by
-  angle/distance (never colliding with `Tab`).
+- **Aim:** right stick, or the mouse position. The keyboard alone has no aim direction, so
+  pair it with the mouse
 
 | Item | Control |
 |---|---|
@@ -141,37 +138,29 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 | Shovel | Short-range reticle, tap Use to dig |
 | Whirlwind | Aim, hold Use, release. The blow is supplied for you |
 | Sand Rod | Hold Use to paint, move the stick or mouse, release. Quick lifts Link himself |
-| Potions and anything else | Quick-Wheel (`D-pad Down` / `Tab`), Adventure menu, or Items bar |
+| Potions and anything else | Pointer or mouse |
 
-## Phantom Hourglass: the ship & mini-games
+## Phantom Hourglass: the ship
 
-With **Free sailing** on (default on USA), steer the ship directly with the left stick or `A`/`D`
-(`Left`/`Right`) and aim the cannon with the right stick or mouse. The camera gently auto-aligns
-behind the stern while cruising and orbits freely while holding LB / right-click. Toggle Free
-sailing off in Settings for classic route-only sailing.
+There is no free steering. The ship follows the route you draw on the sea chart.
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
-| Steer (Free sailing) | Left stick X | Left / Right or A / D |
-| Throttle / Go / Stop | RT / LT | W / S or Up / Down |
+| Go | RT | Up |
+| Stop | LT | Down |
 | Jump | Left face button | Space |
-| Fire the cannon | Bottom face button, at the sight | F, or left-click the sea |
-| Move the sight | Right stick (Free sailing) / Left stick (route mode) | Move the mouse cursor |
-| Sea chart | Top face button | R, or click Route |
-| Camera | Right stick (route mode) / LB + stick (Free sailing) | Hold the right mouse button and move |
+| Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the sea; hold to keep firing |
+| Move the crosshair | Left stick | Move the mouse |
+| Sea chart | Top face button (Y) | R, or click Route |
+| Camera | Right stick | Hold the right mouse button and move |
 
-On the **Sea Chart**, click an island (or select with D-pad/stick/arrows + `A`/`Enter`) to set an
-autopilot course and close the chart. Dragging with the mouse/touch (or toggling Draw Notes) passes
-through to freehand stylus drawing.
+The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
+stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
+at the pointer, or straight ahead without one.
 
-### Phantom Hourglass mini-games
-
-| Mini-game | Control |
-|---|---|
-| Ghost Ship chase steering wheel | Left stick X / Left-Right / A-D drives a smooth circular drag around the wheel (or the direct heading hook when available) |
-| Fishing | Left stick / D-pad / arrows / mouse X-Y pulls the rod & sets tension; A / Space / left-click sets the hook and reels |
-| Salvage arm | Stick steers the slider directly on USA; smooth relative stick/arrow steering fallback on other regions (no pointer needed) |
-| Temple of the Ocean King floor picker | `L` in the lobby cycles floors; when the floor picker is open, D-pad/stick/arrows + A/B or mouse click selects a floor |
+On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
+The salvage arm slider is on either stick on the USA release, and a mouse drag elsewhere.
+Fishing and the Ghost Ship wheel are stylus screens: mouse or pointer, no special buttons.
 
 ## Spirit Tracks: the train
 
@@ -181,10 +170,14 @@ through to freehand stylus drawing.
 | Slow down, reverse | LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
 | Whistle | Hold the left face button | Hold Space |
-| Cannon | Left stick aims, A fires | Move mouse + left-click, or F |
+| Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the view; hold to keep firing |
+| Move the crosshair | Left stick | Move the mouse |
 | Camera | Right stick | Hold the right mouse button and move |
 | Boost | Hold L or R, both for more | Hold Q or W, both for more |
-| Route map (auto-route) | Y to open, pick station + A | R to open, click station (drag to draw) |
+| Route map | Top face button (Y) | R, or click Route |
+
+The mouse still works the lever, the whistle's cord, the rail switch, Menu and Route as the stylus does: a press that
+starts on one of them drags it, anywhere else it fires.
 
 Braking stops at Stop before Reverse (press again after a short pause), and on the USA release
 a track switch can be chosen before the fork; pressing the same direction again cancels it.
@@ -271,8 +264,9 @@ mouse, without the suite letter shortcuts.
 - **On foot:** the 12 DS buttons, on the gamepad and the keyboard, plus the blow, lid and
   Zelda keys. In game under Controls, or in the suite launcher's Controller mapping. Guide,
   L3 and R3 stay reserved, and sticks and triggers are not DS-bindable.
-- **Train and Boat:** their actions each (including Fire and Route on both games; Go, Stop and the lever are always on the triggers too), gamepad and keyboard, in the suite launcher's
-  Controller mapping only. Sticks, triggers and the mouse camera stay fixed. While you are
+- **Train and Boat:** their actions (seven for the train, five for the ship; Go, Stop and the lever are always on the
+  triggers too), gamepad and keyboard in the suite launcher's Controller mapping, the gamepad's on the phone under
+  Controls, Gamepad buttons. Sticks, triggers and the mouse camera stay fixed. While you are
   driving, a vehicle button wins over the on-foot map.
 - Binding something already in use swaps the two, so nothing is lost. Reset rows put the
   on-foot map, the keyboard, or one vehicle set back to default.
