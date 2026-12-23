@@ -114,7 +114,9 @@ void main() {
         vec3 sum = vec3(0.0);
         for (int i = -4; i <= 4; i++) sum += texture(uTex, vec3(x, clamp(vUV.y + float(i) * 3.0 * uRect.z, v0, v1), uLayer)).rgb;
         // (at the edge itself its smoothing mixes the scene and the backdrop: any mix of the two, but not the HUD over it)
-        vec3 e = sum / 9.0, d = a - e;
+        vec3 e = sum / 9.0;
+        e.rg = min(e.rg, vec2(1.0, 1.25) * e.b);  // (always the sea's blues: a fish's yellow eye at the edge is not carried on)
+        vec3 d = a - e;
         float t = clamp(dot(c - e, d) / max(dot(d, d), 0.0001), 0.0, 1.0);
         vec3 mixed = e + d * t;
         // (the backdrop, as the floor's haze darkens it, or with a fish's white jet over it)
