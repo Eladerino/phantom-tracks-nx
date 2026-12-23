@@ -110,7 +110,11 @@ play where that is allowed; B or a short idle dismisses it.
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
-then A to Buy, B for Quit; after a purchase A or B turns the item-get pages); its bars use the pointer or mouse for now.
+then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector
+on its menu bar, on land and on the train, right- or left-handed: it starts on the item in hand, the D-pad moves, A
+taps, B closes the bar. On land the right stick brings the pointer there instead. Other releases play their bar with the
+pointer or the mouse. The mouse moves these highlights too: pointing at a button highlights it, a click taps it,
+and a mouse left still does not take the highlight from the D-pad.
 
 The optional action prompt (off by default) only labels what A will do. It changes no controls.
 

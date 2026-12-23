@@ -1,174 +1,114 @@
 // Spirit Tracks's touch-screen menu bars, for the touch menus' selector (menu_select.hpp).
 //
-// Static verification status (zeldaret-st / games/st):
-// - Logical button IDs and bar dispatch ARE verified in zeldaret-st:
-//   - include/Unknown/Common.hpp: BTN_ID_MENU_OPEN (0x2D)..BTN_ID_MENU_CLOSE_TOP (0x3D) — Close Bottom/Top,
-//     Whirlwind, Boomerang, Whip, Bow, Bombs, Sand Rod, Potion Slots 1-2, Save, Map, Collection, Rail Map, Pan Flute.
-//   - src/024_MainGame/Game/AdventureModeManager_184_024.cpp: opens ov010 bar managers (func_ov010_020b6520 on land,
-//     func_ov010_020b65fc on train, func_ov010_020b88c4).
-// - Exact OAM sprite (palette, x, y, w, h) anchors CANNOT be derived statically because ov010 is not decompiled in
-//   zeldaret-st (and PH-PC-Recomp/runtime/src/assist_st.c uses pixel-hue clustering rather than OAM anchors).
-// - Therefore, all panels below are left dormant (empty `buttons`) and `all()` returns `{}` so `MenuSelect` safely
-//   activates nothing until live OAM measurements are captured ("A screen with no matching bar gets no selector").
+// Spirit Tracks draws its bars on a background, not with sprites, so a bar cannot be told by its picture in OAM as
+// Phantom Hourglass's are. The game's own bar object is read instead: overlay 10 (ov010) has one for the land bar and
+// one for the train's, at fixed places, each with a list of its buttons. A button holds its id, the box the game
+// itself hit-tests a touch against, and whether it is there and can be used (an item not found yet, and the Map
+// greyed in the Tower of Spirits, are not). So the boxes are the game's for either hand - the left-handed bar is not the
+// right-handed one mirrored: its icons keep their order.
 //
-// How to measure with a live ROM (1-minute capture):
-// 1. Run with `ST_PAD_DEBUG=1` (or create `pad-debug.txt` in the data dir) with a controller connected and
-//    "Choices with D-pad" enabled.
-// 2. Open the land Menu bar, Items bar, and Train Menu bar one by one on the touch screen.
-// 3. Read the `pad: menu sprites <hash> seq <n>, <count>: [a0 a1 a2 (x,y wxh) p<pal> ...]` lines from the log.
-// 4. Populate each `MenuPanel`'s `ObjAnchor` boxes and palettes below, add them to `all()`, and add synthetic
-//    verification cases to `games/st/tests/test_menus.cpp`.
+// Read from the USA release running (land and train, right- and left-handed). The other releases have ov010
+// elsewhere, and nothing here is checked on them: usable() is false there, and the pointer and the mouse play their
+// bars as before.
+//   land:  one panel of two rows. Above: two potions, Whirlwind, Boomerang, Whip, Bow, Bombs, Sand Rod, Spirit
+//          Flute. Below: Save, Collection, Map, Rail Map, the close arrow. The Menu button, on top, closes it too.
+//   train: Save, Collection, Map, Rail Map, the close arrow, and the Menu button. (Route is not on the bar.)
 #pragma once
 
 #include <cstdint>
-#include <vector>
+#include <string>
 
 #include "menu_select.hpp"
 
 namespace st::menus {
 
-// Region-agnostic logical bar adapter (for ov010 manager hooks once struct offsets are verified on a live ROM).
-enum class BarKind : uint8_t { None, LandMenu, TrainMenu, Items };
-
-enum class BtnId : uint8_t {
-    CloseBottom = 0x2E,
-    Whirlwind = 0x2F,
-    Boomerang = 0x30,
-    Whip = 0x31,
-    Bow = 0x32,
-    Bombs = 0x33,
-    SandRod = 0x34,
-    Potion1 = 0x35,
-    Potion2 = 0x36,
-    Save = 0x37,
-    Map = 0x38,
-    Collection = 0x39,
-    RailMap = 0x3A,
-    Route = 0x3B,
-    PanFlute = 0x3C,
-    CloseTop = 0x3D,
+// The ids of the bars' buttons (zeldaret/st include/Unknown/Common.hpp BTN_ID_*; each seen in the running game's lists).
+enum BtnId : int {
+    kCloseBottom = 0x2F,
+    kWhirlwind = 0x30,  // the items: in the order of the game's ItemFlag (st_aim.hpp)
+    kBoomerang = 0x31,
+    kWhip = 0x32,
+    kBow = 0x33,
+    kBombs = 0x34,
+    kSandRod = 0x35,
+    kPotion1 = 0x36,
+    kPotion2 = 0x37,
+    kSave = 0x38,
+    kMap = 0x39,
+    kCollection = 0x3A,
+    kRailMap = 0x3B,
+    kFlute = 0x3C,
+    kCloseTop = 0x3D,  // the Menu button, while the bar is open
 };
 
-constexpr uint32_t btn_bit(BtnId id) { return 1u << (uint32_t(id) - uint32_t(BtnId::CloseBottom)); }
-
-// Mirrors a horizontal box [x, x + w] across the 256 px DS touch screen for left-handed saves (matches st_train.cpp).
-inline float mx(bool left_handed, float x, float w) { return left_handed ? 255.0f - (x + w) : x; }
-
-inline ntr::ChoiceBox bar_box(bool left_handed, float x, float y, float w, float h) {
-    const float x0 = mx(left_handed, x, w);
-    return {x0, y, x0 + w, y + h};
-}
-
-struct LogicalBarState {
-    bool valid = false;
-    BarKind kind = BarKind::None;
-    bool left_handed = false;
-    uint32_t visible_mask = 0;  // bitmask of btn_bit(BtnId)
-    int equipped_id = -1;       // BtnId of currently equipped item (Items bar initial focus)
+// Where ov010 has its two bars, and the vtable each holds at + 0 while it exists (the USA release).
+struct Bars {
+    uint32_t land = 0x020B929C, land_vtable = 0x020B8D70;
+    uint32_t train = 0x020B8E6C, train_vtable = 0x020B8D30;
 };
+inline bool usable(const std::string& game_code, int revision) { return game_code == "BKIE" && revision == 0; }
 
-// A button whose picture is its box: highlighted and tapped there.
-inline ntr::MenuButton button(int palette, float x, float y, float w, float h, bool required = false,
-                              bool back = false) {
-    ntr::MenuButton b;
-    b.shows = {palette, x, y, w, h};
-    b.box = b.shows.box();
-    b.required = required, b.back = back;
-    return b;
+constexpr int kUiMenuBar = 6;  // the touch-screen UI (st::ui_mode) while a bar is open and at rest (-1: it slides)
+
+// A bar is on its way in: no UI is shown, and the next one is the bar (+ 8 of the UI's state; `state` is where the
+// game keeps the pointer to it, st::mode_addresses().ui).
+template <typename Peek>
+bool opening(const Peek& peek32, uint32_t state, int ui) {
+    return ui == -1 && int(peek32(peek32(state) + 8)) == kUiMenuBar;
 }
 
-// Land Menu bar (Save, Collection, Map, Rail Map, Pan Flute, Close): dormant until OAM anchors are measured via ST_PAD_DEBUG.
-inline ntr::MenuPanel land_menu() {
-    ntr::MenuPanel p;
-    p.name = "Menu";
+// The two panels, to tell them apart: their buttons are the game's, read each frame.
+inline const ntr::MenuPanel& land_panel() {
+    static const ntr::MenuPanel p = [] { ntr::MenuPanel q; q.name = "Menu"; return q; }();
+    return p;
+}
+inline const ntr::MenuPanel& train_panel() {
+    static const ntr::MenuPanel p = [] { ntr::MenuPanel q; q.name = "Train menu"; return q; }();
     return p;
 }
 
-// Train Menu bar (Save, Collection, Rail Map, Map, Route, Pan Flute, Close): dormant until measured via ST_PAD_DEBUG.
-inline ntr::MenuPanel train_menu() {
-    ntr::MenuPanel p;
-    p.name = "Train menu";
-    return p;
-}
-
-// Items bar (two potion slots, equipped item slots, Close): dormant until measured via ST_PAD_DEBUG.
-inline ntr::MenuPanel items() {
-    ntr::MenuPanel p;
-    p.name = "Items";
-    return p;
-}
-
-// Builds a MenuMatch directly from logical ov010 bar state and left-handed mirroring.
-// Land Menu coordinates match ST's verified main.cpp constants (kBarSaveX=29, kBarCollection=58..112,
-// kBarMapX=140, kBarRailMapX=191, kMenuButtonX=227, row y=158..192).
-inline ntr::MenuMatch build_logical_bar(const LogicalBarState& st) {
+// The bar open now, its buttons in `out` (each target's id its BtnId): false, and nothing in `out`, if none is, or if
+// the memory does not read as one (never a guess). `ui`: st::ui_mode; `equipped`: the item in hand (ItemFlag, -1
+// none), where the highlight starts; without one, on Save. The Menu button is left out: B and the close arrow do the
+// same, and the mouse still clicks it.
+template <typename Peek>
+bool read_bar(const Peek& peek32, int ui, int equipped, ntr::MenuMatch& out, const Bars& bars = {}) {
+    out = {};
+    if (ui != kUiMenuBar) return false;
+    // (a bar that is not the open one is not there: its memory is whatever was left in it)
+    const bool land = peek32(bars.land) == bars.land_vtable, train = peek32(bars.train) == bars.train_vtable;
+    if (land == train) return false;
+    const uint32_t end = (land ? bars.land : bars.train) + 0x10;  // the list's own node: it goes round to it
+    const auto in_ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u && (a & 3u) == 0; };
+    constexpr int kMost = 32;  // (17 at most)
     ntr::MenuMatch m;
-    if (!st.valid || st.kind == BarKind::None) return m;
-
-    static const ntr::MenuPanel kLandPanel = land_menu();
-    static const ntr::MenuPanel kTrainPanel = train_menu();
-    static const ntr::MenuPanel kItemsPanel = items();
-
-    auto add = [&](BtnId id, float x, float y, float w, float h, bool is_back = false) {
-        if (st.visible_mask != 0 && !(st.visible_mask & btn_bit(id))) return;
-        const int idx = int(m.targets.size());
-        m.targets.push_back({int(id), bar_box(st.left_handed, x, y, w, h)});
-        if (is_back) m.back = idx;
+    uint32_t node = peek32(end);
+    for (int i = 0; node != end; i++) {
+        if (i >= kMost || !in_ram(node)) return false;
+        const uint32_t b = node - 4;  // a button: its list node is at + 4
+        const int id = int(peek32(b + 0x10));
+        const uint32_t at = peek32(b + 0x18), size = peek32(b + 0x1C), flags = peek32(b + 0x28);
+        node = peek32(node);
+        const bool enabled = flags >> 16 & 0xFF, visible = flags >> 24 & 0xFF;
+        if (!enabled || !visible || id < kCloseBottom || id >= kCloseTop) continue;
+        const float x = float(int16_t(at)), y = float(int16_t(at >> 16));
+        const float w = float(int16_t(size)), h = float(int16_t(size >> 16));
+        if (w <= 0 || h <= 0 || x + w <= 0 || x >= 256 || y + h <= 0 || y >= 192) return false;
+        if (id == kCloseBottom) m.back = int(m.targets.size());
+        m.targets.push_back({id, {x, y, x + w, y + h}});
+    }
+    if (m.targets.empty()) return false;
+    const auto find = [&](int id) {
+        for (size_t i = 0; i < m.targets.size(); i++)
+            if (m.targets[i].id == id) return int(i);
+        return -1;
     };
-
-    if (st.kind == BarKind::LandMenu) {
-        m.panel = &kLandPanel;
-        add(BtnId::Save, 8, 158, 42, 34);
-        add(BtnId::Collection, 58, 158, 54, 34);
-        add(BtnId::Map, 116, 158, 48, 34);
-        add(BtnId::RailMap, 168, 158, 46, 34);
-        add(BtnId::PanFlute, 214, 158, 22, 34);
-        add(BtnId::CloseBottom, 216, 168, 32, 24, true);
-    } else if (st.kind == BarKind::TrainMenu) {
-        m.panel = &kTrainPanel;
-        add(BtnId::Save, 8, 158, 38, 34);
-        add(BtnId::Collection, 48, 158, 40, 34);
-        add(BtnId::RailMap, 90, 158, 40, 34);
-        add(BtnId::Map, 132, 158, 36, 34);
-        add(BtnId::Route, 170, 158, 36, 34);
-        add(BtnId::CloseBottom, 216, 168, 32, 24, true);
-    } else if (st.kind == BarKind::Items) {
-        m.panel = &kItemsPanel;
-        add(BtnId::Potion1, 8, 166, 22, 22);
-        add(BtnId::Potion2, 32, 166, 22, 22);
-        add(BtnId::Whirlwind, 58, 166, 24, 24);
-        add(BtnId::Boomerang, 84, 166, 24, 24);
-        add(BtnId::Whip, 110, 166, 24, 24);
-        add(BtnId::Bow, 136, 166, 24, 24);
-        add(BtnId::Bombs, 162, 166, 24, 24);
-        add(BtnId::SandRod, 188, 166, 24, 24);
-        add(BtnId::CloseBottom, 224, 166, 24, 24, true);
-    }
-
-    if (m.targets.empty()) {
-        m = {};
-        return m;
-    }
-
-    m.initial = -1;
-    if (st.equipped_id >= 0) {
-        for (size_t i = 0; i < m.targets.size(); i++) {
-            if (m.targets[i].id == st.equipped_id) {
-                m.initial = int(i);
-                break;
-            }
-        }
-    }
-    for (size_t i = 0; i < m.targets.size() && m.initial < 0; i++)
-        if (int(i) != m.back) m.initial = int(i);
-    if (m.initial < 0) m.initial = 0;
-    return m;
-}
-
-// Empty until OAM anchors are captured via ST_PAD_DEBUG=1 or ov010 manager RAM offsets are verified live.
-inline const std::vector<ntr::MenuPanel>& all() {
-    static const std::vector<ntr::MenuPanel> panels = {};
-    return panels;
+    int first = land && equipped >= 0 && equipped <= kSandRod - kWhirlwind ? find(kWhirlwind + equipped) : -1;
+    if (first < 0) first = find(kSave);
+    m.initial = std::max(0, first);
+    m.panel = land ? &land_panel() : &train_panel();
+    out = m;
+    return true;
 }
 
 }  // namespace st::menus
