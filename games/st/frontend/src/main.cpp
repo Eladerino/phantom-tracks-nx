@@ -780,7 +780,11 @@ struct Shared {
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
-    std::atomic<bool> cannon_active{false};  // vehicle cannon aiming active (mouse aims/fires, never stylus drag)
+    // The vehicle's cannon is aimed now (cannon_aim.hpp): the mouse aims and fires, but on the game's own controls it is
+    // the stylus. Which of those are up (1 left-handed, 2 the switch's handle), and the mouse then.
+    std::atomic<bool> cannon_active{false};
+    std::atomic<int> cannon_controls{0};
+    std::atomic<bool> cannon_mouse_valid{false}, cannon_mouse_l{false};
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
     std::atomic<bool> flute_active{false};
@@ -1501,9 +1505,9 @@ public:
         if (train_on && !train_driving) {
             if (seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
             cannon_aim_.reset();
-            cannon_shown_ = false;
-            s_.cannon_active = false;
         }
+        // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
+        if (!train_driving) cannon_shown_ = false, s_.cannon_active = false;
         if (train_driving) {
             train_gone_ = 0;
             vraw_.buttons |= train_buttons;
@@ -1511,46 +1515,34 @@ public:
             vraw_.mouse_look_hold = true;
             vraw_.touch_down = touching;
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: latched edges, the rail, the buttons)
-            const bool touch_tap = vraw_.aim_valid && (vraw_.touch_pressed & ntr::kVbFire);
             int lx = 128, ly = 120;
             st::link_on_screen(lx, ly);
             ntr::CannonRaw craw;
             craw.active = true;
-            craw.use_right_stick = false;
             craw.show_idle = pointer_on;
-            craw.lx = vraw_.lx, craw.ly = vraw_.ly, craw.rx = vraw_.rx, craw.ry = vraw_.ry;
-            craw.fire_held = (vraw_.buttons & ntr::kVbFire) != 0;
-            craw.mouse_valid = live && s_.aim_mouse_valid.load();
+            craw.mouse_valid = live && s_.cannon_mouse_valid.load();
             craw.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
             craw.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
-            craw.mouse_left = live && s_.aim_mouse_l.load();
-            craw.mouse_right = live && vraw_.mouse_right;
-            craw.mouse_dx = vraw_.mouse_dx, craw.mouse_dy = vraw_.mouse_dy;
-            craw.touch_tap = touch_tap;
-            craw.touch_x = vraw_.aim_x, craw.touch_y = vraw_.aim_y;
+            craw.mouse_left = live && s_.cannon_mouse_l.load();
             craw.origin_x = float(lx), craw.origin_y = float(ly);
             craw.ahead_x = 128.0f, craw.ahead_y = 80.0f;
             craw.wide_extra = bot_extra;
             craw.aim_speed = s_.aim_speed.load();
-            const ntr::CannonOut cout = cannon_aim_.step(craw);
+            ntr::CannonOut cout;
+            {
+                std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                const bool moved = wide_layer == 1 && wide_extra > 0;
+                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, moved ? s_.hud.data() : nullptr, moved ? s_.hud_count : 0);
+            }
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
+            s_.cannon_controls = (train_.options().left_handed ? 1 : 0) |
+                                 (!train_switch_known_ || train_switch_shown_ ? 2 : 0);
             s_.cannon_active = cout.active;
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
-            if (cout.fire_pressed || cout.fire_held) {
-                const int sx = int(std::lround(cout.x)), sy = int(std::lround(cout.y));
-                int px = sx, py = sy;
-                if (wide_layer == 1 && wide_extra > 0) {
-                    std::lock_guard<std::mutex> lock(s_.hud_mutex);
-                    px = ntr::unmove_hud_x(sx, py, s_.hud.data(), s_.hud_count);
-                }
-                if (px == sx) px = cout.tap_x, py = cout.tap_y;
-                vraw_.buttons |= ntr::kVbFire;
-                if (cout.fire_pressed) vraw_.touch_pressed |= ntr::kVbFire;
-                vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
-                if (st::pad_debug() && cout.fire_pressed)
-                    std::fprintf(stderr, "pad: train fires at cannon aim %d,%d -> tap %d,%d (src %d, frame %llu)\n",
-                                 sx, sy, px, py, int(cout.source), (unsigned long long)f);
-            }
+            if (st::pad_debug() && cout.fire_pressed)
+                std::fprintf(stderr, "pad: train fires at cannon aim %.0f,%.0f -> tap %.0f,%.0f (src %d, frame %llu)\n",
+                             double(cout.x), double(cout.y), double(vraw_.aim_x), double(vraw_.aim_y), int(cout.source),
+                             (unsigned long long)f);
             if (st::pad_debug() && (vraw_.touch_pressed || vraw_.throttle >= 0 || vraw_.aim_valid))
                 std::fprintf(stderr, "pad: train touch take pressed %x held %x throttle %d aim %d (frame %llu)\n",
                              vraw_.touch_pressed, vraw_.touch_buttons, vraw_.throttle, int(vraw_.aim_valid),
@@ -1583,6 +1575,7 @@ public:
                              ta.train_ptr ? rt_->peek32(ctrl + 0x0C) : 0u, rb.gear, train_.target());
             }
             train_readback_ = rb.valid;
+            train_switch_known_ = rb.valid, train_switch_shown_ = rb.switch_shown;
             train_hud_ = train_.hud();
             s_.train_hud_gear = train_hud_.gear, s_.train_hud_target = train_hud_.target_gear;
             s_.train_hud_queued = train_hud_.queued_switch, s_.train_hud_armed = train_hud_.reverse_armed;
@@ -1591,8 +1584,6 @@ public:
             // Off the train for good (a one-frame flicker, a map or a conversation keeps gear and queue).
             train_.reset();
             cannon_aim_.reset();
-            cannon_shown_ = false;
-            s_.cannon_active = false;
             vehicle_.reset();
             seq_.cancel();
             on_train_ = train_readback_ = false;
@@ -1991,6 +1982,10 @@ public:
             prompt_chooser_.reset(), prompt_ = {};
             shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
             zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
+            // (the train's controls start afresh, as the ship's: no gear, switch, shot or aim from before the load)
+            train_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel();
+            cannon_shown_ = false, s_.cannon_active = false;
+            on_train_ = train_readback_ = train_switch_known_ = false, train_gone_ = 0;
             if (!load_hd_text_.empty()) st::hd_text_restore(load_hd_text_);
         }
         load_hd_text_.clear();
@@ -3035,6 +3030,7 @@ private:
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
+    bool train_switch_known_ = false, train_switch_shown_ = false;  // the rail switch's handle, as last read
     int train_gone_ = 0;            // frames off the train (a flicker does not reset it)
     uint32_t train_choice_keys_ = 0;  // the lever's Up / Down held for the choice selector last frame (on the train)
     bool train_readback_ = false;   // ...with the game's train read back
@@ -4567,6 +4563,7 @@ int main(int argc, char** argv) {
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
     ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?", "?"};
+    ntr::CannonMouse cannon_mouse;  // on a vehicle: whose the mouse's press is, the cannon's or the stylus's
     bool hint_press = false, hint_was_down = false;  // a press on a Single key hint: not the touch screen's
     auto open_pad = [&](SDL_JoystickID id) {
         for (SDL_Gamepad* p : pads)
@@ -6126,8 +6123,7 @@ int main(int argc, char** argv) {
         float mx = 0, my = 0;
         const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(&mx, &my);
         const bool mouse_here = !menu_open && !map_capture && !single_map_capture && SDL_GetMouseFocus() == window;
-        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load() &&
-                    !shared.cannon_active.load();
+        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
         {
@@ -6227,6 +6223,24 @@ int main(int argc, char** argv) {
             shared.aim_mouse_valid = over;
             shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
             shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
+        }
+        {  // (on a vehicle: the cannon's, but for a press that begins on the game's own controls, a hint or a HUD piece
+            // drawn elsewhere, or the small screen, which is the stylus's until let go - cannon_aim.hpp)
+            const bool over = shared.aim_mouse_valid.load();
+            const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
+            const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
+            const int up = shared.cannon_controls.load();
+            bool control = hint_press || st::train::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
+            if (single_now && !control) {
+                int x = 0, y = 0;
+                std::lock_guard<std::mutex> lock(shared.hint_mutex);
+                control = shared.hint_hits.at(hover_x, hover_y) != ntr::HintAction::None ||
+                          shared.single_moved.to_ds(hover_x, hover_y, x, y) || shared.single_hud.to_ds(hover_x, hover_y, x, y);
+            }
+            cannon_mouse.update(shared.aim_mouse_l.load(), shared.cannon_active.load(), over, control);
+            if (cannon_mouse.fires() && mx == hover_x && my == hover_y) down = false;  // (a finger is still the stylus)
+            shared.cannon_mouse_valid = cannon_mouse.aims();
+            shared.cannon_mouse_l = cannon_mouse.fires();
         }
         // The Single layout's key hints (single_draw.hpp): a press that begins on one is the hint's (the mouse or a
         // finger, PC and phone alike), not the touch screen's; in the map peek a press anywhere closes it.

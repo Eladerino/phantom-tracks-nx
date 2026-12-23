@@ -422,7 +422,20 @@ static void test_route_and_fire_latch() {
     CHECK(p.first.x == 128 && p.first.y == 80 && p.frames == 3);
 }
 
+// The mouse on the game's own controls is the stylus: every point the module itself taps is on one, both ways round.
+static void test_control_at() {
+    for (const bool left : {false, true}) {
+        const auto at = [&](int x, int y, bool sw = false) { return control_at(left ? 255 - x : x, y, left, sw); };
+        for (int y : kNotchY) CHECK(at(kLeverX, y) && at(209, y) && at(253, y));  // (all of the lever the game takes)
+        CHECK(at(kCordX, kCordTopY) && at(kCordX, kCordPulledY) && at(kRouteX, kRouteY) && at(kMenuX, kMenuY));
+        CHECK(at(kSwitchLeftX, kSwitchY, true) && at(kSwitchRightX, kSwitchY, true) && !at(kSwitchLeftX, kSwitchY));
+        CHECK(!at(128, 80) && !at(20, 100) && !at(20, 40));  // (the view, the other side's too)
+    }
+    CHECK(!control_at(270, 100, false, true) && !control_at(-20, 180, false, true));  // (the widescreen margins)
+}
+
 int main() {
+    test_control_at();
     test_gear_steps();
     test_gear_quick_presses();
     test_reverse_detent();
