@@ -1849,8 +1849,13 @@ public:
         // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
         // USA release only (its addresses). It opens after this frame's input, and the game waits meanwhile (wheel_run()).
-        // Nor in a mini-game, where the game itself has no Menu button up.
-        const bool minigame = st::warp::minigame(st::warp::current_course());
+        // Nor in a mini-game (st_warp.hpp), while the game itself has no Menu button up: looked at as one of them is asked for.
+        const bool minigame_scene = st::warp::minigame(st::warp::current_course());
+        if (minigame_scene && (open_key || pad_up_down || adv_key_down || (pad_dpad & ~wheel_last_dpad_) ||
+                               (live && s_.wheel_key.load() && !wheel_last_key_) ||
+                               (touching && !wheel_last_touch_ && st::menus::on_menu_button(tx, ty, left_handed))))
+            minigame_menu_up_ = menu_button_up(left_handed);
+        const bool minigame = minigame_scene && !minigame_menu_up_;
         bool wheel_open = false, wheel_tapped = false;
         {
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
@@ -3627,6 +3632,7 @@ private:
         std::lock_guard<std::mutex> lock(s_.hud_mutex);
         return ntr::move_hud_x(x, y, s_.hud.data(), s_.hud_count);
     }
+    bool minigame_menu_up_ = false;  // in a mini-game's scene: the Menu button was up as a menu was last asked for (after its round)
     // The Menu button is shown (the touch screen's picture, read back once, on a touch begun there).
     bool menu_button_up(bool left) {
         std::vector<uint32_t> px;
