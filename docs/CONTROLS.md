@@ -37,7 +37,7 @@ Fixed gamepad inputs, never remapped:
 | Input | Does |
 |---|---|
 | Left stick | Move, pointer, selectors, cannon crosshair |
-| Right stick | Summon and move the pointer, aim items, vehicle camera |
+| Right stick | Move the pointer (and summon it, see Virtual stylus), aim items, vehicle camera |
 | LT / RT | Item actions, vehicle speed steps |
 | L3 | Swap screens (map peek in Single layout); hold to show or hide the minimap |
 | R3 (hold) | Blow |
@@ -104,8 +104,17 @@ the stylus.
 ### Pointer, choices and shops
 
 Where the touch screen has to be played, a pointer appears: sticks or D-pad move it, A touches
-or drags (hold to draw), B taps the back arrow. Pushing the right stick summons it in ordinary
-play where that is allowed; B or a short idle dismisses it.
+or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
+
+- **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title and
+  file select, maps and charts, notes and puzzles, the Spirit Flute. On foot the right stick summons it
+  only where something is still out of the buttons' reach: in Spirit Tracks (its menu and items bars), or
+  with Button actions or Choices with D-pad off.
+- **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
+  while aiming an item; B or a short idle dismisses it.
+- **Off:** never. Screens without a button scheme then need touch or the mouse.
+
+The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to

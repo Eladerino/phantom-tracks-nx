@@ -1,140 +1,160 @@
-// Unit tests for engine/frontend/src/input_mode.hpp: every (InputMode, VirtualStylusMode) combination,
-// classification priority, can_summon suppression, semantic mouse vs MapChart drag fallback, and mode names.
+// engine/frontend/src/input_mode.hpp: what the player is doing, and when the controller's pointer comes up for it.
+// The last test runs every combination of the signals against the pointer as it was before the setting (Always).
 #include "input_mode.hpp"
+#include "pointer.hpp"
 
 #include <cstdio>
 #include <cstring>
 
 namespace {
 
+using namespace ntr;
 int g_failures = 0;
 
 void check(bool cond, const char* msg) {
-    if (!cond) {
-        std::fprintf(stderr, "FAIL: %s\n", msg);
-        g_failures++;
-    }
+    if (!cond) std::fprintf(stderr, "FAIL: %s\n", msg), g_failures++;
 }
+
+constexpr VirtualStylusMode kOff = VirtualStylusMode::Off, kFallback = VirtualStylusMode::Fallback,
+                            kAlways = VirtualStylusMode::Always;
 
 void test_names_and_clamp() {
-    using namespace ntr;
-    const InputMode all_modes[] = {
-        InputMode::Field, InputMode::Dialogue, InputMode::Shop, InputMode::MenuBar,
-        InputMode::OverlayMenu, InputMode::SaveScreen, InputMode::MapChart, InputMode::Vehicle,
-        InputMode::Minigame, InputMode::SpiritFlute, InputMode::Cutscene, InputMode::Unmapped,
-    };
-    for (InputMode m : all_modes) {
-        const char* n = input_mode_name(m);
-        check(n && std::strlen(n) > 0, "input_mode_name non-empty");
-    }
-    check(virtual_stylus_mode(-1) == VirtualStylusMode::Off, "clamp -1 -> Off");
-    check(virtual_stylus_mode(0) == VirtualStylusMode::Off, "0 -> Off");
-    check(virtual_stylus_mode(1) == VirtualStylusMode::Fallback, "1 -> Fallback");
-    check(virtual_stylus_mode(2) == VirtualStylusMode::Always, "2 -> Always");
-    check(virtual_stylus_mode(99) == VirtualStylusMode::Always, "clamp 99 -> Always");
-    check(std::strcmp(virtual_stylus_mode_name(VirtualStylusMode::Fallback), "Fallback") == 0, "Fallback name");
+    for (int m = 0; m <= int(InputMode::Unmapped); m++)
+        for (int n = 0; n < m; n++)
+            check(std::strcmp(input_mode_name(InputMode(m)), input_mode_name(InputMode(n))) != 0, "every mode has its own name");
+    check(virtual_stylus_mode(-1) == kOff && virtual_stylus_mode(0) == kOff, "0 and below: Off");
+    check(virtual_stylus_mode(1) == kFallback, "1: Fallback");
+    check(virtual_stylus_mode(2) == kAlways && virtual_stylus_mode(99) == kAlways, "2 and above: Always");
 }
 
-void test_classify_priority() {
-    using namespace ntr;
-    // Empty signals -> Unmapped
-    check(classify_input_mode({}) == InputMode::Unmapped, "empty -> Unmapped");
-
+void test_priority() {
+    // Each signal added wins over all those before it.
     InputModeSignals s;
-    s.link_free = true;
-    check(classify_input_mode(s) == InputMode::Field, "link_free -> Field");
-
-    s.item_unmapped = true;
-    check(classify_input_mode(s) == InputMode::Unmapped, "item_unmapped overrides link_free");
-
-    s.item_unmapped = false;
-    s.at_block = true;
-    check(classify_input_mode(s) == InputMode::Field, "at_block -> Field");
-
-    s.vehicle = true;
-    check(classify_input_mode(s) == InputMode::Vehicle, "vehicle -> Vehicle");
-
-    s.map_chart = true;
-    check(classify_input_mode(s) == InputMode::MapChart, "map_chart > vehicle");
-
-    s.menu_bar = true;
-    check(classify_input_mode(s) == InputMode::MenuBar, "menu_bar > map_chart");
-
-    s.dialogue = true;
-    check(classify_input_mode(s) == InputMode::Dialogue, "dialogue > menu_bar");
-
-    s.shop = true;
-    check(classify_input_mode(s) == InputMode::Shop, "shop > dialogue");
-
-    s.minigame = true;
-    check(classify_input_mode(s) == InputMode::Minigame, "minigame > shop");
-
-    s.spirit_flute = true;
-    check(classify_input_mode(s) == InputMode::SpiritFlute, "spirit_flute > minigame");
-
-    s.cutscene = true;
-    check(classify_input_mode(s) == InputMode::Cutscene, "cutscene > spirit_flute");
-
-    s.save_screen = true;
-    check(classify_input_mode(s) == InputMode::SaveScreen, "save_screen > cutscene");
-
-    s.overlay_menu = true;
-    check(classify_input_mode(s) == InputMode::OverlayMenu, "overlay_menu highest priority");
-
-    // Item-aware aiming on foot stays Field
-    InputModeSignals aim_sig;
-    aim_sig.item_aiming = true;
-    check(classify_input_mode(aim_sig) == InputMode::Field, "item_aiming -> Field");
+    check(classify_input_mode(s) == InputMode::Unmapped, "nothing known: Unmapped");
+    const struct { bool InputModeSignals::*signal; InputMode mode; } order[] = {
+        {&InputModeSignals::link_free, InputMode::Field},      {&InputModeSignals::item_unmapped, InputMode::Unmapped},
+        {&InputModeSignals::vehicle, InputMode::Vehicle},      {&InputModeSignals::map_chart, InputMode::MapChart},
+        {&InputModeSignals::menu_bar, InputMode::MenuBar},     {&InputModeSignals::dialogue, InputMode::Dialogue},
+        {&InputModeSignals::shop, InputMode::Shop},            {&InputModeSignals::minigame, InputMode::Minigame},
+        {&InputModeSignals::spirit_flute, InputMode::SpiritFlute}, {&InputModeSignals::cutscene, InputMode::Cutscene},
+        {&InputModeSignals::main_menu, InputMode::Unmapped},   {&InputModeSignals::save_screen, InputMode::SaveScreen},
+        {&InputModeSignals::overlay_menu, InputMode::OverlayMenu},
+    };
+    for (const auto& o : order) {
+        s.*(o.signal) = true;
+        check(classify_input_mode(s) == o.mode, input_mode_name(o.mode));
+    }
+    InputModeSignals a, b;
+    a.item_aiming = true, b.at_block = true;
+    check(classify_input_mode(a) == InputMode::Field, "an item aimed its own way: Field");
+    check(classify_input_mode(b) == InputMode::Field, "a block held: Field");
 }
 
-void test_policy_matrix() {
-    using namespace ntr;
-    const InputMode all_modes[] = {
-        InputMode::Field, InputMode::Dialogue, InputMode::Shop, InputMode::MenuBar,
-        InputMode::OverlayMenu, InputMode::SaveScreen, InputMode::MapChart, InputMode::Vehicle,
-        InputMode::Minigame, InputMode::SpiritFlute, InputMode::Cutscene, InputMode::Unmapped,
+PointerGate playing() {
+    PointerGate g;
+    g.pointer_on = g.settled = g.live = true;
+    return g;
+}
+
+void test_screens() {
+    const PointerGate g = playing();
+    const auto shown = [&](bool InputModeSignals::*signal, VirtualStylusMode v) {
+        InputModeSignals s;
+        s.*signal = true;
+        return pointer_want(s, g, v).needed;
     };
+    // Where only the stylus works, a controller must get its pointer by default.
+    check(pointer_want({}, g, kFallback).needed, "an unknown screen: the pointer");
+    check(shown(&InputModeSignals::map_chart, kFallback), "a map or chart to draw on: the pointer");
+    check(shown(&InputModeSignals::spirit_flute, kFallback), "the flute: the pointer");
+    check(shown(&InputModeSignals::minigame, kFallback), "a minigame: the pointer");
+    check(shown(&InputModeSignals::item_unmapped, kFallback), "an item only the stylus aims: the pointer");
+    check(!shown(&InputModeSignals::vehicle, kFallback) && !shown(&InputModeSignals::vehicle, kAlways),
+          "driving: never, the cannon has its own crosshair");
+    check(!shown(&InputModeSignals::link_free, kFallback) && !shown(&InputModeSignals::link_free, kAlways), "on foot: not by itself");
+    check(!pointer_want({}, g, kOff).needed && !pointer_want({}, g, kOff).can_summon, "Off: never");
 
-    for (InputMode m : all_modes) {
-        // Off: never auto, never summon; mouse stylus only in Unmapped or MapChart drag
-        const PointerPolicy off = pointer_policy(m, VirtualStylusMode::Off, false);
-        check(!off.allow_auto, "Off never allow_auto");
-        check(!off.allow_summon, "Off never allow_summon");
-        check(off.mouse_as_stylus == (m == InputMode::Unmapped), "Off mouse_as_stylus only Unmapped");
+    // The title and the file select: at once, whatever scene the game's memory still shows.
+    InputModeSignals title;
+    title.main_menu = title.cutscene = title.dialogue = true;
+    PointerGate tg = playing();
+    tg.scene = true, tg.settled = false;
+    check(pointer_want(title, tg, kFallback).needed, "the title: the pointer at once");
+    check(!pointer_want(title, tg, kOff).needed, "the title, Off: none");
+    tg.pointer_on = false;
+    check(!pointer_want(title, tg, kAlways).needed, "no controller in use: none");
 
-        const PointerPolicy off_drag = pointer_policy(m, VirtualStylusMode::Off, true);
-        check(off_drag.mouse_as_stylus == (m == InputMode::Unmapped || m == InputMode::MapChart),
-              "Off drag mouse_as_stylus in Unmapped or MapChart");
+    // Between two pages of a conversation nothing is known for a moment: no pointer until it has settled.
+    PointerGate between = playing();
+    between.settled = false;
+    check(!pointer_want({}, between, kFallback).needed, "not settled: no pointer yet");
+    PointerGate talk = playing();
+    talk.scene = true;
+    check(!pointer_want({}, talk, kFallback).needed, "a scene: no pointer");
+}
 
-        // Fallback (default): auto only in Unmapped, never summon; mouse stylus in Unmapped or MapChart drag
-        const PointerPolicy fb = pointer_policy(m, VirtualStylusMode::Fallback, false);
-        check(fb.allow_auto == (m == InputMode::Unmapped), "Fallback allow_auto only Unmapped");
-        check(!fb.allow_summon, "Fallback never allow_summon");
-        check(fb.mouse_as_stylus == (m == InputMode::Unmapped), "Fallback mouse_as_stylus only Unmapped");
+void test_summon() {
+    InputModeSignals foot;
+    foot.link_free = true;
+    PointerGate g = playing();
+    check(!pointer_want(foot, g, kFallback).can_summon, "Fallback, all on the buttons: the right stick brings nothing");
+    check(pointer_want(foot, g, kAlways).can_summon, "Always: the right stick brings it");
+    g.field_needs_stylus = true;
+    check(pointer_want(foot, g, kFallback).can_summon, "Fallback, a bar the buttons cannot work: the right stick brings it");
+    check(!pointer_want(foot, g, kOff).can_summon, "Off: not even then");
+    g.right_stick_taken = true;
+    check(!pointer_want(foot, g, kAlways).can_summon, "the right stick is the item's or the camera's");
+    check(!field_needs_stylus(true, true, true), "Button actions, the selectors, known bars: no stylus on foot");
+    check(field_needs_stylus(false, true, true) && field_needs_stylus(true, false, true) && field_needs_stylus(true, true, false),
+          "any of them missing: the stylus is needed");
+    // Through the pointer itself.
+    Pointer p;
+    Pointer::Input in;
+    in.right_x = 1.0f, in.can_summon = pointer_want(foot, playing(), kFallback).can_summon;
+    p.step(in);
+    check(!p.shown(), "Fallback on foot: the pointer stays away");
+    in.can_summon = pointer_want(foot, playing(), kAlways).can_summon;
+    p.step(in);
+    check(p.shown() && p.summoned(), "Always on foot: the pointer comes");
+}
 
-        const PointerPolicy fb_drag = pointer_policy(m, VirtualStylusMode::Fallback, true);
-        check(fb_drag.mouse_as_stylus == (m == InputMode::Unmapped || m == InputMode::MapChart),
-              "Fallback drag mouse_as_stylus in Unmapped or MapChart");
-
-        // Always: legacy auto on non-cutscene/overlay/save/field screens; summon on non-cutscene/overlay/save; mouse always
-        const bool non_blocking = (m != InputMode::Cutscene && m != InputMode::OverlayMenu && m != InputMode::SaveScreen);
-        const PointerPolicy al = pointer_policy(m, VirtualStylusMode::Always, false);
-        check(al.allow_auto == (non_blocking && m != InputMode::Field), "Always allow_auto");
-        check(al.allow_summon == non_blocking, "Always allow_summon");
-        check(al.mouse_as_stylus, "Always mouse_as_stylus true");
+// Always is the pointer as it was; Fallback only ever takes away; Off is none. Every signal and gate, both ways.
+void test_every_combination() {
+    bool InputModeSignals::*const signals[] = {
+        &InputModeSignals::overlay_menu, &InputModeSignals::cutscene, &InputModeSignals::spirit_flute,
+        &InputModeSignals::minigame, &InputModeSignals::shop, &InputModeSignals::menu_bar, &InputModeSignals::map_chart,
+        &InputModeSignals::vehicle, &InputModeSignals::link_free, &InputModeSignals::at_block,
+        &InputModeSignals::item_aiming, &InputModeSignals::item_unmapped, &InputModeSignals::dialogue};
+    bool PointerGate::*const gates[] = {&PointerGate::pointer_on, &PointerGate::scene, &PointerGate::settled, &PointerGate::live,
+                                        &PointerGate::right_stick_taken, &PointerGate::field_needs_stylus};
+    bool always = true, less = true, off = true;
+    for (unsigned bits = 0; bits < 1u << 19; bits++) {
+        InputModeSignals s;
+        PointerGate g;
+        for (unsigned i = 0; i < 13; i++) s.*signals[i] = bits >> i & 1;
+        for (unsigned i = 0; i < 6; i++) g.*gates[i] = bits >> (13 + i) & 1;
+        const bool needed = g.pointer_on && !g.scene &&
+                            ((!s.link_free && !s.at_block && !s.vehicle && g.settled) || s.item_unmapped);
+        const bool summon = g.pointer_on && g.live && !g.right_stick_taken;
+        const PointerWant a = pointer_want(s, g, kAlways), f = pointer_want(s, g, kFallback), o = pointer_want(s, g, kOff);
+        always &= a.needed == needed && a.can_summon == summon;
+        less &= (!f.needed || a.needed) && (!f.can_summon || a.can_summon);
+        off &= !o.needed && !o.can_summon;
     }
+    check(always, "Always: as before the setting");
+    check(less, "Fallback: never more than Always");
+    check(off, "Off: never");
 }
 
 }  // namespace
 
 int main() {
     test_names_and_clamp();
-    test_classify_priority();
-    test_policy_matrix();
-    if (g_failures == 0) {
-        std::printf("test_input_mode: PASS\n");
-        return 0;
-    }
+    test_priority();
+    test_screens();
+    test_summon();
+    test_every_combination();
+    if (g_failures == 0) return std::printf("test_input_mode: PASS\n"), 0;
     std::fprintf(stderr, "test_input_mode: %d failure(s)\n", g_failures);
     return 1;
 }

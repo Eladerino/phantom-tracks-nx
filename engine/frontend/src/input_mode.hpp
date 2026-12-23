@@ -1,5 +1,8 @@
-// Explicit per-frame input mode registry and Virtual stylus policy (shared by PH and ST).
-// Pure C++ (no SDL/GL), unit-tested in engine/tests/test_input_mode.cpp.
+// What the player is doing this frame (InputMode), and when the controller's pointer (pointer.hpp) may come up for it:
+// the Virtual stylus setting. One decision for both games. Plain logic, no SDL (engine/tests/test_input_mode.cpp).
+//
+// Only the controller's pointer follows the setting. A finger is always the stylus, and so is the mouse, but where the
+// item aiming (item_aim.hpp) or the vehicle's cannon (cannon_aim.hpp) takes it.
 #pragma once
 
 #include <algorithm>
@@ -7,27 +10,25 @@
 
 namespace ntr {
 
-// The active semantic input context for the current frame.
 enum class InputMode : uint8_t {
-    Field,        // On foot, Link free
-    Dialogue,     // ChoiceSelect active or text advancing
-    Shop,         // ShopSelect active
-    MenuBar,      // MenuSelect active (PH/ST touch bars)
-    OverlayMenu,  // ph_adventure / st_showcase / QuickWheel open
-    SaveScreen,   // Native save flow active
-    MapChart,     // Sea Chart / Rail Map / land map
-    Vehicle,      // PH Boat or ST Train driving
-    Minigame,     // Fishing, Ghost Ship wheel, Salvage, TotOK picker
-    SpiritFlute,  // ST Spirit Flute
-    Cutscene,     // Non-interactive scene (skip/advance only)
-    Unmapped      // Genuine unknown/puzzle screen (only Fallback pointer target)
+    Field,        // on foot, Link free (or holding a block, or aiming an item its own way)
+    Dialogue,     // a conversation, or its choices, played with the buttons
+    Shop,         // the shop selector is up
+    MenuBar,      // the menu bar selector is up
+    OverlayMenu,  // the port's own menu over the game (the adventure menu)
+    SaveScreen,   // the port's own save screen (no game sets it yet)
+    MapChart,     // the sea chart, the rail map, a land map: drawn on
+    Vehicle,      // the ship or the train driven with its own buttons
+    Minigame,     // the temple's floor picker, the salvage arm
+    SpiritFlute,  // ST: the pipes, slid and blown with the pointer up
+    Cutscene,     // a scene: nothing to touch
+    Unmapped      // any other screen: only the stylus works it
 };
 
-// User setting for the legacy controller pointer (ntr::Pointer) and mouse-as-stylus fallback.
 enum class VirtualStylusMode : uint8_t {
-    Off = 0,       // Never auto-activate or right-stick-summon the controller pointer
-    Fallback = 1,  // Default: auto-activate only on InputMode::Unmapped; no right-stick summon
-    Always = 2,    // Legacy behavior: auto-activate on non-cutscene interactive screens; allow summon
+    Off = 0,       // the controller's pointer never comes up
+    Fallback = 1,  // only where the controller has no other way to do it
+    Always = 2,    // as before the setting: also wherever the right stick asks for it
 };
 
 inline const char* input_mode_name(InputMode m) {
@@ -48,9 +49,7 @@ inline const char* input_mode_name(InputMode m) {
     return "Unmapped";
 }
 
-inline VirtualStylusMode virtual_stylus_mode(int v) {
-    return VirtualStylusMode(std::clamp(v, 0, 2));
-}
+inline VirtualStylusMode virtual_stylus_mode(int v) { return VirtualStylusMode(std::clamp(v, 0, 2)); }
 
 inline const char* virtual_stylus_mode_name(VirtualStylusMode v) {
     switch (v) {
@@ -61,28 +60,29 @@ inline const char* virtual_stylus_mode_name(VirtualStylusMode v) {
     return "Fallback";
 }
 
-// Per-frame signals gathered by the game host to classify InputMode.
+// What the game's host sees this frame.
 struct InputModeSignals {
-    bool overlay_menu = false;   // ph_adventure / st_showcase / QuickWheel open
-    bool save_screen = false;    // native save flow active
-    bool cutscene = false;       // non-interactive scene
-    bool spirit_flute = false;   // ST Spirit Flute
-    bool minigame = false;       // Fishing, Ghost Ship wheel, Salvage, TotOK picker
-    bool shop = false;           // ShopSelect active
-    bool dialogue = false;       // ChoiceSelect active or text advancing
-    bool menu_bar = false;       // MenuSelect active (PH/ST touch bars)
-    bool map_chart = false;      // Sea Chart / Rail Map / land map
-    bool vehicle = false;        // PH Boat or ST Train driving
-    bool link_free = false;      // Link can walk on foot
-    bool at_block = false;       // holding push-block / pull-lever with buttons
-    bool item_aiming = false;    // item out with item-aware aiming active
-    bool item_unmapped = false;  // item out without item-aware aiming
+    bool main_menu = false;      // the title or the file select: whatever else seems on, the touch screen is played
+    bool overlay_menu = false;
+    bool save_screen = false;
+    bool cutscene = false;
+    bool spirit_flute = false;
+    bool minigame = false;
+    bool shop = false;
+    bool dialogue = false;       // (only when the buttons play it: Choices with D-pad on)
+    bool menu_bar = false;
+    bool map_chart = false;
+    bool vehicle = false;        // (only when its buttons and cannon work: not on a release that cannot be read)
+    bool link_free = false;
+    bool at_block = false;       // holding a block or a lever, worked by the stick
+    bool item_aiming = false;    // an item held ready, aimed its own way
+    bool item_unmapped = false;  // an item held ready that only the stylus aims
 };
 
-// Priority-ordered classification into a single semantic InputMode.
 inline InputMode classify_input_mode(const InputModeSignals& s) {
     if (s.overlay_menu) return InputMode::OverlayMenu;
     if (s.save_screen) return InputMode::SaveScreen;
+    if (s.main_menu) return InputMode::Unmapped;
     if (s.cutscene) return InputMode::Cutscene;
     if (s.spirit_flute) return InputMode::SpiritFlute;
     if (s.minigame) return InputMode::Minigame;
@@ -97,34 +97,55 @@ inline InputMode classify_input_mode(const InputModeSignals& s) {
 }
 
 struct PointerPolicy {
-    bool allow_auto = false;       // may ntr::Pointer come up automatically on this frame
-    bool allow_summon = false;     // may the right stick summon ntr::Pointer
-    bool mouse_as_stylus = false;  // may raw mouse L-button pass through to ntr::Stylus
+    bool allow_auto = false;    // the pointer may come up by itself
+    bool allow_summon = false;  // the right stick may bring it up
 };
 
-// Decides whether the legacy virtual pointer and mouse-as-stylus passthrough are permitted.
-// `map_draw`: true when the player is dragging on a MapChart or has a Draw/Note toggle enabled.
-inline PointerPolicy pointer_policy(InputMode mode, VirtualStylusMode setting, bool map_draw = false) {
-    PointerPolicy p;
-    switch (setting) {
-        case VirtualStylusMode::Off:
-            p.allow_auto = false;
-            p.allow_summon = false;
-            break;
-        case VirtualStylusMode::Fallback:
-            p.allow_auto = (mode == InputMode::Unmapped);
-            p.allow_summon = false;
-            break;
-        case VirtualStylusMode::Always:
-            p.allow_auto = (mode != InputMode::Cutscene && mode != InputMode::OverlayMenu &&
-                            mode != InputMode::SaveScreen && mode != InputMode::Field);
-            p.allow_summon = (mode != InputMode::Cutscene && mode != InputMode::OverlayMenu &&
-                              mode != InputMode::SaveScreen);
-            break;
+// `field_needs_stylus`: on foot, something is still out of the buttons' reach (field_needs_stylus below).
+inline PointerPolicy pointer_policy(InputMode mode, VirtualStylusMode setting, bool field_needs_stylus = false) {
+    if (setting == VirtualStylusMode::Off) return {false, false};
+    if (setting == VirtualStylusMode::Always) return {true, true};
+    switch (mode) {
+        case InputMode::Unmapped:
+        case InputMode::MapChart:     // (the route and the notes are drawn)
+        case InputMode::Minigame:
+        case InputMode::SpiritFlute:
+            return {true, true};
+        case InputMode::Field:
+        case InputMode::Shop:         // (its menu bar, beside the counter)
+            return {false, field_needs_stylus};
+        default:
+            return {false, false};
     }
-    p.mouse_as_stylus = (setting == VirtualStylusMode::Always) || (mode == InputMode::Unmapped) ||
-                        (mode == InputMode::MapChart && map_draw);
-    return p;
+}
+
+// On foot the buttons do it all only with Button actions on (else Link walks by a held touch), and with the menu bars'
+// selector: Choices with D-pad on, and the game's bars known to it (Spirit Tracks's are not yet: st_menus.hpp).
+inline bool field_needs_stylus(bool button_actions, bool choices_with_dpad, bool bars_known) {
+    return !button_actions || !choices_with_dpad || !bars_known;
+}
+
+// The controller's pointer this frame: Pointer::Input's needed and can_summon (pointer.hpp).
+struct PointerGate {
+    bool pointer_on = false;    // the Controls setting and a controller: the pointer in use at all
+    bool scene = false;         // a cutscene, or a conversation the buttons play
+    bool settled = false;       // Link held a moment with no scene
+    bool live = false;          // the player's own input (not a script's)
+    bool right_stick_taken = false;  // the right stick is the item's or the vehicle's camera
+    bool field_needs_stylus = false;
+};
+
+struct PointerWant {
+    bool needed = false, can_summon = false;
+};
+
+inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g, VirtualStylusMode setting) {
+    const PointerPolicy p = pointer_policy(classify_input_mode(s), setting, g.field_needs_stylus);
+    const bool held = !s.link_free && !s.at_block && !s.vehicle && g.settled;
+    PointerWant w;
+    w.needed = g.pointer_on && p.allow_auto && (s.main_menu || (!g.scene && (held || s.item_unmapped)));
+    w.can_summon = g.pointer_on && p.allow_summon && g.live && !g.right_stick_taken;
+    return w;
 }
 
 }  // namespace ntr
