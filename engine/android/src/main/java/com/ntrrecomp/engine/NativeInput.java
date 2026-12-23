@@ -79,6 +79,7 @@ public final class NativeInput {
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
     public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetVirtualStylus(int v); // 0 Off, 1 Fallback, 2 Always
     public static native void nativeSetChoiceSelect(boolean on);
     /** The game waits between frames while set (the menu open, Pause in this menu on). */
     public static native void nativeSetMenuHold(boolean on);

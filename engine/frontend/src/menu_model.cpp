@@ -613,6 +613,15 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed,
                          tr("How fast the right stick and the D-pad move the controller's pointer.",
                             "Qué tan rápido mueven el puntero la palanca derecha y la cruceta.")));
+    out.push_back(choice(kRowVirtualStylus, "controls.virtual_stylus", tr("Virtual stylus", "Lápiz virtual"),
+                         {tr("Off", "No"), tr("Fallback", "Alternativa"), tr("Always", "Siempre")},
+                         std::clamp(s.virtual_stylus, 0, 2),
+                         tr("When a controller brings up its pointer on the touch screen. Fallback: only where the buttons "
+                            "cannot do it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: "
+                            "never. Touch and mouse stay the stylus.",
+                            "Cuándo muestra el control su puntero en la pantalla táctil. Alternativa: solo donde los botones "
+                            "no bastan, como mapas y acertijos. Siempre: también con la palanca derecha, en cualquier parte. "
+                            "No: nunca. El dedo y el ratón siguen siendo el lápiz.")));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", tr("Choices with D-pad", "Opciones con cruceta"),
                          s.choice_select,
                          tr("In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.",
@@ -1126,6 +1135,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
+        case kRowVirtualStylus: s.virtual_stylus = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
         case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;

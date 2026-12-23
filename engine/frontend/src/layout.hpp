@@ -199,6 +199,13 @@ inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, flo
     py = r.y + dy * r.h / 192.0f;
 }
 
+// Moves the middle (cx, cy) of a mark reaching `r` window pixels each way so that all of it is inside the shown screen
+// `s`. For drawing alone: the pointer may touch the screen's very edge, where half its mark would be off the picture.
+inline void keep_inside(const Rect& s, float r, float& cx, float& cy) {
+    if (s.w >= 2 * r) cx = std::clamp(cx, s.x + r, s.x + s.w - r);
+    if (s.h >= 2 * r) cy = std::clamp(cy, s.y + r, s.y + s.h - r);
+}
+
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
 // (covering the flute pipes and the bottom-left back arrow at (16, 180)).
 constexpr int kFluteCropY = 104;

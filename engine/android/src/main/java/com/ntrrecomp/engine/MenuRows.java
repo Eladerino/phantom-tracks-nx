@@ -223,6 +223,10 @@ final class MenuRows {
                         + "circle pad). D-pad: the stick is the D-pad.");
         add("controls.pointer_speed", CONTROLS, "", "Pointer speed", CHOICE,
                 "How fast the right stick and the D-pad move the controller's pointer.");
+        add("controls.virtual_stylus", CONTROLS, "", "Virtual stylus", CHOICE,
+                "When a controller brings up its pointer on the touch screen. Fallback: only where the buttons cannot do "
+                        + "it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: never. Touch "
+                        + "and mouse stay the stylus.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
         add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,

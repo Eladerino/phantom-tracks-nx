@@ -37,7 +37,7 @@ Fixed gamepad inputs, never remapped:
 | Input | Does |
 |---|---|
 | Left stick | Move, pointer, selectors, cannon crosshair |
-| Right stick | Summon and move the pointer, aim items, vehicle camera |
+| Right stick | Move the pointer (and summon it, see Virtual stylus), aim items, vehicle camera |
 | LT / RT | Item actions, vehicle speed steps |
 | L3 | Swap screens (map peek in Single layout); hold to show or hide the minimap |
 | R3 (hold) | Blow |
@@ -104,15 +104,24 @@ the stylus.
 ### Pointer, choices and shops
 
 Where the touch screen has to be played, a pointer appears: sticks or D-pad move it, A touches
-or drags (hold to draw), B taps the back arrow. Pushing the right stick summons it in ordinary
-play where that is allowed; B or a short idle dismisses it.
+or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
+
+- **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title and
+  file select, maps and charts, notes and puzzles, the Spirit Flute. On foot and in the menu bars
+  the right stick summons it only with Button actions off (or a patched ROM, which turns them off) or
+  Choices with D-pad off.
+- **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
+  while aiming an item; B or a short idle dismisses it.
+- **Off:** never. Screens without a button scheme then need touch or the mouse.
+
+The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
 then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector
 on its menu bar, on land and on the train, right- or left-handed: it starts on the item in hand, the D-pad moves, A
-taps, B closes the bar. On land the right stick brings the pointer there instead. Other releases play their bar with the
+taps, B closes the bar. On land the right stick brings the pointer there instead, where Virtual stylus lets it. Other releases play their bar with the
 pointer or the mouse. The mouse moves these highlights too: pointing at a button highlights it, a click taps it,
 and a mouse left still does not take the highlight from the D-pad.
 
