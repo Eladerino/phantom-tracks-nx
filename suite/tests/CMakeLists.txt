@@ -182,3 +182,7 @@ add_test(NAME audio_gain COMMAND test_audio_gain)
 add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
 target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME screen_filter COMMAND test_screen_filter)
+
+add_executable(test_input_mode ${NTR_ENGINE_DIR}/tests/test_input_mode.cpp)
+target_include_directories(test_input_mode PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME input_mode COMMAND test_input_mode)

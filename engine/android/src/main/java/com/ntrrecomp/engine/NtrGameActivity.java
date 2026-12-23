@@ -243,6 +243,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
         NativeInput.nativeSetQuickCycle(prefs.getBoolean("quick_cycle", true));
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetVirtualStylus(prefs.getInt("virtual_stylus", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
         {
             final String lang = prefs.getString("language", "auto");

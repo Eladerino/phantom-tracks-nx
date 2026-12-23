@@ -49,26 +49,45 @@ int next_harbour(int sea, float x, float y, int dir) {
 }
 
 void Water::build(const uint32_t* px, int stride) {
-    std::vector<uint8_t> land(size_t(kW * kH), 0);
+    land_.assign(size_t(kW * kH), 0);
     for (int y = 0; y < 192; y++)
         for (int x = 0; x < 256; x++) {
             // (the paper's edge is torn and scrolled: no land there)
             if (x < 10 || x > 245 || y < 10 || y > 181) continue;
             const uint32_t c = px[y * stride + x];
             const int r = int(c >> 16 & 255), g = int(c >> 8 & 255), b = int(c & 255);
-            if (g >= b + 8 || std::abs(r - b) < 18 || r > b) land[size_t(y / 2 * kW + x / 2)] = 1;  // green, grey, brown
+            if (g >= b + 8 || std::abs(r - b) < 18 || r > b) land_[size_t(y / 2 * kW + x / 2)] = 1;  // green, grey, brown
         }
     open_.assign(size_t(kW * kH), 0);
     for (int y = 4; y < kH - 4; y++)
         for (int x = 4; x < kW - 4; x++) {
             bool ok = true;
             for (int v = -kClear; v <= kClear && ok; v++)
-                for (int u = -kClear; u <= kClear && ok; u++) ok = !land[size_t((y + v) * kW + x + u)];
+                for (int u = -kClear; u <= kClear && ok; u++) ok = !land_[size_t((y + v) * kW + x + u)];
             open_[size_t(y * kW + x)] = ok;
         }
 }
 
 bool Water::open(int x, int y) const { return known() && x >= 0 && y >= 0 && cell(x / 2, y / 2); }
+
+bool Water::land(int x, int y) const {
+    return known() && x >= 0 && y >= 0 && x < kW * 2 && y < kH * 2 && land_[size_t(y / 2 * kW + x / 2)];
+}
+
+bool may_back_up(int sea, const Water& water, Point from, Point to) {
+    const float dx = to.x - from.x, dy = to.y - from.y, d = std::hypot(dx, dy);
+    if (d <= 0) return true;
+    const float x = to.x + dx / d * kStern, y = to.y + dy / d * kStern;  // (the stern)
+    if ((to.x < kSeaEdge && dx < 0) || (to.x > 256 - kSeaEdge && dx > 0) || (to.y < kSeaEdge && dy < 0) ||
+        (to.y > 192 - kSeaEdge && dy > 0))
+        return false;
+    if (water.land(int(x), int(y))) return false;
+    for (const Harbour& h : kHarbours) {
+        const float now = std::hypot(float(h.x) - from.x, float(h.y) - from.y);
+        if (h.sea == sea && now < kHarbourRoom && std::hypot(float(h.x) - to.x, float(h.y) - to.y) < now) return false;
+    }
+    return true;
+}
 
 bool Water::line(int ax, int ay, int bx, int by) const {
     const int n = std::max({std::abs(bx - ax), std::abs(by - ay), 1}) * 2;
