@@ -240,6 +240,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                              {tr("Normal", "Normal"), tr("Inverted", "Invertida")},
                              s.sea_cam_invert ? 1 : 0,
                              tr("Which way the camera turns at sea.", "Hacia dónde gira la cámara en el mar.")));
+        out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
+                             tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
+                                "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
         r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
                    !s.europe && s.free_sailing,
                    s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
@@ -1169,6 +1172,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.sail_speed = c;
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
+        case kRowFishing: s.fishing_assist = c == 1; break;
         case kRowFreeSailing:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_sailing = c == 1;

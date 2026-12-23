@@ -239,6 +239,12 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
 
+# Fishing with a stick or the keys (frontend/src/ph_minigames.hpp).
+add_executable(test_minigames test_minigames.cpp ${NTR_GAME_DIR}/frontend/src/ph_minigames.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_minigames PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME minigames COMMAND test_minigames)
+
 # Free sailing (frontend/src/ph_sailing.hpp) and the sea chart's autopilot (ph_sea_chart.hpp).
 add_executable(test_sailing test_sailing.cpp ${NTR_GAME_DIR}/frontend/src/ph_sailing.cpp
                             ${NTR_GAME_DIR}/frontend/src/ph_sea_chart.cpp)
