@@ -124,7 +124,12 @@ void main() {
         vec3 w = vec3(1.0) - a;
         float kw = dot(c - a, w) / max(dot(w, w), 0.0001);
         bare = bare || (kw > 0.0 && kw < 0.8 && distance(c, a + w * kw) < 0.06);
-        if (!bare && (out_by >= 3.0 * uRect.y || t < 0.15 || distance(c, mixed) > 0.1)) discard;
+        if (!bare && out_by >= 3.0 * uRect.y) discard;
+        if (!bare && (t < 0.15 || distance(c, mixed) > 0.1)) {
+            // (the scene itself, but the smooth filter mixed the backdrop into its last pixel: that pixel as it was)
+            oColor = vec4(c, uFade);
+            return;
+        }
         oColor = vec4(mix(e, uColor.rgb, clamp(out_by / uRect.x, 0.0, 1.0) * 0.7), 1.0);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
