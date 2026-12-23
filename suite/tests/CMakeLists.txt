@@ -150,6 +150,11 @@ add_executable(test_menu_chord ${NTR_ENGINE_DIR}/tests/test_menu_chord.cpp)
 target_include_directories(test_menu_chord PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME menu_chord COMMAND test_menu_chord)
 
+# Interpreter attribution census (engine/runtime/src/interp_census.{hpp,cpp}).
+add_executable(test_interp_census ${NTR_ENGINE_DIR}/tests/test_interp_census.cpp ${NTR_ENGINE_DIR}/runtime/src/interp_census.cpp)
+target_include_directories(test_interp_census PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME interp_census COMMAND test_interp_census)
+
 add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
 target_link_libraries(test_log_safety PRIVATE ntr_common)
 add_test(NAME log_safety COMMAND test_log_safety)
