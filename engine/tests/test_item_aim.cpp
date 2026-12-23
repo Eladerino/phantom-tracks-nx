@@ -122,6 +122,26 @@ int last_on(const std::vector<AimOut>& f) {
     return last;
 }
 
+// A view joined above the touch screen (AimCtx::sight_y): the pen near Link as ever, the mark and its line on to the
+// mouse, or as far as the sight with a stick.
+void test_radial_sight() {
+    Rig r;
+    r.ctx = radial_ctx();
+    r.ctx.facing_y = -1;
+    CHECK(!r.run(AimRaw{}).hud.far_on);
+    r.ctx.sight_y = -104;
+    AimOut o = r.run(AimRaw{});
+    CHECK(o.hud.far_on && o.hud.far_x == 128 && std::fabs(o.hud.far_y + 104) < 0.01f);
+    AimRaw raw;
+    raw.mouse_valid = raw.mouse_left = true, raw.mouse_x = 188, raw.mouse_y = -4;
+    o = r.run(raw, 12).back();
+    CHECK(o.hud.far_x == 188 && o.hud.far_y == -4);
+    CHECK(o.touch.on && std::abs(std::hypot(o.touch.x - 128.0f, o.touch.y - 96.0f) - 40) < 1.5f);
+    raw.mouse_valid = raw.mouse_left = false, raw.ry = 1.0f;  // (away from the view above: a short line)
+    o = r.run(raw);
+    CHECK(o.hud.far_on && o.hud.far_y == 96 + 80);
+}
+
 void test_radial_facing_and_release() {
     CHECK(ItemAim::supports(AimProfile::Radial));
     Rig r;
@@ -827,6 +847,7 @@ int main() {
     test_names_and_speeds();
     test_none_passes_through();
     test_mouse_mapping_every_aspect();
+    test_radial_sight();
     test_radial_facing_and_release();
     test_radial_stick_turns_and_is_kept();
     test_radial_mouse_and_a();

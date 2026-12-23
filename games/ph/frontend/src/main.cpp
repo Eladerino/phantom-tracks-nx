@@ -783,6 +783,7 @@ struct Shared {
     std::atomic<bool> touching{false};
     std::atomic<int> touch_x{0}, touch_y{0};
     std::atomic<bool> fast_forward{false};
+    std::atomic<bool> range_cam{false};     // the Shooting Range shown as one picture
     std::atomic<bool> join_screens{false};  // two-screen 3D joined (ffcc_join_screens): a test, off by default
     std::atomic<bool> blow{false};         // the player's "blow into the mic" input is held
     std::atomic<bool> blow_sample{false};  // held while playing the recorded blow sample
@@ -1240,8 +1241,9 @@ public:
         // Item-aware aiming (item_aim.hpp, ph_aim.hpp): the item held ready used its own way, by the gamepad or the
         // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
         // way of its own (then the pointer, as before).
-        const ntr::AimCtx actx = ph::aim::context([this](uint32_t a) { return rt_->peek32(a); },
+        ntr::AimCtx actx = ph::aim::context([this](uint32_t a) { return rt_->peek32(a); },
                                                   held | (range_bow ? uint32_t(ntr::KeyR) : 0u), pad_play && link_free);
+        if (range_bow && range_cam_) actx.sight_y = ph::minigames::kRangeSight;
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         ntr::AimOut aim;
         // (seed_hold: the pen waits a frame or two for a fresh anchor rather than draw from a stale one -
@@ -2595,8 +2597,14 @@ private:
                                   (dual_3d_ && view.layout != Layout::Both)) &&
                                  ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) != ph::minigames::WideView::None &&
                                  (dual_3d_ || ph::warp::current_course() != ph::minigames::kCourseMolida);  // (the range: only once the game is on)
+            // (the Shooting Range: one hut the two halves show from two places, its walls broken at the join; always one
+            // picture, whatever the setting and the union's fit)
+            range_cam_ = fishing && dual_3d_ && ph::warp::current_course() == ph::minigames::kCourseMolida;
+            s_.range_cam = range_cam_;
+            if (range_cam_) boss_cam = true;
             const bool dive = fishing && ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) == ph::minigames::WideView::Touch;
-            const int want_cam_extra = boss_cam  ? ntr::one_camera_wide_extra(w, h)
+            const int want_cam_extra = range_cam_ ? (view.wide ? ntr::one_camera_wide_extra(w, h) : 0)
+                                       : boss_cam ? ntr::one_camera_wide_extra(w, h)
                                        : dive    ? (view.wide ? ntr::touch_wide_extra(w, h) : 0)
                                        : fishing ? ntr::fishing_wide_extra(w, h, view.wide)
                                                  : 0;
@@ -2880,7 +2888,16 @@ private:
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
         if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
-            if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud))
+            ntr::OneCameraRoom hut;
+            std::array<ntr::OneCameraRoom::Point, std::size(ph::minigames::kHutLeft)> hut_l{};
+            std::array<ntr::OneCameraRoom::Point, std::size(ph::minigames::kHutRight)> hut_r{};
+            if (range_cam_) {
+                for (size_t i = 0; i < hut_l.size(); i++) hut_l[i] = {ph::minigames::kHutLeft[i].x, ph::minigames::kHutLeft[i].y};
+                for (size_t i = 0; i < hut_r.size(); i++) hut_r[i] = {ph::minigames::kHutRight[i].x, ph::minigames::kHutRight[i].y};
+                hut.left = hut_l.data(), hut.left_count = int(hut_l.size());
+                hut.right = hut_r.data(), hut.right_count = int(hut_r.size());
+            }
+            if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud, range_cam_ ? &hut : nullptr))
                 gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
                             layer_held(ntr::seam_view().k));
         } else {
@@ -3423,6 +3440,7 @@ private:
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::FishView fish_view_;        // fishing in Single: the catch (single_screen.hpp)
+    bool range_cam_ = false;         // the Shooting Range drawn as one picture
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     int gauge_in_ = 0;                // fishing's gauge this far in, clear of the phone's buttons (DS pixels)
     bool fishing_wide_ = false;       // (boss_cam_extra_ is fishing's: the two screens joined)
@@ -6629,8 +6647,9 @@ int main(int argc, char** argv) {
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
             // (one view over both screens, joined: over the top one too, as a point above the touch screen)
+            const auto joined_scene = ntr::SingleScene(shared.single_scene.load());
             const bool joined = single_now && wide_layer == 2 && views.top_shown &&
-                                ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
+                                (joined_scene == ntr::SingleScene::Stitched || joined_scene == ntr::SingleScene::OneCamera);
             float ax = 0, ay = 0;
             const bool over = mouse_here && views.bottom_shown && views.bottom.w > 0 &&
                               (views.bottom.contains(hover_x, hover_y) || (joined && views.top.contains(hover_x, hover_y)));
@@ -6706,7 +6725,12 @@ int main(int argc, char** argv) {
         }
         if (moved_touch) down = false;
         const ntr::Rect* touch_view = ntr::touch_screen(views);
-        if (!on_touch && stylus.update(down, touch_view, mx, my))
+        // (the Shooting Range as one picture: the hut above the touch screen is pressed too, ph_minigames.hpp range_touch)
+        const bool range_touch = touch_view && single_now && shared.range_cam.load() &&
+                                 ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::OneCamera;
+        const ntr::Rect range_view = range_touch ? ntr::Rect{touch_view->x, touch_view->y - touch_view->h, touch_view->w, touch_view->h * 2}
+                                                 : ntr::Rect{};
+        if (!on_touch && stylus.update(down, range_touch ? &range_view : touch_view, mx, my))
             on_touch = touch_latched = true, touch_rect = *touch_view;
 #ifndef __ANDROID__
         {
@@ -6727,7 +6751,14 @@ int main(int argc, char** argv) {
             touching = true;
             int tx = 0, ty = 0;
             ntr::bend_point(touch_rect, bend, mx, my);  // (CRT Plus: the point seen there)
-            ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
+            if (range_touch) {
+                float dx = 0, dy = 0;
+                ntr::to_ds_aim(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, dx, dy);
+                ph::minigames::range_touch(dx, dy);
+                tx = std::clamp(int(dx), 0, 255), ty = std::clamp(int(dy), 0, 191);
+            } else {
+                ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
+            }
             shared.touch_x = tx;
             shared.touch_y = ty;
         }

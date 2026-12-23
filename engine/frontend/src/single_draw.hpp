@@ -555,6 +555,18 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
 // Menu, Items) at the field's size over the window's height, its pieces at the edges, as his draw_hud (a touch on them:
 // OneCameraHud). The 3D is engine A's BG0 alone (its 2D layers are not in it); the 2D comes from the engines without
 // their bitmaps (the copies of the other screen's last picture the DS shows meanwhile).
+// A one-camera room seen past its own walls (Phantom Hourglass's Shooting Range: the painted sky boards behind its windows
+// and the bare edges of its model): what is outside two outlines, from the top down, is covered, and the top screen's
+// HUD goes to the picture's edges, its outer quarters each to their side.
+struct OneCameraRoom {
+    struct Point { float x, y; };  // DS pixels of the picture (192 high), x from its middle
+    const Point* left = nullptr;
+    int left_count = 0;
+    const Point* right = nullptr;
+    int right_count = 0;
+    uint32_t outside = 0xFF000000u;
+};
+
 class SingleOneCamera {
 public:
     // Once a frame in Single with a GL frame: the layer renders the scene needs from the next frame on (`on`: the
@@ -596,12 +608,17 @@ public:
     }
     // Draws the scene: false when the frame has no 3D picture yet (the frontend then draws the screen the view is of).
     // `hud`: where the touch screen's HUD is this frame, for touches (cleared when it is not drawn).
-    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr) {
+    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr,
+              const OneCameraRoom* room = nullptr) {
         if (hud) hud->clear();
         const int i3d = find_layer(f, k3d_);
         if (i3d < 0 || s.picture.w <= 0) return false;
         gl.fill(s.picture, 0xFF000000u);
         gl.layer(f, i3d, s.picture, smooth, true);
+        if (room) {
+            cover(gl, s.picture, room->left, room->left_count, s.picture.x, room->outside);
+            cover(gl, s.picture, room->right, room->right_count, s.picture.x + s.picture.w, room->outside);
+        }
         const float width = 256.0f + 2.0f * float(f.wide_extra);
         for (int screen = 0; screen < 2; screen++) {
             // (the touch screen: engine A's 2D, the HUD, over the window's height; engine B's there is not shown, as on
@@ -613,7 +630,15 @@ public:
                 // (a 256-pixel picture is the screen's DS pixels, the middle of its wide place)
                 const float side = (width - float(p.width)) * 0.5f / width;
                 const Rect where{r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h};
-                gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
+                if (room && screen == 0) {
+                    const float q = where.w * 0.25f, end = s.picture.x + s.picture.w;
+                    const uint32_t* px = p.dirty ? p.px.data() : nullptr;
+                    gl.image(e, px, p.width, 192, {s.picture.x, where.y, q, where.h}, smooth, 1.0f, 0.0f, 0.0f, 0.25f, 1.0f);
+                    gl.image(e, nullptr, p.width, 192, {where.x + q, where.y, 2 * q, where.h}, smooth, 1.0f, 0.25f, 0.0f, 0.75f, 1.0f);
+                    gl.image(e, nullptr, p.width, 192, {end - q, where.y, q, where.h}, smooth, 1.0f, 0.75f, 0.0f, 1.0f, 1.0f);
+                } else {
+                    gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
+                }
                 p.dirty = false;
                 if (hud && screen == 1 && e == 0 && s.hud.w > 0 && hud_.width == p.width) {
                     *hud = hud_;
@@ -631,6 +656,17 @@ public:
     }
 
 private:
+    // From an outline (its points from the top down) out to the picture's side at `edge`.
+    static void cover(GlPresenter& gl, const Rect& p, const OneCameraRoom::Point* line, int n, float edge, uint32_t argb) {
+        const float u = p.h / 192.0f, cx = p.x + p.w * 0.5f;
+        for (int i = 0; i + 1 < n; i++) {
+            const float x0 = cx + line[i].x * u, y0 = p.y + line[i].y * u;
+            const float x1 = cx + line[i + 1].x * u, y1 = p.y + line[i + 1].y * u;
+            if (y1 <= y0) continue;  // (a step across)
+            gl.triangle(edge, y0, x0, y0, x1, y1, argb);
+            gl.triangle(edge, y0, x1, y1, edge, y1, argb);
+        }
+    }
     bool on_ = false;
     HeldScreens2D held_;
     OneCameraHud hud_;  // (the touch screen's HUD as kept: its pixels and moves; `where` set when drawn)

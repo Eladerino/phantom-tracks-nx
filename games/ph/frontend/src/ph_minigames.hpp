@@ -29,6 +29,22 @@ constexpr WideView wide_view(int course, int map) {
     return course == kCourseSalvage ? WideView::Touch : WideView::None;
 }
 
+// The Shooting Range as one picture (the seam camera, single_screen.hpp): the hut's own walls in it, from the top down, in
+// DS pixels (192 high, x from the middle; measured in the game, whose camera stands still there).
+struct Outline { float x, y; };
+constexpr Outline kHutLeft[] = {{-75.2f, 0}, {-89.6f, 71.6f}, {-75.7f, 71.6f}, {-75.7f, 77}, {-72.4f, 83.5f}, {-82.4f, 142},
+                                {-81.0f, 145}, {-69.0f, 168}, {-61.5f, 192}};
+constexpr Outline kHutRight[] = {{76.5f, 0}, {90.4f, 70.2f}, {65.2f, 70.6f}, {69.0f, 80}, {77.8f, 142.6f}, {83.1f, 146.6f},
+                                 {76.0f, 159}, {63.2f, 192}};
+// A touch on the hut above the touch screen (y below 0): the point on the touch screen the same way from Link, who shoots
+// from its middle, so that a finger on a target aims at it as one near him does.
+constexpr float kRangeLinkX = 127, kRangeLinkY = 96, kRangeTouchTop = 20;
+inline void range_touch(float& x, float& y) {
+    if (y >= kRangeTouchTop) return;
+    x = kRangeLinkX + (x - kRangeLinkX) * (kRangeLinkY - kRangeTouchTop) / (kRangeLinkY - y), y = kRangeTouchTop;
+}
+constexpr float kRangeSight = -110.0f;  // the aim's line drawn as far as the targets' back row
+
 // What the game shows of the fight, from its sprites (ph_text.hpp touch_objs): the tension gauge at the left edge, its
 // marker's height (27 at the top, safe; past 130 it is in the red and the line breaks), and the fish's distance, which
 // goes while "LET GO!" (or "PULL!") is up. The game shows them every other frame.
