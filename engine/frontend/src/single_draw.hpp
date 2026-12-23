@@ -564,6 +564,7 @@ struct OneCameraRoom {
     int left_count = 0;
     const Point* right = nullptr;
     int right_count = 0;
+    float hud = 0;  // the HUD's two sides reach out this far from the middle instead (0: to the picture's edges)
     uint32_t outside = 0xFF000000u;
 };
 
@@ -631,9 +632,11 @@ public:
                 const float side = (width - float(p.width)) * 0.5f / width;
                 const Rect where{r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h};
                 if (room && screen == 0) {
-                    const float q = where.w * 0.25f, end = s.picture.x + s.picture.w;
+                    const float q = where.w * 0.25f, mid = s.picture.x + s.picture.w * 0.5f, u = s.picture.h / 192.0f;
+                    const float out = room->hud > 0 ? std::min(room->hud * u, s.picture.w * 0.5f) : s.picture.w * 0.5f;
+                    const float from = mid - out, end = mid + out;
                     const uint32_t* px = p.dirty ? p.px.data() : nullptr;
-                    gl.image(e, px, p.width, 192, {s.picture.x, where.y, q, where.h}, smooth, 1.0f, 0.0f, 0.0f, 0.25f, 1.0f);
+                    gl.image(e, px, p.width, 192, {from, where.y, q, where.h}, smooth, 1.0f, 0.0f, 0.0f, 0.25f, 1.0f);
                     gl.image(e, nullptr, p.width, 192, {where.x + q, where.y, 2 * q, where.h}, smooth, 1.0f, 0.25f, 0.0f, 0.75f, 1.0f);
                     gl.image(e, nullptr, p.width, 192, {end - q, where.y, q, where.h}, smooth, 1.0f, 0.75f, 0.0f, 1.0f, 1.0f);
                 } else {

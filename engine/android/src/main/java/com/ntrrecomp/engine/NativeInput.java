@@ -32,7 +32,7 @@ public final class NativeInput {
     public static native void nativeSetMap(int x, int y, int w, int h);
 
     /** How far in from the left the pad's buttons at the upper left reach, in pixels (0: none shown). */
-    public static native void nativeSetLeftClear(int x);
+    public static native void nativeSetLeftClear(int x, int top);
 
     /** The game shows no HUD now (a cutscene): the minimap is not drawn, nor its frame. */
     public static native boolean nativeMapHidden();
@@ -90,6 +90,8 @@ public final class NativeInput {
     public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
+    /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
+    public static native void nativeSetQuickCycle(boolean on);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);

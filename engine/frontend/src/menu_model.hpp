@@ -106,6 +106,7 @@ struct MenuState {
     int aim_mode = 0;  // Item aiming: 0 Item-aware (item_aim.hpp), 1 the Classic pointer for items too
     int aim_speed = 2;  // Aim speed: 0..4 (the stick drawing a path or moving the reticle; item_aim.hpp)
     int item_hold = 0;  // Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next)
+    bool quick_cycle = true;  // D-pad Left/Right quick-cycle through unlocked items on foot (quick_wheel.hpp)
     bool rom_patched = false;  // a patched ROM whose own code plays Link (Button actions off; not one they take over from)
     AchievementsSnapshot achievements{};  // the Trophies tab (empty: the game has none yet, "Coming soon")
     // Developer only (--dev or dev=1 in settings.ini; never shown to players): the Dev tab's shared rows (the test
@@ -185,7 +186,7 @@ enum MenuRowId {
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowFishing,
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing,
     kMenuRowCount
 };
 

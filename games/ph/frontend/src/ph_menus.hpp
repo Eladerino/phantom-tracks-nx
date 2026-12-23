@@ -98,4 +98,14 @@ inline bool menu_button_at(const std::vector<ntr::ObjRect>& objs, int x, int y) 
     return false;
 }
 
+// A touch at (x, y) is on the Items button, at the bottom right on land, with no bar open over it. (The Menu button shows
+// that the touch screen is the land's: the two come and go together.)
+inline bool items_button_at(const std::vector<ntr::ObjRect>& objs, int x, int y) {
+    if (x < 204 || y < 166 || x >= 256 || y >= 192) return false;
+    ntr::MenuMatch m;
+    for (const ntr::MenuPanel& bar : all())
+        if (ntr::match_panel(objs, bar, m)) return false;
+    return ntr::anchor_found(objs, {3, 0, 160, 56, 32});
+}
+
 }  // namespace ph::menus

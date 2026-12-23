@@ -43,6 +43,7 @@ inline void range_touch(float& x, float& y) {
     if (y >= kRangeTouchTop) return;
     x = kRangeLinkX + (x - kRangeLinkX) * (kRangeLinkY - kRangeTouchTop) / (kRangeLinkY - y), y = kRangeTouchTop;
 }
+constexpr float kHutHud = 112;  // the timer and the high score beside its roof (the phone's buttons are in the corners)
 constexpr float kRangeSight = -110.0f;  // the aim's line drawn as far as the targets' back row
 
 // What the game shows of the fight, from its sprites (ph_text.hpp touch_objs): the tension gauge at the left edge, its

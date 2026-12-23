@@ -106,12 +106,18 @@ void main() {
         // The backdrop: the outermost pixels, on either side (something may be passing one of them).
         vec3 a = texture(uTex, vec3(0.5 * uRect.y, 0.4, uLayer)).rgb;
         vec3 b = texture(uTex, vec3(1.0 - 0.5 * uRect.y, 0.4, uLayer)).rgb;
-        float near = out_by < 4.0 * uRect.y ? 0.6 : 0.04;  // (at the edge itself its smoothing mixes the two)
-        if (out_by <= 0.0 || min(distance(c, a), distance(c, b)) > near) discard;
+        if (out_by <= 0.0) discard;
         float x = left ? uRect.x + 2.0 * uRect.y : 1.0 - uRect.x - 2.0 * uRect.y;
+        // (the left one's corners may hold the HUD, moved clear of a phone's buttons: the rows beside it instead)
+        float v0 = left ? 24.0 * uRect.z : 0.0, v1 = left ? 1.0 - 34.0 * uRect.z : 1.0;
         vec3 sum = vec3(0.0);
-        for (int i = -4; i <= 4; i++) sum += texture(uTex, vec3(x, clamp(vUV.y + float(i) * 3.0 * uRect.z, 0.0, 1.0), uLayer)).rgb;
-        oColor = vec4(mix(sum / 9.0, uColor.rgb, clamp(out_by / uRect.x, 0.0, 1.0) * 0.7), 1.0);
+        for (int i = -4; i <= 4; i++) sum += texture(uTex, vec3(x, clamp(vUV.y + float(i) * 3.0 * uRect.z, v0, v1), uLayer)).rgb;
+        // (at the edge itself its smoothing mixes the scene and the backdrop: any mix of the two, but not the HUD over it)
+        vec3 e = sum / 9.0, d = a - e;
+        vec3 mixed = e + d * clamp(dot(c - e, d) / max(dot(d, d), 0.0001), 0.0, 1.0);
+        bool bare = min(distance(c, a), distance(c, b)) <= 0.04;
+        if (!bare && (out_by >= 6.0 * uRect.y || distance(c, mixed) > 0.1)) discard;
+        oColor = vec4(mix(e, uColor.rgb, clamp(out_by / uRect.x, 0.0, 1.0) * 0.7), 1.0);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
     oColor.a *= uFade;

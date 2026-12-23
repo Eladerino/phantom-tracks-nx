@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "gl_present.hpp"
+#include "quick_wheel_draw.hpp"
 #include "st_text.hpp"
 
 namespace st::showcase {
@@ -266,7 +267,14 @@ void draw_plain(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, co
             draw_action_tab(p, Tab::RailMap, "Rail Map", "Open the Spirit Tracks rail map.", "Open Rail Map", true);
             break;
         case Tab::Saves:
-            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Open Save", true);
+            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Save", true);
+            {
+                const Box b = button_box(Tab::Saves, 1), on = button_box(Tab::Saves, menu.cursor());
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kBtnBg);
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kWoodDark, 1.5f);
+                p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, "Quit", kPlainCream, 1);
+                p.round(float(on.x - 2), float(on.y - 2), float(on.w + 4), float(on.h + 4), 6, kPlainInk, 2.0f);
+            }
             break;
         default: break;
     }
@@ -560,17 +568,32 @@ void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, co
 }
 
 void art_page(const ArtPainter& P, Tab tab, int pic, const std::string& title, const std::string& line,
-              const std::string& button, bool usable, const Scene& sc) {
+              const std::string& button, bool usable, const Scene& sc, int chosen = 0) {
     P.cloth(16, 36, 624, 320);
     P.panel(28, 46, 612, 312);
     P.banner(200, 58, 440, 86, shown_place(sc.place).empty() ? title : shown_place(sc.place), kGold);
     const Art::Piece& p = P.art.piece(pic);
-    if (!p.empty()) P.center(pic, 320, 160, std::min(2.0f, 120.0f / float(std::max(p.w, p.h))));
-    P.text(320, 236, line, kCream, 1);
-    const Box b = button_box(tab, 0);
-    P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), button, usable ? kCream : kDim);
-    P.corners(b, 4);
-    P.hints({{"A", "Open"}, {"L R", "Tabs"}, {"B", "Close"}});
+    const bool saves = tab == Tab::Saves;  // (two buttons: Save and Quit)
+    if (!p.empty()) P.center(pic, 320, saves ? 132 : 160, std::min(2.0f, (saves ? 80.0f : 120.0f) / float(std::max(p.w, p.h))));
+    P.text(320, saves ? 190 : 236, line, kCream, 1);
+    for (int i = 0; i < buttons_on(tab); i++) {
+        const Box b = button_box(tab, i);
+        P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), i ? "Quit" : button, usable ? kCream : kDim);
+    }
+    P.corners(button_box(tab, chosen), 4);
+    P.hints({{"A", !saves ? "Open" : chosen ? "Quit" : "Save"}, {"L R", "Tabs"}, {"B", "Close"}});
+}
+
+// The atlas given to the presenter, the first time and again after its context went.
+void upload(ntr::GlPresenter& gl, const Art& art, bool& uploaded) {
+    if (uploaded && gl.has_ui_image(kAtlasSlot)) return;
+    // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+    const int k = art.hd_scale(), mt = gl.max_texture();
+    if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+        gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+    else
+        gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+    uploaded = true;
 }
 
 }  // namespace
@@ -582,15 +605,7 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
         draw_plain(gl, menu, inv, scene, w, h);
         return;
     }
-    if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
-        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
-        const int k = art.hd_scale(), mt = gl.max_texture();
-        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
-            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
-        else
-            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
-        uploaded = true;
-    }
+    upload(gl, art, uploaded);
     gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)
     const ArtPainter P{gl, art, fit(w, h)};
     art_tabs(P, menu);
@@ -607,10 +622,47 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
             break;
         case Tab::Saves:
             art_page(P, Tab::Saves, kPicTabSave, "Save", "Saves with the game's own save screen.", "Save", true,
-                     scene);
+                     scene, menu.cursor());
             break;
         default: break;
     }
+}
+
+void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr::QuickWheel& wheel,
+                const std::vector<ntr::QuickWheelSlot>& slots, int w, int h) {
+    if (!wheel.is_open() || slots.empty() || w <= 0 || h <= 0) return;
+    if (!art.ok()) {
+        ntr::draw_quick_wheel_plain(gl, w, h, wheel, slots);
+        return;
+    }
+    upload(gl, art, uploaded);
+    gl.fill({0, 0, float(w), float(h)}, 0x90140C04);  // (the game behind, darkened)
+    const int n = int(slots.size());
+    const ntr::QuickWheelLayout l = ntr::QuickWheelLayout::at(w, h, n);
+    // (its canvas has (0, 0) in the ring's middle)
+    const ArtPainter P{gl, art, {l.scale, int(std::lround(l.cx)), int(std::lround(l.cy))}};
+    const float side = l.icon / l.scale;
+    for (int i = 0; i < n; i++) {
+        const ntr::QuickWheelSlot& s = slots[size_t(i)];
+        const bool on = i == wheel.selected();
+        float x, y;
+        l.slot_center(i, n, x, y);
+        x = (x - l.cx) / l.scale, y = (y - l.cy) / l.scale;
+        const int pic = s.is_potion ? potion_pic(s.id) : kPicItem0 + s.id;
+        P.slot(x, y, side, on);
+        P.fit_in(pic, x, y, side * 0.72f);
+        if (s.count >= 0) P.text(x + side / 2 - 5, y + side / 2 - 9, std::to_string(s.count), kGreen, 2);
+        if (on) P.corners(x - side / 2 - 4, y - side / 2 - 4, x + side / 2 + 4, y + side / 2 + 4);
+    }
+    const int sel = wheel.selected();
+    if (sel < 0 || sel >= n) return;
+    const std::string name = slots[size_t(sel)].name;
+    const float half = std::max(58.0f, P.width(name) / 2 + 14);
+    P.banner(-half, -26, half, 2, name);
+    // (A takes, B leaves: under the name)
+    const char* const take = slots[size_t(sel)].is_potion ? "Drink" : "Take";
+    const float across = P.width("A") + P.width(take) + P.width("B") + P.width("Close") + 10 + 14;
+    P.hint(P.hint(-across / 2, 18, "A", take) - across / 2 + 14, 18, "B", "Close");
 }
 
 }  // namespace st::showcase

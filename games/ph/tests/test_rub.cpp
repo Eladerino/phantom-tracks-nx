@@ -1,5 +1,6 @@
 // The RUB! prompt (frontend/src/ph_rub.hpp): the sweep while the buttons are mashed, and that the game's
-// own count of the stylus's turns wins the clash with it.
+// own count of the stylus's turns wins the clash with it. Link frozen too: mashing alone starts
+// the rubbing, and gets him free.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -70,6 +71,36 @@ static void test_rub_wins() {
     }
 }
 
+// Link frozen (USA LinkStateDamage::vfunc_1c), a tick of its branch: it asks for a turn of the stylus (the clash's own
+// count), without one it is done, and with one it counts down from 15 and goes on to the stylus's angle. `at_start`:
+// where the frame is noted for ph::padhooks::frozen(), the branch's start (ph_rub_frozen) or that angle's read.
+static int frozen_freed(int every, int odd, bool at_start) {
+    Rub r;
+    Count turns;
+    int left = 15, seen = -100;
+    for (int f = 0; f < 300; f++) {
+        const ntr::TouchPoint t = r.step(f - seen <= 4, f >= 20 && f % every == 0);  // (frozen()'s own 4 frames)
+        if (f % 2 != odd) continue;
+        if (at_start) seen = f;
+        const int before = turns.hits;
+        turns.tick(t);
+        if (turns.hits == before) continue;
+        if (--left == 0) return f;
+        seen = f;
+    }
+    return 0;
+}
+
+static void test_frozen() {
+    for (int odd = 0; odd < 2; odd++) {
+        for (const int every : {1, 6, 10, 18}) {
+            const int freed = frozen_freed(every, odd, true);
+            CHECK(freed > 0 && freed < 120);                // (mashing alone gets free, in under 2 seconds)
+            CHECK(frozen_freed(every, odd, false) == 0);    // (noted at the angle's read: never, no turn to start it)
+        }
+    }
+}
+
 static void test_rub() {
     Rub r;
     CHECK(!r.step(true, false).on);                     // (no press: no touch)
@@ -89,6 +120,7 @@ static void test_rub() {
 int main() {
     test_rub();
     test_rub_wins();
+    test_frozen();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

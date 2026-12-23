@@ -56,6 +56,7 @@ extern std::atomic<bool> vehicle_zones_on;  // the zones are actually up (DsPad 
 extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
 extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
 extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no change
+extern std::atomic<int> quick_cycle;  // D-pad quick-cycle (0 off, 1 on); -1: no change
 // Phantom Hourglass Phase 0 enhancement settings (-1: no change):
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
@@ -102,6 +103,7 @@ extern std::atomic<bool> unpaced;          // developer option (testing only): n
 // DsPad.java places it (the bottom-left corner by default) and swaps the screens when it is tapped.
 extern std::atomic<int> map_x, map_y, map_w, map_h;
 extern std::atomic<int> left_clear;  // the phone's own buttons at the upper left reach this far in (pixels; 0: none shown)
+extern std::atomic<int> top_clear;   // ...and those of the row along the top, at its left end
 extern std::atomic<int> map_dy;      // the minimap is drawn this far up from its place (pixels): a text box is under it
 extern std::atomic<bool> map_hidden;  // the game shows no HUD now (a cutscene): the minimap is not drawn
 extern std::atomic<bool> stylus_screen;  // a menu, a map or a conversation: the stylus does everything there (DsPad, Hide in menus)

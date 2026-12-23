@@ -263,7 +263,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n    
 # bars above and below were (Phantom Hourglass's fishing as one picture).
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    if ((GPU2D.DispCnt & (1<<13)) && (GPU2D.Win0Active & 0x1))\n"
   "    if ((GPU2D.DispCnt & (1<<13)) && ((GPU2D.Win0Active & 0x1) || (FfccNoBars && GPU2D.Win0Coords[0] <= 16 && GPU2D.Win0Coords[1] >= 240))) // ph patch\n")
-ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudEdgeMid = 0;" "int FfccNoBars = 0; // ph patch: a letterbox window is open on every row (gx_hook.hpp)\nint FfccHudColumnIn = 0; // ph patch: the left column's gauge this far in from the edge (gx_hook.hpp)\nint FfccHudEdgeMid = 0;\nstatic int ffcc_column_in(int y0, int x1) { return FfccHudEdgeMid == 2 && x1 <= 48 && y0 < 150 ? FfccHudColumnIn : 0; }")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudEdgeMid = 0;" "int FfccNoBars = 0; // ph patch: a letterbox window is open on every row (gx_hook.hpp)\nint FfccHudColumnIn = 0; // ph patch: the left column's gauge this far in from the edge (gx_hook.hpp)\nint FfccHudEdgeMid = 0;\nstatic int ffcc_column_in(int y0, int x1) { return FfccHudEdgeMid == 0 || (FfccHudEdgeMid == 2 && x1 <= 48 && y0 < 150) ? FfccHudColumnIn : 0; }")
 # Layer jobs, for the Single screen layout (the design is LinkFarore's, PH-PC-Recomp runtime/src/gpu2d.c and
 # include/layers.h, GPL-2.0-or-later): pictures of chosen layers of one engine (BG0-3, the sprites; the backdrop kept
 # or see-through), made with the frame. The runtime sets them between frames (FfccLayerJob*, gx_hook.hpp); each time

@@ -65,6 +65,9 @@ ov015 0218567c at     ph_freecam_angle_1_1 =e1d112f6
 ov000 020b0c3c at     ph_freecam_screen_angle =e59d1038  # PlayerControl::func_ov00_020b0b0c: a sword swing's direction, a fast one: ldr r1, [sp, #0x38]
 ov000 020b0c84 at     ph_freecam_screen_angle =e1d6e0f0  # ...and a slow one: ldrsh lr, [r6]
 ov005 0210ef08 at     ph_freecam_screen_angle =e1a00800  # LinkStateDamage: rubbing to get free: mov r0, r0, lsl #16
+# Link frozen (LinkStateDamage::vfunc_1c): the start of that branch, every tick. Not the read above: it is only reached once a
+# turn of the stylus was counted (PlayerControl::func_020b12ec), so mashing would wait for a rub to start rubbing.
+ov005 0210ee5c at     ph_rub_frozen           =e1d602f4  # ldrsh r0, [r6, #0x24] (its ticks frozen)
 ov000 020b0718 at     ph_freecam_grab_angle =e92d43f8    # PlayerControl::func_ov00_020b0778: a touch beside a thing Link holds: push {r3-r9, lr}
 # Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
 ov000 0208033c instead ph_find_exit             # MapBase::FindExit

@@ -215,14 +215,15 @@ void test_actions() {
     const Inventory inv = read_of(adventure());
     Menu menu;
     menu.open(Tab::Items);
-    // A on an item that is his: in hand; on one not found, or a potion: nothing.
+    // A on an item that is his: in hand; on one not found: nothing; on a filled potion: DrinkPotion.
     menu.set_cursor(0);  // bow
     Menu::Out o = menu.step(press(ntr::KeyA), inv, false);
     CHECK(o.action == Action::Equip && o.item == kBow);
     menu.set_cursor(5);  // hammer
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
-    menu.set_cursor(7);
-    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
+    menu.set_cursor(7);  // filled potion
+    o = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(o.action == Action::DrinkPotion && o.potion_slot == 0);
     // B, Start, Select and the phone's Back close it.
     for (uint32_t k : {uint32_t(ntr::KeyB), uint32_t(ntr::KeyStart), uint32_t(ntr::KeySelect)})
         CHECK(menu.step(press(k), inv, false).action == Action::Close);
@@ -243,6 +244,14 @@ void test_actions() {
     CHECK(menu.step(press(ntr::KeyA), no_slate, true).action == Action::None);
     menu.open(Tab::Saves);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    // Quit is under Save: Down and A, or a tap; opened again, the menu is back on Save.
+    menu.step(press(ntr::KeyDown), inv, false);
+    CHECK(menu.cursor() == 1 && menu.step(press(ntr::KeyA), inv, false).action == Action::AskQuit);
+    menu.step(press(ntr::KeyUp), inv, false);
+    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    CHECK(menu.step(tap(button_box(Tab::Saves, 1)), inv, false).action == Action::AskQuit);
+    menu.open(Tab::Saves);
+    CHECK(menu.cursor() == 0);
     menu.open(Tab::Collection);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
 }
@@ -392,6 +401,29 @@ void test_rom() {
     CHECK(art.glyph(0, 'A') && art.text_width("Items") > 20);
 }
 
+void test_potion_drinking() {
+    Inventory inv = read_of(adventure());
+    inv.potions = {1, 0};  // slot 0: Red Potion, slot 1: empty
+    inv.hearts = 8;
+    inv.max_hearts = 24;
+    CHECK(std::string(potion_name(1)) == "Red Potion");
+    CHECK(std::string(potion_name(0)).empty());
+
+    Menu menu;
+    menu.open(Tab::Items);
+    menu.set_cursor(7);
+    auto out = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(out.action == Action::DrinkPotion && out.potion_slot == 0);
+    menu.set_cursor(8);
+    out = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(out.action == Action::None);
+
+    // (no Items bar at sea)
+    menu.set_cursor(7);
+    out = menu.step(press(ntr::KeyA), inv, true);
+    CHECK(out.action == Action::None);
+}
+
 }  // namespace
 
 int main() {
@@ -404,6 +436,7 @@ int main() {
     test_font();
     test_screen();
     test_rom();
+    test_potion_drinking();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
