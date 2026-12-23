@@ -11,7 +11,8 @@
 //   Brush    (Sand Wand)                       RT held: painting at the reticle; LT: sand under Link's feet
 //
 // Use: RT (or A, or the mouse's left button); quick action: LT (or the right button); cancel: B. Aim: the right
-// stick, or the mouse over the touch screen (absolute: where it is, is where it aims).
+// stick, the mouse over the touch screen (absolute: where it is, is where it aims), or the keyboard's direction keys
+// (KeyAim: while they aim, they do not walk Link).
 //
 // Each game's adapter (ph_aim.cpp, st_aim.cpp) reads the item and where Link is from the game into an AimCtx every
 // frame; the Host gives the player's input as an AimRaw; step() returns the touch, through a StrokeEmitter
@@ -45,6 +46,7 @@ struct AimCtx {
     bool throws = false;                    // Radial: a tap at the aim instead of a hold (bombs; LT drops at Link)
     bool hold_charges = false;              // Reticle: held still is a charge (the Hammer), not a drag
     bool move_while_down = false;           // Link may walk while the pen is down
+    bool stand = false;            // Link stands still with it out (Phantom Hourglass's bow: the game shoots on a walk)
     static constexpr int kMaxTargets = 8;
     int target_count = 0;                   // things to snap to (pegs, switches), DS pixels
     float target_x[kMaxTargets] = {}, target_y[kMaxTargets] = {};
@@ -54,6 +56,7 @@ struct AimCtx {
 // widescreen margins included (x may be -extra..255 + extra: only directions are taken from beyond the DS's 256).
 struct AimRaw {
     float lx = 0, ly = 0, rx = 0, ry = 0;
+    float kx = 0, ky = 0;      // the keyboard's direction keys, when they aim (KeyAim): -1, 0 or 1
     float lt = 0, rt = 0;
     bool a_held = false, b_pressed = false;
     float mouse_x = 0, mouse_y = 0;
@@ -70,6 +73,8 @@ struct AimTuning {
     float slow_factor = 0.5f;     // LT held while drawing, or near a target
     float snap_radius = 12.0f;    // a target this near slows the pen and pulls it in
     int blow_frames = 30;         // the Whirlwind's blow after the release
+    int turn_frames = 60;         // ...and the longest it waits for Link to face the aim first
+    float key_turn = 0.07f;       // Radial: radians a frame the direction keys turn the aim (about 4 degrees)
 };
 // The aim speed setting's five steps (0..4, 2 the default) -> pixels a frame.
 float aim_speed_px(int step);
@@ -97,6 +102,28 @@ private:
     int not_free_ = 0;
 };
 
+// Whether the keyboard's direction keys aim the item held ready, or walk Link as they always do. A player with the mouse
+// aims with it and walks with the keys, so the keys aim only once the mouse has rested for a while, and go back to
+// walking the moment it moves or a button of it is pressed.
+class KeyAim {
+public:
+    static constexpr uint64_t kMouseRestMs = 1500;
+    // One look: an item is out and aimed; the direction keys held (-1..1); the mouse moved or is pressed; the time.
+    void step(bool aiming, int x, int y, bool mouse_used, uint64_t now_ms) {
+        if (mouse_used) mouse_ms_ = now_ms, mouse_seen_ = true, on_ = false;
+        if (!aiming) on_ = false;
+        else if (!mouse_used && (x || y) && (!mouse_seen_ || now_ms - mouse_ms_ >= kMouseRestMs)) on_ = true;
+        x_ = on_ ? x : 0, y_ = on_ ? y : 0;
+    }
+    int x() const { return x_; }
+    int y() const { return y_; }
+
+private:
+    bool on_ = false, mouse_seen_ = false;
+    uint64_t mouse_ms_ = 0;
+    int x_ = 0, y_ = 0;
+};
+
 class ItemAim {
 public:
     // Profiles done so far: any other falls back to the Classic pointer.
@@ -115,6 +142,7 @@ public:
     bool pen_down() const { return pen_.pen_down(); }
     bool seeded() const { return seeded_; }
     float stick_am() const { return last_am_; }
+    bool by_keys() const { return keys_; }
     // Frames a dropped input may last before it counts as a let-go: a Path stroke's end is debounced
     // over it (path()), and the games hold the pen through an aiming gap of the same span.
     static constexpr int kDipFrames = 3;
@@ -130,6 +158,7 @@ private:
         bool mouse = false;         // the mouse is the aim
         bool mouse_draw = false;    // ...and it is drawing this frame (moved, or a button down), not just hovering
         float mx = 0, my = 0;
+        bool keys = false;          // ax, ay are the keyboard's
     };
     In read(const AimCtx& ctx, const AimRaw& raw, const AimTuning& tune);
     void radial(const AimCtx& ctx, const In& in, const AimTuning& tune, AimOut& out);
@@ -143,11 +172,12 @@ private:
     bool rt_on_ = false, lt_on_ = false;  // the triggers past their hysteresis
     bool use_ = false, quick_ = false;     // last frame's
     bool mouse_src_ = false;
+    bool keys_ = false;  // the direction keys have aimed during this hold: they do not walk Link until it ends
     float mouse_last_x_ = -1000, mouse_last_y_ = -1000;
     // Radial
     float dir_x_ = 0, dir_y_ = -1;
     bool dir_kept_ = false;  // turned by the stick or the mouse during this hold (kept when the stick springs back)
-    int blow_left_ = 0;
+    int blow_left_ = 0, turn_left_ = 0;
     bool hold_cancelled_ = false;  // B during this hold: nothing more until the use button is let go
     // Path, Reticle, Brush
     float want_x_ = 128, want_y_ = 96;

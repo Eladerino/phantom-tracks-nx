@@ -4,7 +4,9 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
+#include "quick_wheel.hpp"
 #include "ph_adventure.hpp"
 #include "ph_adventure_art.hpp"
 
@@ -23,5 +25,10 @@ struct Scene {
 // Draws the open menu over the window (w x h pixels), uploading the atlas the first time.
 void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu, const Inventory& inv,
           const Scene& scene, int w, int h);
+
+// The quick wheel (quick_wheel.hpp) over the window, with the same pictures: the items in a ring in the game's own
+// slots, its selection corners round the chosen one, whose name is in the middle.
+void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr::QuickWheel& wheel,
+                const std::vector<ntr::QuickWheelSlot>& slots, int w, int h);
 
 }  // namespace ph::adventure

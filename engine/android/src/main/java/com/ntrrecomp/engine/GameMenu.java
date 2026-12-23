@@ -1081,6 +1081,19 @@ final class GameMenu {
                         prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
                         NativeInput.nativeSetSeaCamInvert(i == 1);
                     });
+            toggleRow(list, "ship.fishing_assist", null, prefs.getBoolean("fishing_assist", false), on -> {
+                prefs.edit().putBoolean("fishing_assist", on).apply();
+                NativeInput.nativeSetFishingAssist(on);
+            });
+            final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
+                    !eur && prefs.getBoolean("free_sailing", true), on -> {
+                        prefs.edit().putBoolean("free_sailing", on).apply();
+                        NativeInput.nativeSetFreeSailing(on);
+                    });
+            if (eur) {
+                freeSailRow.enabled = false;
+                freeSailRow.help("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.");
+            }
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {
@@ -1368,6 +1381,11 @@ final class GameMenu {
                     prefs.edit().putInt("pointer_speed", i).apply();
                     NativeInput.nativeSetPointerSpeed(i);
                 });
+        choiceRow(list, "controls.virtual_stylus", null, new String[] {"Off", "Fallback", "Always"},
+                prefs.getInt("virtual_stylus", 1), null, i -> {
+                    prefs.edit().putInt("virtual_stylus", i).apply();
+                    NativeInput.nativeSetVirtualStylus(i);
+                });
         toggleRow(list, "controls.choice_select", null, prefs.getBoolean("choice_select", true), on -> {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
@@ -1414,6 +1432,10 @@ final class GameMenu {
                     prefs.edit().putInt("item_hold", i).apply();
                     NativeInput.nativeSetItemHold(i);
                 });
+        toggleRow(list, "controls.quick_cycle", null, prefs.getBoolean("quick_cycle", true), on -> {
+            prefs.edit().putBoolean("quick_cycle", on).apply();
+            NativeInput.nativeSetQuickCycle(on);
+        });
         final PadMap map = PadMap.parse(prefs.getString(PadMap.PREF, null));
         choiceRow(list, "controls.pad_layout", null, new String[] {"Nintendo", "Xbox", "Custom"}, map.layout(),
                 new boolean[] {true, true, false}, i -> {
@@ -1442,7 +1464,8 @@ final class GameMenu {
                 + "foot. The triggers move the lever, the left stick moves the cannon's crosshair, the right stick looks "
                 + "around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around.";
+                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around. With "
+                + "Free sailing on, the left stick steers, the right stick aims, and holding Stop backs up.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))

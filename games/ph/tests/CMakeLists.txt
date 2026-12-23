@@ -214,6 +214,14 @@ add_test(NAME cpu_info COMMAND test_cpu_info)
 add_executable(test_touch_seq ${NTR_ENGINE_DIR}/tests/test_touch_seq.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_touch_seq PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME touch_seq COMMAND test_touch_seq)
+
+add_executable(test_save_flow ${NTR_ENGINE_DIR}/tests/test_save_flow.cpp)
+target_include_directories(test_save_flow PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME save_flow COMMAND test_save_flow)
+
+add_executable(test_quick_wheel ${NTR_ENGINE_DIR}/tests/test_quick_wheel.cpp ${NTR_ENGINE_DIR}/frontend/src/quick_wheel.cpp)
+target_include_directories(test_quick_wheel PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME quick_wheel COMMAND test_quick_wheel)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME vehicle_input COMMAND test_vehicle_input)
@@ -238,6 +246,18 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
                          ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
+
+# Fishing with a stick or the keys (frontend/src/ph_minigames.hpp).
+add_executable(test_minigames test_minigames.cpp ${NTR_GAME_DIR}/frontend/src/ph_minigames.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_minigames PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME minigames COMMAND test_minigames)
+
+# Free sailing (frontend/src/ph_sailing.hpp) and the sea chart's autopilot (ph_sea_chart.hpp).
+add_executable(test_sailing test_sailing.cpp ${NTR_GAME_DIR}/frontend/src/ph_sailing.cpp
+                            ${NTR_GAME_DIR}/frontend/src/ph_sea_chart.cpp)
+target_include_directories(test_sailing PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME sailing COMMAND test_sailing)
 
 # The adventure menu (frontend/src/ph_adventure.hpp, ph_adventure_art.hpp): its memory reads, the item put in hand, the
 # tabs, cursor and taps, and the game's font and backgrounds (rom_art.hpp). PH_TEST_ROM: also the ROM's pieces.
@@ -313,3 +333,7 @@ add_test(NAME audio_gain COMMAND test_audio_gain)
 add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
 target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME screen_filter COMMAND test_screen_filter)
+
+add_executable(test_input_mode ${NTR_ENGINE_DIR}/tests/test_input_mode.cpp)
+target_include_directories(test_input_mode PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME input_mode COMMAND test_input_mode)

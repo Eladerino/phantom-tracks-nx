@@ -240,6 +240,17 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                              {tr("Normal", "Normal"), tr("Inverted", "Invertida")},
                              s.sea_cam_invert ? 1 : 0,
                              tr("Which way the camera turns at sea.", "Hacia dónde gira la cámara en el mar.")));
+        out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
+                             tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
+                                "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
+        r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
+                   !s.europe && s.free_sailing,
+                   s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
+                                 "Dirige el barco directamente en el mar. Solo edición EE. UU.: modo ruta clásica en esta ROM europea.")
+                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (classic route mode when off).",
+                                 "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica; mantén Parar para retroceder (modo ruta clásica si está desactivado)."));
+        if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
+        out.push_back(std::move(r));
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
@@ -605,6 +616,15 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed,
                          tr("How fast the right stick and the D-pad move the controller's pointer.",
                             "Qué tan rápido mueven el puntero la palanca derecha y la cruceta.")));
+    out.push_back(choice(kRowVirtualStylus, "controls.virtual_stylus", tr("Virtual stylus", "Lápiz virtual"),
+                         {tr("Off", "No"), tr("Fallback", "Alternativa"), tr("Always", "Siempre")},
+                         std::clamp(s.virtual_stylus, 0, 2),
+                         tr("When a controller brings up its pointer on the touch screen. Fallback: only where the buttons "
+                            "cannot do it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: "
+                            "never. Touch and mouse stay the stylus.",
+                            "Cuándo muestra el control su puntero en la pantalla táctil. Alternativa: solo donde los botones "
+                            "no bastan, como mapas y acertijos. Siempre: también con la palanca derecha, en cualquier parte. "
+                            "No: nunca. El dedo y el ratón siguen siendo el lápiz.")));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", tr("Choices with D-pad", "Opciones con cruceta"),
                          s.choice_select,
                          tr("In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.",
@@ -663,6 +683,10 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          {tr("Hold", "Mantener"), tr("Toggle", "Alternar")}, s.item_hold,
                          tr("Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.",
                             "Mantener: el objeto está listo mientras mantienes L o R. Alternar: un toque lo activa hasta el siguiente.")));
+    out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
+                         s.quick_cycle,
+                         tr("On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.",
+                            "A pie, Izquierda o Derecha en la cruceta cambian de objeto. Abajo (F en un teclado) abre la rueda de objetos.")));
     r = choice(kRowPadLayout, "controls.pad_layout", tr("Gamepad layout", "Disposición del mando"),
                {"Nintendo", "Xbox", tr("Custom", "Personalizado")},
                int(pad_layout(s.buttons)),
@@ -1118,11 +1142,13 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
+        case kRowVirtualStylus: s.virtual_stylus = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
         case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
+        case kRowQuickCycle: s.quick_cycle = c == 1; break;
         case kRowPadLayout:
             if (c == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (c == 1) s.buttons.pad = ntr::xbox_button_map().pad;
@@ -1151,6 +1177,11 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.sail_speed = c;
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
+        case kRowFishing: s.fishing_assist = c == 1; break;
+        case kRowFreeSailing:
+            if (c == 1 && s.europe) return MenuResult::None;
+            s.free_sailing = c == 1;
+            break;
         case kRowFreeCam:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_cam = c == 1;

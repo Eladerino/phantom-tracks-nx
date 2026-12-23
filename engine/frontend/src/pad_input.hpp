@@ -56,9 +56,12 @@ extern std::atomic<bool> vehicle_zones_on;  // the zones are actually up (DsPad 
 extern std::atomic<int> aim_mode;  // Item aiming (0 Item-aware, 1 Classic pointer); -1: no change
 extern std::atomic<int> aim_speed;  // Aim speed (0..4); -1: no change
 extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no change
+extern std::atomic<int> quick_cycle;  // D-pad quick-cycle (0 off, 1 on); -1: no change
 // Phantom Hourglass Phase 0 enhancement settings (-1: no change):
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
+extern std::atomic<int> fishing_assist;  // 0 off, 1 on
+extern std::atomic<int> free_sailing;    // 0 off, 1 on (ph_sailing.hpp; USA only)
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> adventure_menu;  // 0 off, 1 on
 // A menu the game draws over itself is open (Phantom Hourglass's adventure menu): the phone's Back closes it
@@ -72,6 +75,7 @@ extern std::atomic<int> button_icons;    // both games: buttons shown as icons (
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
 extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prompt.hpp); -1: no change
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
+extern std::atomic<int> virtual_stylus; // Virtual stylus (0 Off, 1 Fallback, 2 Always); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change
 extern std::atomic<int> start_hold;     // Hold Start for menu (0 off, 1 on); -1: no change
 extern std::atomic<bool> menu_chord;     // Android's menu took Select + Start: neither is the game's (menu_chord.hpp)
@@ -98,6 +102,7 @@ extern std::atomic<bool> unpaced;          // developer option (testing only): n
 // The minimap (Android, landscape): the screen not shown, drawn small in this rectangle of the window (pixels; w 0: off).
 // DsPad.java places it (the bottom-left corner by default) and swaps the screens when it is tapped.
 extern std::atomic<int> map_x, map_y, map_w, map_h;
+extern std::atomic<int> left_clear;  // the phone's own buttons at the upper left reach this far in (pixels; 0: none shown)
 extern std::atomic<int> map_dy;      // the minimap is drawn this far up from its place (pixels): a text box is under it
 extern std::atomic<bool> map_hidden;  // the game shows no HUD now (a cutscene): the minimap is not drawn
 extern std::atomic<bool> stylus_screen;  // a menu, a map or a conversation: the stylus does everything there (DsPad, Hide in menus)

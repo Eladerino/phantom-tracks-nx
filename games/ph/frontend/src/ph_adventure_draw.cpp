@@ -8,6 +8,7 @@
 
 #include "gl_present.hpp"
 #include "ph_text.hpp"
+#include "quick_wheel_draw.hpp"
 
 namespace ph::adventure {
 
@@ -62,6 +63,13 @@ struct Painter {
         } else {
             center(id, cx, cy, std::max(1, side / big));
         }
+    }
+    // ... `side` pixels across, whatever its size (the quick wheel's, large).
+    void picture(int id, float cx, float cy, float side) const {
+        const Art::Piece& p = art.piece(id);
+        if (p.empty()) return;
+        const float s = side / float(std::max(p.w, p.h)), w = float(p.w) * s, h = float(p.h) * s;
+        part(p, 0, 0, float(p.w), float(p.h), cx - w / 2, cy - h / 2, w, h);
     }
     void tile(int id, float x, float y, float w, float h) const {
         const Art::Piece& p = art.piece(id);
@@ -450,16 +458,30 @@ void draw_sea(const Painter& P, const Menu& m, const Inventory& inv, const Scene
     P.hints({{{"A"}, "Open"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
 }
 
-void draw_saves(const Painter& P) {
+void draw_saves(const Painter& P, int chosen) {
     P.sand_frame(16, 36, 624, 320);
     P.panel(150, 80, 490, 290);
     P.plank(200, 100, 440, 124, "Save your adventure");
-    P.text(320, 150, "Saves with the game's own save screen,", kGold, 1);
-    P.text(320, 166, "as the Menu bar's Save button does.", kGold, 1);
-    const Box b = button_box(Tab::Saves, 0);
-    P.plank(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), "Save");
-    P.corners(b, 5);
-    P.hints({{{"A"}, "Save"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
+    P.text(320, 146, "Saves with the game's own save screen,", kGold, 1);
+    P.text(320, 162, "as the Menu bar's Save button does.", kGold, 1);
+    for (int i = 0; i < buttons_on(Tab::Saves); i++) {
+        const Box b = button_box(Tab::Saves, i);
+        P.plank(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), i ? "Quit" : "Save");
+    }
+    P.corners(button_box(Tab::Saves, chosen), 5);
+    P.hints({{{"A"}, chosen ? "Quit" : "Save"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
+}
+
+// The atlas given to the presenter, the first time and again after its context went.
+void upload(ntr::GlPresenter& gl, const Art& art, bool& uploaded) {
+    if (uploaded && gl.has_ui_image(kAtlasSlot)) return;
+    // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+    const int k = art.hd_scale(), mt = gl.max_texture();
+    if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+        gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+    else
+        gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+    uploaded = true;
 }
 
 }  // namespace
@@ -467,15 +489,7 @@ void draw_saves(const Painter& P) {
 void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu, const Inventory& inv,
           const Scene& scene, int w, int h) {
     if (!art.ok() || !menu.is_open()) return;
-    if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
-        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
-        const int k = art.hd_scale(), mt = gl.max_texture();
-        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
-            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
-        else
-            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
-        uploaded = true;
-    }
+    upload(gl, art, uploaded);
     gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)
     const Painter P{gl, art, fit(w, h)};
     draw_tabs(P, menu);
@@ -484,9 +498,50 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
         case Tab::Collection: draw_collection(P, inv); break;
         case Tab::Map: draw_map(P, inv, scene); break;
         case Tab::SeaChart: draw_sea(P, menu, inv, scene); break;
-        case Tab::Saves: draw_saves(P); break;
+        case Tab::Saves: draw_saves(P, menu.cursor()); break;
         default: break;
     }
+}
+
+void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr::QuickWheel& wheel,
+                const std::vector<ntr::QuickWheelSlot>& slots, int w, int h) {
+    if (!wheel.is_open() || slots.empty() || w <= 0 || h <= 0) return;
+    if (!art.ok()) {
+        ntr::draw_quick_wheel_plain(gl, w, h, wheel, slots);
+        return;
+    }
+    upload(gl, art, uploaded);
+    gl.fill({0, 0, float(w), float(h)}, 0x90140C04);  // (the game behind, darkened)
+    const int n = int(slots.size());
+    const ntr::QuickWheelLayout l = ntr::QuickWheelLayout::at(w, h, n);
+    // (its canvas has (0, 0) in the ring's middle)
+    const Painter P{gl, art, {l.scale, int(std::lround(l.cx)), int(std::lround(l.cy))}};
+    const float side = l.icon / l.scale;
+    for (int i = 0; i < n; i++) {
+        const ntr::QuickWheelSlot& s = slots[size_t(i)];
+        const bool on = i == wheel.selected();
+        float x, y;
+        l.slot_center(i, n, x, y);
+        x = (x - l.cx) / l.scale, y = (y - l.cy) / l.scale;
+        const int pic = s.is_potion ? potion_pic(s.id) : item_pic(s.id);
+        P.nine(kPicSlot, x - side / 2, y - side / 2, side, side, 8);
+        P.picture(pic, x, y, side * 0.72f);
+        if (s.count >= 0) P.digits(x + side / 2 - 3, y + side / 2 - 3, s.count);
+        if (on) P.corners(x - side / 2 - 4, y - side / 2 - 4, x + side / 2 + 4, y + side / 2 + 4);
+    }
+    const int sel = wheel.selected();
+    if (sel < 0 || sel >= n) return;
+    const std::string name = slots[size_t(sel)].name;
+    const float half = std::max(58.0f, P.width(name) / 2 + 12);
+    P.plank(-half, -24, half, 2, name);
+    // (A takes, B leaves: under the name)
+    const char* const take = slots[size_t(sel)].is_potion ? "Drink" : "Take";
+    const float a = P.width(take), b = P.width("Close");
+    float x = -(18 + 4 + a + 12 + 18 + 4 + b) / 2;
+    P.key(x + 9, 18, "A"), x += 22;
+    P.text(x, 17, take, kCream), x += a + 12;
+    P.key(x + 9, 18, "B"), x += 22;
+    P.text(x, 17, "Close", kCream);
 }
 
 }  // namespace ph::adventure

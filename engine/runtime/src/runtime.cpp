@@ -1480,7 +1480,7 @@ uint32_t RuntimeImpl::peek32(uint32_t a) const {
 }
 
 bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
-    if (a < 0x02000000u || a >= 0x02400000u) return false;
+    if (a - 0x02000000u >= 0x400000u && a - 0x027E0000u >= 0x4000u) return false;  // (main RAM and DTCM)
     const size_t page = a >> 12;
     if (page >= write_pages_.size() || !write_pages_[page]) return false;
     std::memcpy(write_pages_[page] + (a & 0xFFCu), &v, 4);

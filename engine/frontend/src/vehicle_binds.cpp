@@ -25,7 +25,7 @@ const VehicleAction kTrain[] = {
     {kVbMap, "Rail map (route)", "Route", kPadNorth, kKeyR},
 };
 // The ship (ph_boat.hpp): go, stop, jump, the cannon, the sea chart. (On a controller the triggers go and stop, the right stick
-// looks around, the left stick moves the cannon's sight: fixed, not here.) Fire is A, the bottom face button: it
+// looks around, the left stick moves the cannon's sight, or steers with free sailing: fixed, not here.) Fire is A, the bottom face button: it
 // shoots at the sight (straight ahead without one).
 const VehicleAction kBoat[] = {
     {kVbGearUp, "Go", "Go", kPadNone, kKeyUp},
@@ -33,6 +33,9 @@ const VehicleAction kBoat[] = {
     {kVbJump, "Jump", "Jump", kPadWest, kKeySpace},
     {kVbFire, "Fire the cannon", "Fire", kPadSouth, kKeyF},
     {kVbMap, "Sea chart (draw a route)", "Chart", kPadNorth, kKeyR},
+    // (free sailing, ph_sailing.hpp: the left stick on a controller)
+    {kVbSteerLeft, "Steer left (free sailing)", "Left", kPadNone, kKeyLeft},
+    {kVbSteerRight, "Steer right (free sailing)", "Right", kPadNone, kKeyRight},
 };
 
 bool action_ok(VehicleSet set, int a) { return a >= 0 && a < vehicle_action_count(set); }

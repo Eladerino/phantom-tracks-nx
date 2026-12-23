@@ -299,8 +299,9 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
-    // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
-    // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
+    // Writes a word of main RAM (0x02000000-0x023FFFFF) or DTCM (0x027E0000-0x027E3FFF), aligned down to 4, between
+    // frames, as a game hook in the frontend changing the game's state (where Phantom Hourglass's ship is). False, and
+    // nothing written, elsewhere.
     // From Host::on_frame.
     virtual bool poke32(uint32_t, uint32_t) { return false; }
     // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
@@ -338,7 +339,10 @@ void set_render_timing(bool on);
 // Widescreen with the HUD at the sides: a cluster at a side edge half way down the touch screen goes to that edge too
 // (a vehicle's controls - Phantom Hourglass's Go / Stop lever; never on foot, where such sprites are the scene's).
 // From the game thread (Host::on_frame), which also draws.
-void set_hud_edge_controls(bool on);
+// `left_column`: the sprites in the left 48 columns too (fishing's gauge), `column_in` DS pixels in from the edge.
+void set_hud_edge_controls(bool on, bool left_column = false, int column_in = 0);
+// A cutscene's black bars above and below are left out: the scene fills the screens. From the game thread too.
+void set_no_letterbox(bool on);
 bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);

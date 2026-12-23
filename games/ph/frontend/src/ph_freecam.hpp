@@ -42,6 +42,7 @@ namespace ph::freecam {
 using Peek = std::function<uint32_t(uint32_t)>;
 
 constexpr uint32_t kCameraManager = 0x027E0F64;  // -> +4 the field's camera, +8 the other one
+constexpr uint32_t kCameraCtrl = 0x160;          // in a camera: the controller working it
 constexpr uint32_t kUiMode = 0x027E077C;         // the touch screen's mode: 1 in play
 // Per touch-screen mode, a byte; bit 0: the camera at +8 (decomp `data_02056be4`, byte[64], main RAM, so it moves).
 constexpr uint32_t kCameraTableUsa = 0x02056BA0;     // AZEE

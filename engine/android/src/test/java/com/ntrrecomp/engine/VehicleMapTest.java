@@ -15,7 +15,10 @@ public class VehicleMapTest {
     @Test
     public void defaults() {
         assertEquals(TRAIN, train(null));
-        assertEquals("none:82,none:81,west:44,south:9,north:21", VehicleMap.parse(VehicleMap.BOAT, null).toString());
+        final String boat = "none:82,none:81,west:44,south:9,north:21,none:80,none:79";
+        assertEquals(boat, VehicleMap.parse(VehicleMap.BOAT, null).toString());
+        // (saved before free sailing's two)
+        assertEquals(boat, VehicleMap.parse(VehicleMap.BOAT, "none:82,none:81,west:44,south:9,north:21").toString());
     }
 
     @Test

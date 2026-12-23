@@ -12,6 +12,8 @@ ph GAME main game.master_volume choice Master volume
 ph GAME main ship.controls toggle Ship controller controls
 ph GAME main ship.sail_speed choice Sailing speed
 ph GAME main ship.sea_camera choice Sea camera
+ph GAME main ship.fishing_assist toggle Fishing assist
+ph GAME main ship.free_sailing toggle Free sailing
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.two_screen choice Two-screen scenes
 ph DISPLAY main display.fullscreen toggle Fullscreen
@@ -40,6 +42,7 @@ ph CONTROLS main controls.button_text toggle Button names in text
 ph CONTROLS main controls.button_icons toggle Button icons
 ph CONTROLS main controls.stick choice Left stick
 ph CONTROLS main controls.pointer_speed choice Pointer speed
+ph CONTROLS main controls.virtual_stylus choice Virtual stylus
 ph CONTROLS main controls.choice_select toggle Choices with D-pad
 ph CONTROLS main controls.start_hold toggle Hold Start for menu
 ph CONTROLS main controls.mouse choice Mouse edge
@@ -49,6 +52,7 @@ ph CONTROLS main controls.rumble toggle Rumble
 ph CONTROLS main controls.aim_mode choice Item aiming
 ph CONTROLS main controls.aim_speed choice Aim speed
 ph CONTROLS main controls.item_hold choice Item hold
+ph CONTROLS main controls.quick_cycle toggle D-pad quick-cycle
 ph CONTROLS main controls.pad_layout choice Gamepad layout
 ph CONTROLS main controls.pad_page page Gamepad buttons
 ph CONTROLS main controls.key_layout choice Keyboard layout
@@ -146,6 +150,7 @@ st CONTROLS main controls.button_text toggle Button names in text
 st CONTROLS main controls.button_icons toggle Button icons
 st CONTROLS main controls.stick choice Left stick
 st CONTROLS main controls.pointer_speed choice Pointer speed
+st CONTROLS main controls.virtual_stylus choice Virtual stylus
 st CONTROLS main controls.choice_select toggle Choices with D-pad
 st CONTROLS main controls.start_hold toggle Hold Start for menu
 st CONTROLS main controls.mouse choice Mouse edge
@@ -153,6 +158,7 @@ st CONTROLS main controls.adventure_menu toggle Adventure menu
 st CONTROLS main controls.aim_mode choice Item aiming
 st CONTROLS main controls.aim_speed choice Aim speed
 st CONTROLS main controls.item_hold choice Item hold
+st CONTROLS main controls.quick_cycle toggle D-pad quick-cycle
 st CONTROLS main controls.pad_layout choice Gamepad layout
 st CONTROLS main controls.pad_page page Gamepad buttons
 st CONTROLS main controls.key_layout choice Keyboard layout
