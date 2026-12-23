@@ -83,6 +83,7 @@
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
 #include "pad_triggers.hpp"
+#include "input_mode.hpp"
 #include "stylus.hpp"
 #include "perf_log.hpp"
 #include "fast_cores.hpp"
@@ -381,6 +382,7 @@ struct Settings {
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
+    int virtual_stylus = 1; // legacy virtual pointer / mouse stylus (input_mode.hpp): 0 Off, 1 Fallback, 2 Always
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool start_hold = false;    // holding Start for 1.5 s opens the menu; a tap passes Start to the game
     bool adventure_menu = true;  // ST Adventure Menu Showcase / Collection panel (st_showcase.hpp)
@@ -492,6 +494,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "virtual_stylus") s.virtual_stylus = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
         else if (k == "start_hold") s.start_hold = v != "0";
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
@@ -580,6 +583,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
+    f << "virtual_stylus=" << s.virtual_stylus << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
     f << "start_hold=" << (s.start_hold ? 1 : 0) << "\n";
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
@@ -785,6 +789,9 @@ struct Shared {
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
+    std::atomic<int> virtual_stylus{1}; // the Virtual stylus setting (input_mode.hpp)
+    std::atomic<bool> mouse_as_stylus{true};  // published per frame by pointer_policy()
+    std::atomic<bool> map_mouse_drag{false};  // mouse L-button dragged >= 6 px (for MapChart freehand draw)
     std::atomic<bool> choice_select{true};  // the Choices with D-pad setting (choice_select.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
@@ -1443,8 +1450,34 @@ public:
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
-        pin.can_summon = pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
+        const auto st_peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const bool on_main_menu = st::game_mode_title(st_peek) || st::game_mode_file_select(st_peek);
+        ntr::InputModeSignals msig;
+        msig.overlay_menu = s_.adventure_open.load();
+        msig.cutscene = cutscene && !on_main_menu;
+        msig.spirit_flute = flute_active;
+        msig.shop = shop_.active;
+        msig.dialogue = (scene || choice_.active || dialogue || talking) && !on_main_menu;
+        msig.menu_bar = menu_.active;
+        msig.map_chart = map_open();
+        msig.vehicle = train_driving;
+        msig.link_free = link_free;
+        msig.at_block = block_.active();
+        msig.item_aiming = aiming;
+        msig.item_unmapped = item && !aiming;
+        const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
+        const ntr::VirtualStylusMode vs_mode = ntr::virtual_stylus_mode(s_.virtual_stylus.load());
+        const ntr::PointerPolicy ppol = ntr::pointer_policy(input_mode, vs_mode, s_.map_mouse_drag.load());
+        if (input_mode != last_input_mode_ && st::pad_debug())
+            std::fprintf(stderr, "pad: mode %s -> %s (vs=%s auto=%d summon=%d mouse=%d, frame %llu)\n",
+                         ntr::input_mode_name(last_input_mode_), ntr::input_mode_name(input_mode),
+                         ntr::virtual_stylus_mode_name(vs_mode), int(ppol.allow_auto), int(ppol.allow_summon),
+                         int(ppol.mouse_as_stylus), (unsigned long long)f);
+        last_input_mode_ = input_mode;
+        s_.mouse_as_stylus.store(ppol.mouse_as_stylus);
+        const bool legacy_needed = pointer_on && (on_main_menu || (!scene && ((!link_free && settled) || (item && !aiming))));
+        pin.needed = ppol.allow_auto && (legacy_needed || input_mode == ntr::InputMode::Unmapped) && pointer_on;
+        pin.can_summon = ppol.allow_summon && pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
         pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
@@ -2792,6 +2825,7 @@ private:
             ms.train = view.train;
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
+            ms.virtual_stylus = view.virtual_stylus;
             ms.choice_select = view.choice_select;
             ms.start_hold = view.start_hold;
             ms.adventure_menu = view.adventure_menu;
@@ -3260,6 +3294,7 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
@@ -4658,6 +4693,7 @@ int main(int argc, char** argv) {
         ms.flute_song = flute_song_pick;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
+        ms.virtual_stylus = settings.virtual_stylus;
         ms.choice_select = settings.choice_select;
         ms.start_hold = settings.start_hold;
         ms.adventure_menu = settings.adventure_menu;
@@ -4744,6 +4780,7 @@ int main(int argc, char** argv) {
         }
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
+        settings.virtual_stylus = ms.virtual_stylus;
         settings.choice_select = ms.choice_select;
         settings.start_hold = ms.start_hold;
         settings.adventure_menu = ms.adventure_menu;
@@ -5557,6 +5594,7 @@ int main(int argc, char** argv) {
         shared.pad_dpad |= pad_dpad;  // (known before the game sees them held, and until after)
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
+        shared.virtual_stylus = settings.virtual_stylus;
         shared.choice_select = settings.choice_select;
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
@@ -5794,6 +5832,8 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
             settings.pointer_speed = want, changed = true;
+        if (const int want = ntr::pad::virtual_stylus.exchange(-1); want >= 0 && want <= 2)
+            settings.virtual_stylus = want, changed = true;
         if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
         if (const int want = ntr::pad::start_hold.exchange(-1); want >= 0) settings.start_hold = want != 0, changed = true;
         if (const int want = ntr::pad::adventure_menu.exchange(-1); want >= 0 && (want != 0) != settings.adventure_menu)
@@ -6078,7 +6118,17 @@ int main(int argc, char** argv) {
         float mx = 0, my = 0;
         const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(&mx, &my);
         const bool mouse_here = !menu_open && !map_capture && !single_map_capture && SDL_GetMouseFocus() == window;
-        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
+        const bool mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
+        {
+            static bool drag_armed = false;
+            static float drag_x0 = 0, drag_y0 = 0;
+            if (!mouse_l) drag_armed = false, shared.map_mouse_drag.store(false);
+            else if (!drag_armed) drag_armed = true, drag_x0 = mx * density, drag_y0 = my * density;
+            else if (std::hypot(mx * density - drag_x0, my * density - drag_y0) >= 6.0f * density)
+                shared.map_mouse_drag.store(true);
+        }
+        const bool mouse_stylus = shared.mouse_as_stylus.load();
+        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load() && mouse_stylus;
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
         {
@@ -6219,7 +6269,7 @@ int main(int argc, char** argv) {
         {
             const ntr::PointRect want = ntr::mouse_frame(
                 ntr::mouse_mode(ntr::MouseFrame(settings.mouse), false), views, density,
-                !menu_open && !map_capture && SDL_GetMouseFocus() == window && !shared.aim_active.load(),
+                !menu_open && !map_capture && SDL_GetMouseFocus() == window && !shared.aim_active.load() && mouse_stylus,
                 stylus.dragging());
             if (want != last_mouse_rect) {
                 last_mouse_rect = want;

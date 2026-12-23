@@ -47,6 +47,7 @@ std::atomic<int> pad_mode{-1};
 std::atomic<int> aim_mode{-1};
 std::atomic<int> aim_speed{-1};
 std::atomic<int> pointer_speed{-1};
+std::atomic<int> virtual_stylus{-1};
 std::atomic<int> choice_select{-1};
 std::atomic<int> start_hold{-1};
 std::atomic<bool> menu_chord{false};

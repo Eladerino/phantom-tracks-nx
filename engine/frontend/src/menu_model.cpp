@@ -603,6 +603,13 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed,
                          tr("How fast the right stick and the D-pad move the controller's pointer.",
                             "Qué tan rápido mueven el puntero la palanca derecha y la cruceta.")));
+    out.push_back(choice(kRowVirtualStylus, "controls.virtual_stylus", tr("Virtual stylus", "Lápiz virtual"),
+                         {tr("Off", "No"), tr("Fallback", "Alternativa"), tr("Always", "Siempre")},
+                         std::clamp(s.virtual_stylus, 0, 2),
+                         tr("When the controller pointer and mouse stylus turn on: Fallback only on unmapped screens "
+                            "or puzzles (no right-stick summon). Always keeps the legacy pointer everywhere.",
+                            "Cuándo se activan el puntero y el lápiz con ratón: Alternativa solo en pantallas sin "
+                            "asignar o acertijos (sin invocar con la palanca derecha). Siempre mantiene el puntero clásico.")));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", tr("Choices with D-pad", "Opciones con cruceta"),
                          s.choice_select,
                          tr("In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.",
@@ -1116,6 +1123,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
+        case kRowVirtualStylus: s.virtual_stylus = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
         case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
