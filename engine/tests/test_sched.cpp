@@ -280,6 +280,34 @@ void test_sleep_i() {
     CHECK(!h.log.empty());  // awake, the events that waited run again
 }
 
+// A state saved without the RTC's event (its clock stopped): loading arms the next tick, and only then.
+void test_restart_rtc() {
+    constexpr uint32_t kRtc = ntr::Sched::kEventRtc;
+    uint64_t deadlines[ntr::Sched::kMaxEvents]{};
+    uint32_t funcids[ntr::Sched::kMaxEvents]{}, params[ntr::Sched::kMaxEvents]{};
+    uint32_t mask = 1u;  // the LCD alone
+    deadlines[0] = 5300, deadlines[kRtc] = 40, funcids[kRtc] = 2, params[kRtc] = 7;  // (what an old tick left)
+    CHECK(ntr::Sched::restart_rtc(5000, deadlines[kRtc], funcids[kRtc], params[kRtc], mask));
+    CHECK_EQ(deadlines[kRtc], 6022ull);
+    CHECK_EQ(funcids[kRtc], 0u);
+    CHECK_EQ(params[kRtc], 0u);
+    CHECK_EQ(mask, 1u | (1u << kRtc));
+
+    deadlines[kRtc] = 5100, params[kRtc] = 32;  // there: left alone
+    CHECK(!ntr::Sched::restart_rtc(5000, deadlines[kRtc], funcids[kRtc], params[kRtc], mask));
+    CHECK_EQ(deadlines[kRtc], 5100ull);
+    CHECK_EQ(params[kRtc], 32u);
+
+    ntr::Sched s;
+    Clock c{&s};
+    const ntr::Sched::EventFn tick[] = {&body_tick};
+    s.register_funcs(kRtc, &c, tick, 1);
+    params[kRtc] = 0;
+    s.load(deadlines, funcids, params, 1u << kRtc);
+    CHECK_EQ(run_asleep(s, 5000, 5100), 1);
+    CHECK(s.is_armed(kRtc));  // and it goes on by itself
+}
+
 }  // namespace
 
 int main() {
@@ -290,6 +318,7 @@ int main() {
     test_next_target_margin_g();
     test_save_load_and_reset_h();
     test_sleep_i();
+    test_restart_rtc();
     if (g_fails) {
         std::fprintf(stderr, "test_sched: %d FAILURES\n", g_fails);
         return 1;

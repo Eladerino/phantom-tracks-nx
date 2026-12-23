@@ -340,6 +340,9 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     frames_unread_ = 0;
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (melonDS::SchedEvent& rtc = nds->sched_list()[Sched::kEventRtc];
+        Sched::restart_rtc(nds->ARM7Timestamp, rtc.Timestamp, rtc.FuncID, rtc.Param, *nds->sched_mask()))
+        log("state: its clock had stopped (saved by an older build after a sleep): started again\n");
     if (sched_owner_) sched_owner_->pull_mirror();
     if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
     if (spi_native_) spi_native_->sync_from_nds();

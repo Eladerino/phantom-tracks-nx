@@ -127,6 +127,16 @@ public:
     void save(uint64_t* deadlines, uint32_t* funcids, uint32_t* params, uint32_t& mask) const;
     void load(const uint64_t* deadlines, const uint32_t* funcids, const uint32_t* params, uint32_t mask);
 
+    // A loaded state without the RTC's event: the RTC re-arms itself at every tick, so its clock would stand still
+    // for good. (Builds that lost the event in a sleep under NTR_SCHED=native saved such states.) Arms the next
+    // tick after `now`, a 32768 Hz period on; false, and nothing changed, when the event is there.
+    static bool restart_rtc(uint64_t now, uint64_t& deadline, uint32_t& funcid, uint32_t& param, uint32_t& mask) {
+        if (mask & (1u << kEventRtc)) return false;
+        deadline = now + (33513982u >> 15), funcid = 0, param = 0;
+        mask |= 1u << kEventRtc;
+        return true;
+    }
+
 private:
     struct Slot {
         EventFn funcs[kMaxFuncs] {};
