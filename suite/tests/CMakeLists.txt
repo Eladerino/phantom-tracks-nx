@@ -13,7 +13,7 @@ target_include_directories(test_save_flow PRIVATE ${NTR_ENGINE_DIR}/frontend/src
 add_test(NAME save_flow COMMAND test_save_flow)
 
 add_executable(test_quick_wheel ${NTR_ENGINE_DIR}/tests/test_quick_wheel.cpp ${NTR_ENGINE_DIR}/frontend/src/quick_wheel.cpp)
-target_include_directories(test_quick_wheel PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+target_include_directories(test_quick_wheel PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME quick_wheel COMMAND test_quick_wheel)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
