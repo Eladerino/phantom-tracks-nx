@@ -1878,7 +1878,9 @@ public:
         // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
         // USA release only (its addresses). It opens after this frame's input, and the game waits meanwhile (wheel_run()).
-        // Nor while fishing, where Link counts as walking but the D-pad pulls and eases the line.
+        // Nor in a mini-game: fishing's D-pad pulls and eases the line, though Link counts as walking there.
+        const bool minigame = ph::minigames::menus_closed(ph::warp::current_course(), ph::warp::current_map(),
+                                                          ph::aim::bow_in_hand([this](uint32_t a) { return rt_->peek32(a); }));
         bool wheel_open = false, wheel_tapped = false;
         {
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
@@ -1886,7 +1888,7 @@ public:
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && walking && !fishing_on_ && !pointing && !seq_busy &&
+                          !(overlay_held & ntr::KeySelect) && walking && !minigame && !pointing && !seq_busy &&
                           !choice_.active && !menu_.active && !shop_.active && !ph::padhooks::holding_block() &&
                           !ph::padhooks::holding_lever() && rt_->peek32(ph::adventure::kGameModeId) == 2;
             const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
@@ -1958,7 +1960,7 @@ public:
         {
             namespace adv = ph::adventure;
             const bool can = s_.adventure_menu.load() && gl_ && s_.adventure_art.ok() && !s_.europe &&
-                             (link_free || boat_on) && !fishing_on_ && !cutscene && !message && !item && !aiming &&
+                             (link_free || boat_on) && !minigame && !cutscene && !message && !item && !aiming &&
                              !seq_busy && !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(adv::kGameModeId) == 2 && ph::warp::current_course() >= 0;
             s_.adventure_ready = can;
