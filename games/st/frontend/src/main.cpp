@@ -1080,6 +1080,19 @@ public:
         const bool seq_busy = seq_.busy();
         const ntr::TouchPoint seq_touch = seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
+        // Rubbing to get Link free (st::rub_asked): mashing A or B rubs, and nothing below sees the presses.
+        {
+            const bool prompt = live && st::rub_asked();
+            if (prompt != rub_prompt_ && st::pad_debug())
+                std::fprintf(stderr, "pad: rub prompt %s (frame %llu)\n", prompt ? "up" : "gone", (unsigned long long)f);
+            rub_prompt_ = prompt;
+            constexpr uint32_t kRubKeys = ntr::KeyA | ntr::KeyB;
+            // (a button going down counts too: the phone's controller gives buttons as held only, no press of their own)
+            const uint32_t down = held & kRubKeys;
+            st::set_rub(prompt && ((pressed & kRubKeys) | (down & ~rub_keys_)) != 0);
+            rub_keys_ = down;
+            if (prompt) held &= ~kRubKeys, pressed &= ~kRubKeys;
+        }
         // The vehicle controls' input (vehicle_input.hpp), taken every frame: nothing uses it on foot, but the mouse's
         // motion would pile up.
         vraw_ = {};
@@ -3434,6 +3447,8 @@ private:
     std::chrono::steady_clock::time_point next_{};
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
+    bool rub_prompt_ = false;  // the game wants the stylus rubbed (st::rub_asked)
+    uint32_t rub_keys_ = 0;    // A and B as held last frame, for it
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     st::zelda::Controller zelda_;  // Phantom Zelda's controls (st_zelda.hpp), and what they showed this frame
     st::zelda::TriggerKey zelda_lt_;  // a controller's LT as her key

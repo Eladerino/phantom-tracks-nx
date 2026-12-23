@@ -15,6 +15,7 @@
 
 extern "C" void st_pad_field(NtrCpu* c);
 extern "C" int st_pad_a_tap(NtrCpu* c);
+extern "C" int st_pad_action(NtrCpu* c);
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -146,8 +147,55 @@ static bool none(const std::vector<Tap>& v) {
         if (t.down) return false;
     return true;
 }
+// The stylus's test (st_pad_action), asked from a return address: -1 the game's own code answers.
+static int asked(uint32_t ret) {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[0] = kTouch, c.r[14] = ret;
+    return st_pad_action(&c) ? int(c.r[0]) : -1;
+}
+
+// Rubbing to get Link free: asked by anyone but the slash, a mashed button answers yes; the slash never hears of it.
+static void test_rub() {
+    constexpr uint32_t kSlashRet = 0x02088964, kFrozenRet = 0x020DAF00, kPatchRet = 0x02044CC0;
+    addrs.pad_action_ret = kSlashRet;
+    start();
+    for (int i = 0; i < 10; i++) buttons(0, 0);
+    CHECK(!st::rub_asked());
+    st::set_rub(true);  // (a press before the game asks is not a rub)
+    CHECK(asked(kFrozenRet) == -1 && st::rub_asked());
+    st::set_rub(false);
+    CHECK(asked(kFrozenRet) == -1);  // (no press: the stylus alone)
+    for (const bool active : {true, false}) {
+        st::set_pad_active(active);
+        int yes = 0;
+        for (int f = 0; f < 60; f++) {  // one press, then nothing: a third of a second of rubbing
+            st::set_rub(f == 0);
+            buttons(0, 0);
+            yes += asked(kFrozenRet) == 1;
+        }
+        CHECK(yes >= 9 && yes <= 10);  // (an update every second frame)
+        yes = 0;
+        for (int f = 0; f < 60; f++) st::set_rub(f % 5 == 0), buttons(0, 0), yes += asked(kFrozenRet) == 1;
+        CHECK(yes == 60);  // (mashed, six a second: all the way)
+    }
+    st::set_pad_active(true);
+    st::set_rub(true);
+    CHECK(asked(kSlashRet) == 0);  // (no slash comes of it)
+    for (int i = 0; i < 10; i++) buttons(0, 0);
+    CHECK(!st::rub_asked());
+    asked(kSlashRet);
+    CHECK(!st::rub_asked());
+    st::set_pad_patched(true);  // (the patch's own call for a slash is not rubbing either)
+    CHECK(asked(kPatchRet) == -1 && !st::rub_asked());
+    st::set_pad_patched(false);
+}
+
 int main() {
     addrs.camera_yaw = 0x1000, addrs.pad_world_to_screen = 0x2000, addrs.pad_touch_update = 0x3000;
+
+    test_rub();
 
     // Nothing near: one tap 30 pixels in front of him, for one update (a longer one is a stylus to walk to).
     start();

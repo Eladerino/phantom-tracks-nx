@@ -90,10 +90,12 @@ sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
+Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
+something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes (frozen: USA only there).
+
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
-Mash A or B during a RUB! sword clash, or while Link is frozen (USA), to rub. Free camera (off by default, USA only) puts the camera
-on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
-other rooms built for the DS's own view.
+Free camera (off by default, USA only) puts the camera on the right stick on land: all the way round on the
+islands, 45 degrees either way in temples and other rooms built for the DS's own view.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
