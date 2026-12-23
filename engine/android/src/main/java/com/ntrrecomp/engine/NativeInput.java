@@ -139,6 +139,7 @@ public final class NativeInput {
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFreeSailing(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */
     public static native void nativeSetAdventureMenu(boolean on);

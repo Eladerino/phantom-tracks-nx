@@ -1,0 +1,222 @@
+// Free sailing (ph_sailing.hpp) and the sea chart's autopilot (ph_sea_chart.hpp): the game's route object, the helm,
+// setting off, the harbours and the way round land.
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <map>
+
+#include "ph_sailing.hpp"
+#include "ph_sea_chart.hpp"
+
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
+using namespace ph::sailing;
+namespace sc = ph::seachart;
+constexpr float kDeg = kPi / 180;
+static bool near(float a, float b, float e = 0.02f) { return std::fabs(a - b) <= e; }
+static bool same_way(float a, float b, float e = 0.02f) { return std::fabs(wrap_angle(a - b)) <= e; }
+
+struct Memory {
+    std::map<uint32_t, uint32_t> m;
+    Peek peek = [this](uint32_t a) { return m.count(a) ? m[a] : 0u; };
+    Poke poke = [this](uint32_t a, uint32_t v) { return m[a] = v, true; };
+};
+
+static void test_route() {
+    const Addresses usa = addresses_for("AZEE");
+    CHECK(usa.known() && !addresses_for("AZEP").known() && !addresses_for("AZEJ").known());
+    // As the game has it (a save at sea: 15 points, on the way to the second).
+    Memory mem;
+    CHECK(!read_route(usa, mem.peek).ok);
+    mem.m = {{0x0218EE9C, 0x021F8F74}, {0x021F8F78, 0x021F8FCC}, {0x021F8F7C, 0x021F9BDC}, {0x021F8F80, 0x0001000E}};
+    const Route r = read_route(usa, mem.peek);
+    CHECK(r.ok && r.last == 14 && r.next == 1 && r.points == 0x021F8FCC);
+    mem.m[0x021F8F80] = 0xFFFF0000;
+    CHECK(read_route(usa, mem.peek).next == -1);
+    const Point p[3] = {{128.7f, 96.5f}, {129.7f, 96.5f}, {129.7f, 94.5f}};
+    CHECK(write_route(r, p, 3, mem.poke));
+    CHECK(mem.m[0x021F8F80] == 0x00010002);
+    CHECK(int32_t(mem.m[0x021F8FCC + 12]) == 4096 && int32_t(mem.m[0x021F8FCC + 24 + 8]) == -8192);
+    CHECK(!write_route(r, p, 1, mem.poke) && !write_route(Route{}, p, 3, mem.poke));
+    // Something else there: nothing is written.
+    mem.m[0x021F8F7C] = 0x021F9000;
+    CHECK(!read_route(usa, mem.peek).ok);
+    // The chart and the sea: lines drawn at x 160 and y 60 were kept at these places.
+    CHECK(near(to_chart(128256, 0).x, 160, 0.5f) && near(to_chart(0, -148992).y, 60, 0.5f));
+    CHECK(near(to_chart(world_x(37), world_z(91)).x, 37) && near(to_chart(world_x(37), world_z(91)).y, 91));
+}
+
+static void test_camera() {
+    Memory mem;
+    const uint32_t cam = 0x021B6CBC;
+    CHECK(same_way(camera_heading(cam, mem.peek), kPi));  // (0: north)
+    mem.m[cam + 0x224] = 0x47A01234;  // (measured: the view along -79.3 degrees)
+    CHECK(same_way(camera_heading(cam, mem.peek), -79.3f * kDeg));
+    for (const float h : {0.0f, 90.0f, 179.0f, -120.0f}) {
+        turn_camera(cam, h * kDeg, mem.peek, mem.poke);
+        CHECK(same_way(camera_heading(cam, mem.peek), h * kDeg));
+        CHECK((mem.m[cam + 0x224] & 0xFFFF) == 0x1234 && mem.m[cam + 0x228] >> 16 == mem.m[cam + 0x224] >> 16);
+    }
+}
+
+// A ship as the game's: turns at most 0.75 degrees a frame toward the route, stands still while it is far off its bow.
+struct Ship {
+    Point at{120, 125};
+    float bow = kPi;
+    void follow(const Point& to) {
+        const float off = wrap_angle(std::atan2(to.x - at.x, to.y - at.y) - bow);
+        bow = wrap_angle(bow + std::clamp(off, -0.75f * kDeg, 0.75f * kDeg));
+        if (std::fabs(off) < 80 * kDeg) at.x += std::sin(bow) * 0.0325f, at.y += std::cos(bow) * 0.0325f;
+    }
+};
+
+static void test_helm() {
+    Helm h;
+    Ship ship;
+    float view = kPi;
+    const auto run = [&](float sx, float sy, int frames, bool looking = false) {
+        Helm::Out o;
+        for (int i = 0; i < frames; i++) {
+            o = h.step({true, sx, sy, ship.at, view, looking});
+            if (o.steer) ship.follow(o.route[1]);
+            else ship.follow({ship.at.x, ship.at.y - 2});
+            if (o.turn_view) view = o.view;
+        }
+        return o;
+    };
+    // The player's own route is left alone until the stick is pushed.
+    CHECK(!run(0, 0, 30).steer && !run(0.1f, 0, 5).steer && !h.engaged());
+    // Up: away from the view. Then a quarter turn right (east, the view looking north) with the view held still.
+    CHECK(run(0, -1, 60, true).steer && same_way(ship.bow, kPi));
+    run(1, 0, 240, true);
+    CHECK(same_way(ship.bow, 90 * kDeg, 0.03f) && same_way(view, kPi));
+    // Let go: straight on, and the view comes round behind.
+    run(0, 0, 400);
+    CHECK(same_way(ship.bow, 90 * kDeg, 0.06f) && same_way(view, 90 * kDeg, 0.1f));
+    // The ship never has to stop, however far it is to turn.
+    Point was = ship.at;
+    for (int i = 0; i < 400; i++) {
+        run(0, 1, 1);
+        CHECK(std::hypot(ship.at.x - was.x, ship.at.y - was.y) > 0.03f);
+        was = ship.at;
+    }
+    CHECK(same_way(ship.bow, -90 * kDeg, 0.15f));  // (round, and not on and on)
+    // The route never runs out: always ahead.
+    const Helm::Out o = run(0, 0, 1);
+    CHECK(std::hypot(o.route[3].x - ship.at.x, o.route[3].y - ship.at.y) > 5);
+    // Off the lever (the chart, a scene) nothing is written, and it steers on after.
+    CHECK(!h.step({false, 1, 0, ship.at, view, false}).steer && h.engaged());
+    h.release();
+    CHECK(!run(0, 0, 1).steer);
+    // The autopilot's route is not touched, but the view follows the ship.
+    const Helm::Out a = h.step({true, 0, 0, ship.at, h.course() + 1, false, true});
+    CHECK(!a.steer && a.turn_view && !h.engaged());
+}
+
+static void test_launch() {
+    Launch l;
+    Launch::In in;
+    CHECK(!l.step(in).on && !l.busy());
+    in.deck = true, in.ship = {114, 111}, in.heading = kPi;
+    l.ask();
+    ntr::TouchPoint t = l.step(in);
+    CHECK(t.on && t.x == 240 && t.y == 183);  // Route
+    for (int i = 0; i < 20; i++) t = l.step(in);
+    CHECK(!t.on);
+    in.deck = false, in.chart = true;
+    int down = 0, first_y = 0, last_y = 0;
+    bool go = false;
+    for (int i = 0; i < 120 && !go; i++) {
+        t = l.step(in);
+        if (!t.on) continue;
+        if (t.x == Launch::kGoX && t.y == Launch::kGoY) go = true;
+        else down++, last_y = t.y, first_y = first_y ? first_y : t.y;
+    }
+    CHECK(go && down >= 8 && first_y >= 108 && last_y == 97);  // (a line north from the ship)
+    in.chart = false, in.deck = in.lever = true;
+    l.step(in);
+    CHECK(!l.busy() && l.started() && !l.started());
+    // The player's own touch, or nothing coming of it, ends it.
+    l.ask(), in.lever = false, in.player = true;
+    CHECK(!l.step(in).on && !l.busy() && !l.started());
+    l.ask(), in.player = false;
+    for (int i = 0; i < Launch::kGiveUp + 5; i++) l.step(in);
+    CHECK(!l.busy() && !l.started());
+    // At the sea's edge, or by land, the line goes where there is water.
+    CHECK(clear_way({114, 176}, 0, 14, {}).y < 0.1f);
+    CHECK(clear_way({100, 100}, kPi, 14, [](int, int y) { return y > 98; }).y > -0.2f);
+}
+
+static void test_chart() {
+    CHECK(sc::harbours().size() == 16);
+    for (int sea = 0; sea < 4; sea++) {
+        // Every harbour of the sea in turn, and round.
+        const int first = sc::next_harbour(sea, 0, 96, 1);
+        int at = first, n = 0;
+        do {
+            const sc::Harbour& h = sc::harbours()[size_t(at)];
+            CHECK(h.sea == sea && sc::harbour_at(sea, float(h.x), float(h.y)) == at);
+            CHECK(sc::next_harbour(sea, float(h.x), float(h.y), -1) != at);
+            at = sc::next_harbour(sea, float(h.x), float(h.y), 1), n++;
+        } while (at != first && n < 20);
+        CHECK(n == (sea == 0 ? 5 : sea == 3 ? 3 : 4));
+    }
+    CHECK(sc::harbour_at(1, 137 + 5, 133 - 5) == sc::harbour_at(1, 137, 133) && sc::harbour_at(1, 100, 100) == -1);
+    CHECK(sc::harbour_at(0, 137, 133) == -1);  // (another sea's)
+
+    sc::Click c;
+    CHECK(c.step(1, true, 138, 132) == -1 && c.step(1, true, 139, 132) == -1);
+    CHECK(sc::harbours()[size_t(c.step(1, false, 0, 0))].x == 137);
+    c.step(1, true, 137, 133), c.step(1, true, 150, 133);  // a line drawn
+    CHECK(c.step(1, false, 150, 133) == -1);
+}
+
+static void test_way() {
+    // A sea with a wall down the middle, open only at the bottom.
+    std::vector<uint32_t> px(256 * 192, 0xFF6AA0B8);
+    for (int y = 0; y < 150; y++)
+        for (int x = 124; x < 130; x++) px[size_t(y * 256 + x)] = 0xFF507830;
+    sc::Water w;
+    CHECK(!w.known() && w.way({50, 50}, {200, 50}).empty());
+    w.build(px.data(), 256);
+    CHECK(w.known() && w.open(50, 50) && !w.open(126, 60) && !w.open(2, 2));
+    const auto way = w.way({50, 50}, {200, 50});
+    CHECK(way.size() > 10 && int(way.size()) <= kRoutePoints);
+    if (way.size() < 2) return;
+    const Point end = way[way.size() - 2];  // (then one past it, the same way on)
+    CHECK(near(way.front().x, 50) && near(end.x, 200) && near(end.y, 50));
+    CHECK(near(std::hypot(way.back().x - end.x, way.back().y - end.y), sc::Water::kPast));
+    float low = 0;
+    for (size_t i = 1; i + 1 < way.size(); i++) {
+        CHECK(std::hypot(way[i].x - way[i - 1].x, way[i].y - way[i - 1].y) < 8);
+        CHECK(w.open(int(way[i].x), int(way[i].y)));
+        low = std::max(low, way[i].y);
+    }
+    CHECK(low > 150 && low < 170);
+    // Open water: straight there.
+    const auto direct = w.way({40, 40}, {40, 120});
+    for (const Point& p : direct) CHECK(near(p.x, 40, 1.5f));
+    // Shut in: none.
+    for (int y = 150; y < 192; y++)
+        for (int x = 124; x < 130; x++) px[size_t(y * 256 + x)] = 0xFF507830;
+    w.build(px.data(), 256);
+    CHECK(w.way({50, 50}, {200, 50}).empty());
+}
+
+int main() {
+    test_route();
+    test_camera();
+    test_helm();
+    test_launch();
+    test_chart();
+    test_way();
+    if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
+    std::puts("free sailing: ok");
+}

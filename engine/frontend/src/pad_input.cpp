@@ -56,6 +56,7 @@ std::atomic<bool> menu_hold{false};
 std::atomic<int> item_hold{-1};
 std::atomic<int> sail_speed{-1};
 std::atomic<int> sea_cam_invert{-1};
+std::atomic<int> free_sailing{-1};
 std::atomic<int> free_cam{-1};
 std::atomic<int> adventure_menu{-1};
 std::atomic<bool> overlay_open{false};

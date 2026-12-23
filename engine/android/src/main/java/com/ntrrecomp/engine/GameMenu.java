@@ -1081,6 +1081,15 @@ final class GameMenu {
                         prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
                         NativeInput.nativeSetSeaCamInvert(i == 1);
                     });
+            final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
+                    !eur && prefs.getBoolean("free_sailing", true), on -> {
+                        prefs.edit().putBoolean("free_sailing", on).apply();
+                        NativeInput.nativeSetFreeSailing(on);
+                    });
+            if (eur) {
+                freeSailRow.enabled = false;
+                freeSailRow.help("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.");
+            }
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {
