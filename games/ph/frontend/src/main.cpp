@@ -1109,10 +1109,12 @@ public:
         const bool seq_busy = seq_.busy();
         const ntr::TouchPoint seq_touch = seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
-        // The RUB! prompt of a sword clash (ph_rub.hpp): mashing A or B rubs, and the game does not see the presses. It
-        // touches here, where the mouse does, so everything below knows of it.
+        // The RUB! prompt of a sword clash (ph_rub.hpp), and Link frozen, whose rubbing the same sweep answers
+        // (ph::padhooks::frozen, USA): mashing A or B rubs, and the game does not see the presses. It
+        // touches here, where the mouse does, so everything below knows of it. The two gates stay apart
+        // everywhere else: the clash's other readers below ask rub_clash() alone.
         {
-            const bool prompt = live && ph::padhooks::rub_clash();
+            const bool prompt = live && (ph::padhooks::rub_clash() || ph::padhooks::frozen());
             if (prompt != rub_prompt_ && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: rub prompt %s (frame %llu)\n", prompt ? "up" : "gone", (unsigned long long)f);
             rub_prompt_ = prompt;

@@ -96,6 +96,7 @@ uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not
 int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
 uint64_t g_goron_frame = 0;      // ... and the frame it was given on
 uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
+uint64_t g_frozen_frame = 0;     // the last frame LinkStateDamage's frozen branch ran (USA)
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 uint64_t g_lever_frame = 0;      // the last frame Link held a pull lever (holding_lever())
 bool g_lever_grip = false;       // the last lever pull was the buttons': Link keeps hold after the step
@@ -296,6 +297,7 @@ bool link_facing(float& x, float& y) {
 }
 
 bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
+bool frozen() { return g_frozen_frame != 0 && g_frame - g_frozen_frame <= 4; }  // (the same tick)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 bool holding_lever() { return g_lever_frame != 0 && g_frame - g_lever_frame <= 2; }
 
@@ -335,6 +337,13 @@ using namespace ph::padhooks;
 
 // A RUB! clash's own state, before each tick of it (rub_clash()). Only looks.
 extern "C" void ph_rub_clash(NtrCpu*) { g_rub_frame = g_frame; }
+
+// Link frozen (USA): the start of LinkStateDamage::vfunc_1c's frozen branch, each tick, before it asks whether the stylus
+// turned (frozen()). Only looks: the game's own instruction runs after it. Europe's hooks have no such site yet.
+extern "C" int ph_rub_frozen(NtrCpu*) {
+    g_frozen_frame = g_frame;
+    return 0;
+}
 
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
 // the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how
