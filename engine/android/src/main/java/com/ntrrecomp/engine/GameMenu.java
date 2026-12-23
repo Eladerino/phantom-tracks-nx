@@ -1414,6 +1414,10 @@ final class GameMenu {
                     prefs.edit().putInt("item_hold", i).apply();
                     NativeInput.nativeSetItemHold(i);
                 });
+        toggleRow(list, "controls.quick_cycle", null, prefs.getBoolean("quick_cycle", true), on -> {
+            prefs.edit().putBoolean("quick_cycle", on).apply();
+            NativeInput.nativeSetQuickCycle(on);
+        });
         final PadMap map = PadMap.parse(prefs.getString(PadMap.PREF, null));
         choiceRow(list, "controls.pad_layout", null, new String[] {"Nintendo", "Xbox", "Custom"}, map.layout(),
                 new boolean[] {true, true, false}, i -> {

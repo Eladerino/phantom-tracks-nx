@@ -228,7 +228,7 @@ void old_rows_kept() {
                  "graphics.frame_rate", "graphics.wide",                       // Renderer .. Widescreen
                  "controls.mode", "controls.pad_play", "controls.stick",       // Controls, Button actions, left stick
                  "controls.pointer_speed", "controls.choice_select",           // Pointer speed, Choices with D-pad
-                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold",
+                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold", "controls.quick_cycle",
                  "controls.pad_layout", "controls.pad_page", "controls.key_layout", "controls.key_page",
                  "controls.reset",                                             // Reset all buttons and keys
                  "bind.pad_reset", "bind.key_reset", "bind.blow", "bind.lid",  // (the pages' resets, Blow, the lid)

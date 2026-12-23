@@ -82,6 +82,7 @@ const char* song_name(int song);
 struct Inventory {
     bool valid = false;
     uint32_t im = 0;  // ItemManager address (for equip writes)
+    uint32_t ps = 0;  // PlayerState address (for potion healing writes)
 
     int equipped = -1;
     int hearts = 0;      // quarter hearts
@@ -134,6 +135,10 @@ struct Write {
     uint32_t value = 0;
 };
 std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count);
+// Clears the potion slot (kImPotion1/2) and restores hearts to max_hearts.
+const char* potion_name(int potion_kind);
+std::array<Write, 2> drink_potion_writes(const Inventory& inv, int slot, int& count,
+                                         const std::function<uint32_t(uint32_t)>& peek32 = {});
 
 // The HUD keeps the item's big picture (the orange one while the item is out) of its own, loaded when the game itself
 // changes the item: UICounter_Items::func_ov031_0210f7e4 notes the item at +0x190 and sets +0x194, and its next update
@@ -149,7 +154,7 @@ std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32
 enum class Tab : int { Items, Collection, Map, RailMap, Saves, Count };
 const char* tab_name(Tab t);
 
-enum class Action : int { None, Close, Equip, PlaySong, OpenMap, OpenRailMap, OpenSave };
+enum class Action : int { None, Close, Equip, DrinkPotion, PlaySong, OpenMap, OpenRailMap, OpenSave };
 
 struct Box {
     int x = 0, y = 0, w = 0, h = 0;
@@ -187,8 +192,9 @@ public:
     };
     struct Out {
         Action action = Action::None;
-        int item = -1;  // Equip: which ST item
-        int song = -1;  // PlaySong: 0..4 matching st::actions::Flute::start_song
+        int item = -1;         // Equip: which ST item
+        int song = -1;         // PlaySong: 0..4 matching st::actions::Flute::start_song
+        int potion_slot = -1;  // DrinkPotion: 0 or 1
     };
 
     void open(Tab tab = Tab::Collection);

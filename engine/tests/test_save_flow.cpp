@@ -1,0 +1,174 @@
+// Unit tests for ntr::SaveFlow (engine/frontend/src/save_flow.hpp).
+#include "save_flow.hpp"
+
+#include <cstdio>
+#include <string>
+
+namespace {
+
+int g_failures = 0;
+#define CHECK(expr)                                                                      \
+    do {                                                                                 \
+        if (!(expr)) {                                                                   \
+            std::fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #expr);         \
+            g_failures++;                                                                \
+        }                                                                                \
+    } while (0)
+
+void test_confirm_and_cancel() {
+    ntr::SaveFlow sf;
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+    CHECK(!sf.active());
+    CHECK(!sf.dialog_open());
+    CHECK(!sf.toast_visible());
+
+    sf.request();
+    CHECK(sf.state() == ntr::SaveFlow::State::Confirm);
+    CHECK(sf.dialog_open());
+    CHECK(sf.choice() == 0);
+
+    // Move to Cancel and confirm with A.
+    ntr::SaveFlow::In in;
+    in.pressed = ntr::SaveFlowKeys::kRight;
+    auto out = sf.step(in);
+    CHECK(sf.choice() == 1);
+    CHECK(!out.start_seq);
+
+    in.pressed = ntr::SaveFlowKeys::kA;
+    out = sf.step(in);
+    CHECK(!out.start_seq);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+
+    // Request again and cancel with B.
+    sf.request();
+    in.pressed = ntr::SaveFlowKeys::kB;
+    out = sf.step(in);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+    CHECK(!out.start_seq);
+
+    // Request again and cancel via tap on Cancel button.
+    sf.request();
+    in = {};
+    in.tap = true;
+    in.tap_choice = 1;
+    out = sf.step(in);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+    CHECK(!out.start_seq);
+
+    // Escape / Android Back cancels Confirm cleanly.
+    sf.request();
+    in = {};
+    in.cancel = true;
+    out = sf.step(in);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+}
+
+void test_happy_path_save_complete() {
+    ntr::SaveFlow sf;
+    sf.request();
+
+    // Tap Save button directly.
+    ntr::SaveFlow::In in;
+    in.tap = true;
+    in.tap_choice = 0;
+    auto out = sf.step(in);
+    CHECK(out.start_seq);
+    CHECK(sf.state() == ntr::SaveFlow::State::Running);
+    CHECK(sf.running());
+    CHECK(sf.active());
+
+    // Simulate TouchSeq running for 10 frames before on_save fires.
+    in = {};
+    in.seq_busy = true;
+    for (int i = 0; i < 10; i++) {
+        out = sf.step(in);
+        CHECK(!out.finished);
+        CHECK(!out.failed);
+    }
+
+    // on_save fires while seq is finishing.
+    in.save_observed = true;
+    out = sf.step(in);
+    CHECK(sf.save_seen());
+    CHECK(!out.finished);
+
+    // Seq finishes; settle frames count down.
+    in.save_observed = false;
+    in.seq_busy = false;
+    bool finished = false;
+    for (int i = 0; i < ntr::SaveFlow::kSettleFrames + 2; i++) {
+        out = sf.step(in);
+        if (out.finished) {
+            finished = true;
+            break;
+        }
+    }
+    CHECK(finished);
+    CHECK(sf.state() == ntr::SaveFlow::State::Done);
+    CHECK(sf.toast_visible());
+    CHECK(std::string(sf.toast_text()) == "Saved!");
+
+    // Toast counts down to Idle.
+    for (int i = 0; i < ntr::SaveFlow::kToastFrames + 2; i++) sf.step(in);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+    CHECK(!sf.toast_visible());
+}
+
+void test_timeout_and_abort_recovery() {
+    ntr::SaveFlow sf;
+    sf.request();
+    ntr::SaveFlow::In in;
+    in.pressed = ntr::SaveFlowKeys::kA;
+    auto out = sf.step(in);
+    CHECK(out.start_seq);
+
+    sf.set_timeout_frames(5);
+    in = {};
+    in.seq_busy = true;
+    bool failed = false;
+    for (int i = 0; i < 10; i++) {
+        out = sf.step(in);
+        if (out.failed) {
+            CHECK(out.cancel_seq);
+            failed = true;
+            break;
+        }
+    }
+    CHECK(failed);
+    CHECK(sf.state() == ntr::SaveFlow::State::Failed);
+    CHECK(sf.toast_visible());
+
+    // Abort while running cancels cleanly.
+    sf.request();
+    in = {};
+    in.pressed = ntr::SaveFlowKeys::kA;
+    sf.step(in);
+    CHECK(sf.running());
+    out = sf.abort();
+    CHECK(out.cancel_seq);
+    CHECK(out.failed);
+    CHECK(sf.state() == ntr::SaveFlow::State::Idle);
+}
+
+void test_request_ignored_while_running() {
+    ntr::SaveFlow sf;
+    sf.request();
+    ntr::SaveFlow::In in;
+    in.pressed = ntr::SaveFlowKeys::kA;
+    sf.step(in);
+    CHECK(sf.running());
+
+    sf.request();
+    CHECK(sf.running());
+}
+
+}  // namespace
+
+int main() {
+    test_confirm_and_cancel();
+    test_happy_path_save_complete();
+    test_timeout_and_abort_recovery();
+    test_request_ignored_while_running();
+    if (g_failures == 0) std::printf("test_save_flow: PASS\n");
+    return g_failures ? 1 : 0;
+}

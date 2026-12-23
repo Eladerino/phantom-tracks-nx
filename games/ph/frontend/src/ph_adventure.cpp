@@ -41,6 +41,7 @@ Inventory read(const std::function<uint32_t(uint32_t)>& peek32) {
     const uint32_t im = peek32(kItemManagerPtr), pm = peek32(kPlayerManagerPtr), af = peek32(kAdventureFlagsPtr);
     if (!in_main_ram(im) || !in_main_ram(pm)) return inv;
     inv.im = im;
+    inv.pm = pm;
     inv.equipped = int(int32_t(peek32(im + kImEquipped)));
     inv.sand_frames = peek32(im + kImSand);
     inv.fairy = int(int32_t(peek32(im + kImFairy)));
@@ -77,6 +78,38 @@ std::array<Write, 3> equip_writes(const Inventory& inv, int item, int& count) {
     w[size_t(count++)] = {inv.im + kImPrevEquipped, uint32_t(inv.equipped)};
     w[size_t(count++)] = {inv.im + kImEquipped, uint32_t(item)};
     w[size_t(count++)] = {inv.im + kImEquipTimer, uint32_t(inv.rupees) << 16 | 2u};
+    return w;
+}
+
+const char* potion_name(int potion_kind) {
+    switch (potion_kind) {
+        case 1: return "Red Potion";
+        case 2: return "Purple Potion";
+        case 3: return "Yellow Potion";
+        default: return "";
+    }
+}
+
+std::array<Write, 2> drink_potion_writes(const Inventory& inv, int slot, int& count,
+                                         const std::function<uint32_t(uint32_t)>& peek32) {
+    std::array<Write, 2> w{};
+    count = 0;
+    if (!inv.valid || !inv.im || slot < 0 || slot >= 2) return w;
+    const int kind = inv.potions[size_t(slot)];
+    if (kind <= 0) return w;
+    // Clear the potion byte in the u32 at im + kImPotions (preserve sibling bytes).
+    const uint32_t pot_addr = inv.im + kImPotions;
+    const uint32_t pot_word_addr = pot_addr & ~3u;
+    const uint32_t pot_shift = ((pot_addr + uint32_t(slot)) & 3u) * 8u;
+    uint32_t pot_word = peek32 ? peek32(pot_word_addr)
+                               : (uint32_t(inv.potions[0] & 0xFF) | (uint32_t(inv.potions[1] & 0xFF) << 8));
+    pot_word &= ~(0xFFu << pot_shift);
+    w[size_t(count++)] = {pot_word_addr, pot_word};
+    // Restore hearts to full (Red/Yellow = full, Purple = full) if PlayerManager address is known.
+    if (inv.pm && inv.max_hearts > 0) {
+        const uint32_t new_hearts = uint32_t(std::clamp(inv.max_hearts, 0, 80));
+        w[size_t(count++)] = {inv.pm, (uint32_t(inv.max_hearts & 0xFFFF)) | (new_hearts << 16)};
+    }
     return w;
 }
 
@@ -189,7 +222,11 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool at_sea) {
         const int c = cursor();
         switch (tab_) {
             case Tab::Items:
-                if (c < 7 && inv.has(kItemSlots[size_t(c)])) out.action = Action::Equip, out.item = kItemSlots[size_t(c)];
+                if (c < 7 && inv.has(kItemSlots[size_t(c)])) {
+                    out.action = Action::Equip, out.item = kItemSlots[size_t(c)];
+                } else if (c >= 7 && c < kSlots && inv.potions[size_t(c - 7)] > 0) {
+                    out.action = Action::DrinkPotion, out.potion_slot = c - 7;
+                }
                 break;
             case Tab::Map: out.action = Action::OpenMap; break;
             case Tab::SeaChart:

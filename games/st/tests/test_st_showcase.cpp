@@ -331,6 +331,38 @@ void test_pending_song_queue() {
     CHECK(!p.pending());
 }
 
+void test_potion_drinking() {
+    using namespace st::showcase;
+    Inventory inv;
+    inv.valid = true;
+    inv.im = 0x02100100u;
+    inv.ps = 0x02100000u;
+    inv.hearts = 8;
+    inv.max_hearts = 24;
+    inv.potions = {1, 0};  // slot 0: Red Potion, slot 1: empty
+
+    Menu m;
+    m.open(Tab::Items);
+    m.set_cursor(kItemCount);
+    Menu::In in;
+    in.pressed = ntr::KeyA;
+    auto out = m.step(in, inv, false);
+    CHECK(out.action == Action::DrinkPotion && out.potion_slot == 0);
+    m.set_cursor(kItemCount + 1);
+    out = m.step(in, inv, false);
+    CHECK(out.action == Action::None);
+
+    int count = 0;
+    const auto w = drink_potion_writes(inv, 0, count);
+    CHECK(count == 2);
+    CHECK(w[0].address == ((inv.im + kImPotion1) & ~3u));
+    CHECK(w[1].address == inv.ps);
+    CHECK((w[1].value & 0xFFu) == 24u);
+
+    drink_potion_writes(inv, 1, count);
+    CHECK(count == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -342,6 +374,7 @@ int main() {
     test_menu_navigation_and_actions();
     test_collection_song_selection();
     test_pending_song_queue();
+    test_potion_drinking();
     std::printf("test_st_showcase: %d checks passed\n", g_checks);
     return 0;
 }

@@ -68,6 +68,9 @@
 #include "save_sink.hpp"
 #include "dev_save.hpp"
 #include "dev_states.hpp"
+#include "quick_wheel.hpp"
+#include "quick_wheel_draw.hpp"
+#include "save_flow.hpp"
 #include "game_info.hpp"  // (NTR_GAME_SHORT)
 #include "game.hpp"
 #include "game_module.hpp"
@@ -424,6 +427,7 @@ struct Settings {
     int aim_mode = 0;  // an item held ready (L / R): 0 aimed its own way (item_aim.hpp), 1 the Classic pointer
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
+    bool quick_cycle = true;  // D-pad Left/Right quick-cycle unlocked items on foot (quick_wheel.hpp)
     bool pad_play = true;  // Button actions: Link's sword, roll and talk on the buttons (ph_actions.hpp)
     ntr::ButtonMap buttons = ntr::default_button_map();  // the pad editor's map (button_map.hpp)
     // The ship's own buttons and keys (vehicle_binds.hpp; the launcher's Controller Mapping, Boat): while it sails
@@ -535,6 +539,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "aim_mode") s.aim_mode = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "aim_speed") s.aim_speed = std::clamp(std::atoi(v.c_str()), 0, 4);
         else if (k == "item_hold") s.item_hold = std::clamp(std::atoi(v.c_str()), 0, 1);
+        else if (k == "quick_cycle") s.quick_cycle = v != "0";
         else if (k == "pad_map") ntr::parse_pad_map(v, s.buttons);
         else if (k == "key_map") ntr::parse_key_map(v, s.buttons);
         else if (k == "boat_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Boat, s.boat_binds);
@@ -607,6 +612,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "aim_mode=" << s.aim_mode << "\n";
     f << "aim_speed=" << s.aim_speed << "\n";
     f << "item_hold=" << s.item_hold << "\n";
+    f << "quick_cycle=" << (s.quick_cycle ? 1 : 0) << "\n";
     f << "pad_map=" << ntr::pad_map_string(s.buttons) << "\n";
     f << "key_map=" << ntr::key_map_string(s.buttons) << "\n";
     f << "boat_map=" << ntr::vehicle_binds_string(s.boat_binds, ntr::VehicleSet::Boat) << "\n";
@@ -807,6 +813,7 @@ struct Shared {
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
     std::atomic<int> aim_speed{2};  // the Aim speed setting: 0..4 (item_aim.hpp, aim_speed_px)
     std::atomic<int> item_hold{0};  // the Item hold setting: 0 Hold, 1 Toggle (item_aim.hpp, ItemHold)
+    std::atomic<bool> quick_cycle{true};  // D-pad quick-cycle (quick_wheel.hpp)
     // Widescreen as drawn: the extra pixels each side of the wide screen (0: none), and its layer (0 top, 1 bottom).
     std::atomic<int> wide_extra{0}, wide_layer{1};
     // The Single screen layout: the scene the frame shown was laid out as (ntr::SingleScene), for input.
@@ -1133,6 +1140,32 @@ public:
         // the temple's hall, where they choose the floor)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free && ph::temple::picker_text().empty(),
                    ntr::KeyL | ntr::KeyR, held, pressed);
+        // Native Save confirmation & supervised DS Save -> Yes sequence (save_flow.hpp).
+        if (save_flow_.active() || save_flow_.toast_visible()) {
+            ntr::SaveFlow::In sfin;
+            sfin.pressed = pressed;
+            sfin.cancel = ntr::pad::overlay_back.exchange(false);
+            sfin.seq_busy = seq_.busy();
+            sfin.save_observed = save_observed_.exchange(false);
+            if (save_flow_.dialog_open() && live && s_.adventure_tap.exchange(false)) {
+                int dw = 0, dh = 0;
+                SDL_GetWindowSizeInPixels(window_, &dw, &dh);
+                sfin.tap = true;
+                sfin.tap_choice = ntr::save_dialog_hit_test(dw, dh, s_.adventure_tap_x.load(), s_.adventure_tap_y.load());
+            }
+            const bool swallow_input = save_flow_.dialog_open();
+            const ntr::SaveFlow::Out sfout = save_flow_.step(sfin);
+            if (sfout.start_seq) {
+                seq_.cancel();
+                if (!save_open_from_bar_) seq_.tap(kMenuButtonX, kMenuButtonY), seq_.wait(24);
+                seq_.tap(44, 177, 3);
+                seq_.wait(45);
+                seq_.tap(72, 126, 3);  // DS Save confirmation "Yes" button
+                save_open_from_bar_ = false;
+            }
+            if (sfout.cancel_seq) seq_.cancel();
+            if (swallow_input) pressed = 0, held = 0;
+        }
         const bool cutscene = in_cutscene();
         if (cutscene != last_cutscene_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: cutscene %s (frame %llu)\n", cutscene ? "on" : "off", (unsigned long long)f);
@@ -1140,6 +1173,62 @@ public:
         // (L or R held: an item held ready - its pointer starts on Link)
         // (never at sea: L or R there would pin the pointer, the cannon's sight, on the ship)
         const bool item = pad_play && link_free && !boat_on && (held & (ntr::KeyL | ntr::KeyR));
+        // Quick-Wheel & optional D-pad Left/Right quick-cycle on foot (quick_wheel.hpp).
+        if (live && pad_play && link_free && !boat_on && !save_flow_.active()) {
+            namespace adv = ph::adventure;
+            const auto peek_qw = [this](uint32_t a) { return rt_->peek32(a); };
+            const bool want_wheel = (held & ntr::KeyDown) != 0 && !item;
+            if (want_wheel || quick_wheel_.is_open()) {
+                const adv::Inventory qinv = adv::read(peek_qw);
+                quick_wheel_slots_.clear();
+                for (int it : adv::kItemSlots) {
+                    const bool has = qinv.has(it);
+                    const int ammo = has && qinv.max_ammo(it) > 0 ? qinv.ammo[size_t(it)] : -1;
+                    quick_wheel_slots_.push_back({it, false, -1, ammo, has, qinv.equipped == it, adv::item_name(it)});
+                }
+                for (int ps = 0; ps < 2; ps++) {
+                    const int kind = qinv.potions[size_t(ps)];
+                    quick_wheel_slots_.push_back({kind, true, ps, -1, kind > 0, false, adv::potion_name(kind)});
+                }
+                ntr::QuickWheel::In qin;
+                qin.hold = want_wheel;
+                qin.cancel = (pressed & ntr::KeyB) != 0;
+                const float ax = std::abs(vraw_.rx) > std::abs(vraw_.lx) ? vraw_.rx : vraw_.lx;
+                const float ay = std::abs(vraw_.ry) > std::abs(vraw_.ly) ? vraw_.ry : vraw_.ly;
+                qin.aim_x = ax;
+                qin.aim_y = ay;
+                qin.use_aim = true;
+                const ntr::QuickWheelOut qout = quick_wheel_.step(qin, quick_wheel_slots_);
+                if (qout.action == ntr::QuickWheelAction::Equip) {
+                    int n = 0;
+                    const auto w = adv::equip_writes(qinv, qout.item_id, n);
+                    for (int i = 0; i < n; i++) rt_->poke32(w[size_t(i)].address, w[size_t(i)].value);
+                    if (n) ph::padhooks::load_item_picture(qout.item_id);
+                } else if (qout.action == ntr::QuickWheelAction::DrinkPotion) {
+                    int n = 0;
+                    const auto w = adv::drink_potion_writes(qinv, qout.potion_slot, n, peek_qw);
+                    for (int i = 0; i < n; i++) rt_->poke32(w[size_t(i)].address, w[size_t(i)].value);
+                }
+                if (quick_wheel_.is_open()) pressed &= ~(ntr::KeyA | ntr::KeyB);
+            } else if (s_.quick_cycle.load() && !item && (pressed & (ntr::KeyLeft | ntr::KeyRight))) {
+                const adv::Inventory qinv = adv::read(peek_qw);
+                if (qinv.valid) {
+                    std::vector<ntr::QuickWheelSlot> cslots;
+                    for (int it : adv::kItemSlots)
+                        cslots.push_back({it, false, -1, -1, qinv.has(it), qinv.equipped == it, adv::item_name(it)});
+                    const int dir = (pressed & ntr::KeyRight) ? 1 : -1;
+                    const int next_it = ntr::QuickWheel::quick_cycle(cslots, qinv.equipped, dir);
+                    if (next_it >= 0) {
+                        int n = 0;
+                        const auto w = adv::equip_writes(qinv, next_it, n);
+                        for (int i = 0; i < n; i++) rt_->poke32(w[size_t(i)].address, w[size_t(i)].value);
+                        if (n) ph::padhooks::load_item_picture(next_it);
+                    }
+                }
+            }
+        } else if (quick_wheel_.is_open()) {
+            quick_wheel_.close();
+        }
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -1816,6 +1905,13 @@ public:
                 if (n) ph::padhooks::load_item_picture(out.item);
                 if (n) std::fprintf(stderr, "adventure menu: %s in hand\n", adv::item_name(out.item));
                 adv_inv_ = adv::read(peek);
+            } else if (out.action == adv::Action::DrinkPotion) {
+                int n = 0;
+                const auto writes = adv::drink_potion_writes(adv_inv_, out.potion_slot, n, peek);
+                const int kind = (out.potion_slot >= 0 && out.potion_slot < 2) ? adv_inv_.potions[size_t(out.potion_slot)] : 0;
+                for (int i = 0; i < n; i++) rt_->poke32(writes[size_t(i)].address, writes[size_t(i)].value);
+                if (n) std::fprintf(stderr, "adventure menu: drank %s (slot %d)\n", adv::potion_name(kind), out.potion_slot);
+                adv_inv_ = adv::read(peek);
             } else if (out.action != adv::Action::None) {
                 done = out.action;
                 break;
@@ -1836,7 +1932,10 @@ public:
             case adv::Action::OpenMap: bx = at_sea ? 122 : 208, by = 178; break;  // (at sea: the Sea Chart)
             case adv::Action::OpenChart: bx = at_sea ? 122 : 164, by = 178; break;
             case adv::Action::OpenSlate: bx = 161, by = 178; break;
-            case adv::Action::OpenSave: bx = 44, by = 177; break;
+            case adv::Action::OpenSave:
+                save_open_from_bar_ = adv_from_bar_;
+                save_flow_.request();
+                break;
             default: break;
         }
         std::fprintf(stderr, "adventure menu: closed%s (frame %llu)\n", bx >= 0 ? ", opening the game's screen" : "",
@@ -1858,6 +1957,7 @@ public:
     }
 
     void on_save(const uint8_t* data, size_t size) override {
+        save_observed_.store(true);
         {
             std::lock_guard<std::mutex> lock(s_.save_mutex);
             s_.save.assign(data, data + size);
@@ -2623,6 +2723,8 @@ private:
             ntr::draw_title_words(*gl_, single_, prompt, ntr::kTitleColoursPH, "\xC2\xA9 2007 Nintendo",
                                   double(SDL_GetTicks()) / 1000.0);
         }
+        if (quick_wheel_.is_open()) ntr::draw_quick_wheel(*gl_, w, h, quick_wheel_, quick_wheel_slots_);
+        if (save_flow_.dialog_open() || save_flow_.toast_visible()) ntr::draw_save_overlay(*gl_, w, h, save_flow_);
         // The minimap: the screen not shown, small, where the phone's pad put it (ntr::pad::map_*), like a game's
         // corner map. The same picture as that screen would show, kept to its own shape inside the rectangle.
         // (Hidden while the game shows no HUD for half a second: cutscenes. DsPad hides its frame too.)
@@ -2887,6 +2989,7 @@ private:
             ms.aim_mode = view.aim_mode;
             ms.aim_speed = view.aim_speed;
             ms.item_hold = view.item_hold;
+            ms.quick_cycle = view.quick_cycle;
             ms.rom_patched = s_.rom_patched;
             {
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
@@ -3101,6 +3204,11 @@ private:
     ph::adventure::Scene adv_scene_;
     ph::adventure::Tab adv_last_tab_ = ph::adventure::Tab::Items;
     bool adv_uploaded_ = false, adv_from_bar_ = false, adv_touch_eaten_ = false, adv_last_touch_ = false;
+    ntr::SaveFlow save_flow_;
+    std::atomic<bool> save_observed_{false};
+    bool save_open_from_bar_ = false;
+    ntr::QuickWheel quick_wheel_;
+    std::vector<ntr::QuickWheelSlot> quick_wheel_slots_;
     uint32_t adv_mask_ = 0, adv_last_held_ = 0;
     bool last_pad_up_ = false, last_adv_key_ = false;
     std::string adv_shot_;  // (a scripted run: the window's picture to write, with the menu)
@@ -4695,6 +4803,7 @@ int main(int argc, char** argv) {
         ms.aim_mode = settings.aim_mode;
         ms.aim_speed = settings.aim_speed;
         ms.item_hold = settings.item_hold;
+        ms.quick_cycle = settings.quick_cycle;
         ms.rom_patched = rom_patched;
         ms.dev.on = dev;
         ms.dev_tab = settings.dev;
@@ -4760,6 +4869,7 @@ int main(int argc, char** argv) {
         settings.aim_mode = ms.aim_mode;
         settings.aim_speed = ms.aim_speed;
         settings.item_hold = ms.item_hold;
+        settings.quick_cycle = ms.quick_cycle;
         settings.wide = ms.wide;
         if (ms.wide) settings.wide_mode = ms.wide_mode;
         settings.tex_filter = std::clamp(ms.textures, 0, 7);
@@ -5598,6 +5708,7 @@ int main(int argc, char** argv) {
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
         shared.item_hold = settings.item_hold;
+        shared.quick_cycle = settings.quick_cycle;
         shared.held = (menu_open ? 0u : keyboard_buttons(settings.buttons, boat_binds) | pad_held) | ntr::pad::held.load();
         // (the same, the buttons alone - the keyboard's, the pads', the on-screen pad's, whose stick holds no buttons)
         shared.held_buttons =
@@ -5803,6 +5914,7 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
+        if (const int want = ntr::pad::quick_cycle.exchange(-1); want >= 0) settings.quick_cycle = want != 0, changed = true;
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
             settings.pointer_speed = want, changed = true;
         if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
