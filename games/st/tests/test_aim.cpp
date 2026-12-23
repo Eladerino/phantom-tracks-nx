@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <map>
 
+#include "item_aim.hpp"
 #include "ntr/runtime.hpp"
 #include "st_aim.hpp"
 #include "st_hooks.hpp"
@@ -94,9 +95,37 @@ static void test_item_missing() {
     CHECK(c.item == -1 && c.profile == ntr::AimProfile::None);
 }
 
+static void test_kb_aim_with_st_contexts() {
+    g_mem.clear();
+    g_mem[kPlayerPtr] = kPlayer;
+    g_mem[kPlayer + 0x2C] = kItemManager;
+    g_mem[kItemManager + 0x00] = 1;  // Boomerang (Path)
+    ntr::AimCtx c = frame();
+    ntr::ItemAim aim;
+    ntr::AimRaw raw;
+    raw.kb_x = 1.0f;
+    raw.rt = 1.0f;
+    ntr::AimOut out;
+    for (int i = 0; i < 6; i++) out = aim.step(c, raw, ntr::AimTuning{});
+    CHECK(aim.kb_mode() && out.suppress_move && out.touch.on && out.touch.x > 128);
+    // Switch to Whirlwind (Radial) with targets and cycle with Shift/G.
+    g_mem[kItemManager + 0x00] = 0;
+    c = frame();
+    c.target_count = 2;
+    c.target_x[0] = 160, c.target_y[0] = 100;
+    c.target_x[1] = 128, c.target_y[1] = 140;
+    ntr::AimRaw cyc;
+    cyc.cycle_target_pressed = true;
+    out = aim.step(c, cyc, ntr::AimTuning{});
+    CHECK(aim.kb_mode() && out.suppress_move && aim.target_index() == 0);
+    out = aim.step(c, cyc, ntr::AimTuning{});
+    CHECK(aim.target_index() == 1);
+}
+
 int main() {
     test_item_from_item_manager();
     test_item_missing();
+    test_kb_aim_with_st_contexts();
     if (failures) {
         std::fprintf(stderr, "aim: %d check(s) failed\n", failures);
         return 1;

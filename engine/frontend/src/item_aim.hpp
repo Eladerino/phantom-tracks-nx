@@ -54,8 +54,10 @@ struct AimCtx {
 // widescreen margins included (x may be -extra..255 + extra: only directions are taken from beyond the DS's 256).
 struct AimRaw {
     float lx = 0, ly = 0, rx = 0, ry = 0;
+    float kb_x = 0, kb_y = 0;          // keyboard movement keys (Arrows/WASD) steering aim while L/R is held
     float lt = 0, rt = 0;
     bool a_held = false, b_pressed = false;
+    bool cycle_target_pressed = false; // Shift or G on keyboard: cycle AimCtx targets (never collides with Tab)
     float mouse_x = 0, mouse_y = 0;
     bool mouse_valid = false;  // the mouse is over the touch screen
     bool mouse_left = false, mouse_right = false;
@@ -115,6 +117,8 @@ public:
     bool pen_down() const { return pen_.pen_down(); }
     bool seeded() const { return seeded_; }
     float stick_am() const { return last_am_; }
+    bool kb_mode() const { return kb_mode_; }
+    int target_index() const { return target_idx_; }
     // Frames a dropped input may last before it counts as a let-go: a Path stroke's end is debounced
     // over it (path()), and the games hold the pen through an aiming gap of the same span.
     static constexpr int kDipFrames = 3;
@@ -126,9 +130,11 @@ private:
         bool quick = false, quick_pressed = false;
         bool cancel = false;
         bool slow = false;          // LT held (with the stick drawing: slower)
-        float ax = 0, ay = 0, am = 0;  // the aim stick past its dead zone (direction, 0..1 magnitude)
-        bool mouse = false;         // the mouse is the aim
-        bool mouse_draw = false;    // ...and it is drawing this frame (moved, or a button down), not just hovering
+        float ax = 0, ay = 0, am = 0;  // the aim stick or keyboard dir past its dead zone (direction, 0..1 magnitude)
+        bool kb_aim = false;           // keyboard direction keys are driving aim this frame
+        bool cycle_target = false;     // Shift/G pressed: cycle to the next sorted target
+        bool mouse = false;            // the mouse is the aim
+        bool mouse_draw = false;       // ...and it is drawing this frame (moved, or a button down), not just hovering
         float mx = 0, my = 0;
     };
     In read(const AimCtx& ctx, const AimRaw& raw, const AimTuning& tune);
@@ -143,6 +149,10 @@ private:
     bool rt_on_ = false, lt_on_ = false;  // the triggers past their hysteresis
     bool use_ = false, quick_ = false;     // last frame's
     bool mouse_src_ = false;
+    bool kb_mode_ = false;        // keyboard aim active this hold (suppresses Link's walk)
+    int target_idx_ = -1;         // index in sorted target list (-1: none cycled yet)
+    bool target_locked_ = false;  // aim locked onto a cycled target
+    float lock_x_ = 128, lock_y_ = 96;
     float mouse_last_x_ = -1000, mouse_last_y_ = -1000;
     // Radial
     float dir_x_ = 0, dir_y_ = -1;

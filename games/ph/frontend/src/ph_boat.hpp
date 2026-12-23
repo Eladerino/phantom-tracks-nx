@@ -126,14 +126,21 @@ SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32
 
 // The stick is the handle: where it points, the handle goes (at rest: back to the middle, then let go). A touch held
 // from the handle where it is, slid toward the stick's place a few pixels a frame (a jump would miss the handle).
+// When salvage readback is unavailable (!rb.valid / non-USA ROMs), step_relative() provides a smooth relative
+// stick/arrow steering fallback centered on the slider so players never fall back to the pointer.
 class Salvage {
 public:
     ntr::TouchPoint step(const SalvageRead& rd, float stick_x, float stick_y);
-    void reset() { down_ = false; }
+    ntr::TouchPoint step_relative(bool active, float steer_x, float steer_y);
+    void reset() { down_ = false; x_ = y_ = 0.0f; rel_ = false; }
     bool down() const { return down_; }
+    bool using_relative() const { return rel_; }
+    float rel_x() const { return x_; }
+    float rel_y() const { return y_; }
 
 private:
     bool down_ = false;
+    bool rel_ = false;
     float x_ = 0, y_ = 0;  // the touch, as an offset from the slider's centre
 };
 

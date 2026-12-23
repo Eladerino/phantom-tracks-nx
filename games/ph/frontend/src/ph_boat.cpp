@@ -61,6 +61,7 @@ SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32
 }
 
 ntr::TouchPoint Salvage::step(const SalvageRead& rd, float stick_x, float stick_y) {
+    rel_ = false;
     if (!rd.on) {
         down_ = false;
         return {};
@@ -76,6 +77,35 @@ ntr::TouchPoint Salvage::step(const SalvageRead& rd, float stick_x, float stick_
     if (!pushed && std::fabs(x_) < 0.5f && std::fabs(y_) < 0.5f) {  // (back in the middle: let go)
         down_ = false;
         return {};
+    }
+    return {true, kSlideX + int(std::lround(x_)), kSlideY + int(std::lround(y_))};
+}
+
+ntr::TouchPoint Salvage::step_relative(bool active, float steer_x, float steer_y) {
+    if (!active) {
+        reset();
+        return {};
+    }
+    rel_ = true;
+    constexpr float kRest = 0.2f, kSpeed = 4.0f, kReturn = 3.0f;
+    const bool pushed = std::hypot(steer_x, steer_y) > kRest;
+    if (!down_ && !pushed) {
+        x_ = y_ = 0.0f;
+        return {};
+    }
+    if (!down_) down_ = true, x_ = 0.0f, y_ = 0.0f;  // (starts centered: no readback needed)
+    const auto toward = [](float v, float t, float step) { return v < t ? std::min(t, v + step) : std::max(t, v - step); };
+    if (pushed) {
+        x_ = std::clamp(x_ + std::clamp(steer_x, -1.0f, 1.0f) * kSpeed, -float(kSlideW), float(kSlideW));
+        y_ = std::clamp(y_ + std::clamp(steer_y, -1.0f, 1.0f) * kSpeed, -float(kSlideH), float(kSlideH));
+    } else {
+        x_ = toward(x_, 0.0f, kReturn);
+        y_ = toward(y_, 0.0f, kReturn);
+        if (std::fabs(x_) < 0.5f && std::fabs(y_) < 0.5f) {
+            x_ = y_ = 0.0f;
+            down_ = false;
+            return {};
+        }
     }
     return {true, kSlideX + int(std::lround(x_)), kSlideY + int(std::lround(y_))};
 }
