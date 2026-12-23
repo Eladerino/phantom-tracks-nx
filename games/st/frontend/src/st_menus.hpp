@@ -50,6 +50,7 @@ struct Bars {
 };
 inline bool usable(const std::string& game_code, int revision) { return game_code == "BKIE" && revision == 0; }
 
+constexpr int kUiRabbit = 17;  // catching a rabbit from the train: it hops about a field, a tap throws the net
 constexpr int kUiMenuBar = 6;  // the touch-screen UI (st::ui_mode) while a bar is open and at rest (-1: it slides)
 
 // A bar is on its way in: no UI is shown, and the next one is the bar (+ 8 of the UI's state; `state` is where the

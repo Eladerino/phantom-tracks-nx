@@ -794,6 +794,7 @@ struct Shared {
     std::atomic<bool> cannon_mouse_valid{false}, cannon_mouse_l{false};
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
+    std::atomic<bool> rabbit_field{false}, aim_key_a{false};  // catching a rabbit from the train; the keyboard's A held
     std::atomic<int> aim_key_x{0}, aim_key_y{0};  // the keyboard's direction keys, when they aim (item_aim.hpp, KeyAim)
     std::atomic<bool> flute_active{false};
     std::atomic<int> flute_pipe{-1};
@@ -1657,9 +1658,17 @@ public:
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
         if (!train_driving) cannon_shown_ = false, s_.cannon_active = false;
+        // (a rabbit's field: no train controls there, a touch anywhere throws the net - the direction keys and A too)
+        const bool rabbit = train_driving && st::ui_mode([this](uint32_t a) { return rt_->peek32(a); }) == st::menus::kUiRabbit;
+        s_.rabbit_field = rabbit;
         if (train_driving) {
             train_gone_ = 0;
             vraw_.buttons |= train_buttons;
+            if (rabbit) {
+                vraw_.buttons = (vraw_.buttons & ntr::kVbFire) | (s_.aim_key_a.load() ? ntr::kVbFire : 0u);
+                if (std::hypot(vraw_.rx, vraw_.ry) > std::hypot(vraw_.lx, vraw_.ly)) vraw_.lx = vraw_.rx, vraw_.ly = vraw_.ry;
+                vraw_.rx = vraw_.ry = vraw_.lt = vraw_.rt = 0, vraw_.throttle = -1, vraw_.mouse_right = false;
+            }
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             vraw_.mouse_look_hold = true;
             vraw_.touch_down = touching;
@@ -1673,6 +1682,7 @@ public:
             craw.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
             craw.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
             craw.mouse_left = live && s_.cannon_mouse_l.load();
+            if (rabbit) craw.kb_dx = float(s_.aim_key_x.load()), craw.kb_dy = float(s_.aim_key_y.load());
             craw.origin_x = float(lx), craw.origin_y = float(ly);
             craw.ahead_x = 128.0f, craw.ahead_y = 80.0f;
             craw.wide_extra = bot_extra;
@@ -2646,7 +2656,7 @@ private:
                     map_message_.reset();
                 }
                 const bool hud_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
-                                    (train || ui == 1 || ui == -2) && !message_.shown && !map_message_.on();
+                                    (train || ui == 1 || ui == -2) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
                 const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
                 single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
@@ -6375,7 +6385,8 @@ int main(int argc, char** argv) {
             const auto way = [kb](uint32_t less, uint32_t more) { return ((kb & more) ? 1 : 0) - ((kb & less) ? 1 : 0); };
             const bool mouse_used = mouse_here && (mouse_buttons != 0 || std::hypot(mx - last_mx, my - last_my) > 0.5f);
             last_mx = mx, last_my = my;
-            key_aim.step(shared.aim_active.load(), way(ntr::KeyLeft, ntr::KeyRight), way(ntr::KeyUp, ntr::KeyDown), mouse_used,
+            shared.aim_key_a = (kb & ntr::KeyA) != 0;
+            key_aim.step(shared.aim_active.load() || shared.rabbit_field.load(), way(ntr::KeyLeft, ntr::KeyRight), way(ntr::KeyUp, ntr::KeyDown), mouse_used,
                          SDL_GetTicks());
             shared.aim_key_x = key_aim.x(), shared.aim_key_y = key_aim.y();
         }
