@@ -23,7 +23,7 @@ float wrap_angle(float rad) {
 }
 
 Addresses addresses_for(const std::string& code) {
-    if (code == "AZEE") return {0x027E0F94u, 0x0218EE9Cu};
+    if (code == "AZEE") return {0x027E0F94u, 0x0218EE9Cu, 0x027E0FACu};
     return {};
 }
 void set_release(const std::string& code) { g_release = addresses_for(code); }
@@ -59,6 +59,32 @@ void turn_camera(uint32_t cam, float heading, const Peek& peek, const Poke& poke
     const uint32_t a = uint32_t(std::lround(wrap_angle(heading - kPi) * (65536.0f / (2 * kPi)))) & 0xFFFF;
     for (const uint32_t at : {cam + kCameraAngle - 2, cam + kCameraAngleTo - 2})
         poke(at, (peek(at) & 0xFFFF) | (a << 16));
+}
+
+float ship_heading(const Addresses& a, const Peek& peek) {
+    return float(int16_t(peek(a.player_angle) & 0xFFFF)) * (2 * kPi / 65536.0f);
+}
+
+void turn_ship(const Addresses& a, float heading, const Peek& peek, const Poke& poke) {
+    const uint32_t to = uint32_t(std::lround(wrap_angle(heading) * (65536.0f / (2 * kPi)))) & 0xFFFF;
+    poke(a.player_angle, (peek(a.player_angle) & 0xFFFF0000u) | to);
+}
+
+Reverse::Out Reverse::step(const In& in) {
+    const bool standing = have_ && std::hypot(in.ship.x - last_.x, in.ship.y - last_.y) < 0.002f;
+    last_ = in.ship, have_ = true;
+    if (!in.ready) return reset(), Out{};
+    held_ = in.hold && (standing || on()) ? held_ + 1 : 0;
+    speed_ = held_ > kHold ? std::min(kSpeed, speed_ + kRamp) : std::max(0.0f, speed_ - 2 * kRamp);
+    if (!on()) return {};
+    Out out;
+    const float x = std::fabs(in.steer_x) > Helm::kDead ? in.steer_x : 0;
+    out.heading = wrap_angle(in.heading + x * kTurn * speed_ / kSpeed);
+    out.ship = {in.ship.x - std::sin(out.heading) * speed_, in.ship.y - std::cos(out.heading) * speed_};
+    if (in.clear && !in.clear(in.ship, out.ship)) return speed_ = 0, held_ = kHold, Out{};
+    last_ = out.ship;
+    out.move = true;
+    return out;
 }
 
 Helm::Out Helm::step(const In& in) {

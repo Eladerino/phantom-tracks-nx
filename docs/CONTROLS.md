@@ -147,6 +147,9 @@ drawing a route: the chart comes up for a moment, then the ship is yours. Let go
 The view comes round behind it. Land, rocks, enemies, cyclones and harbours work as they always have, and the ship
 sails on by itself into the next sea.
 
+Hold Stop to back up: the ship stops first, then goes slowly backwards, and the left stick swings the stern to its
+side. It stops before land, rocks, a harbour or the edge of the sea. Let go and it stops; Go sails on ahead.
+
 On the chart, click a harbour's anchor, or go between them with D-pad Left and Right and press A, and the ship sails
 there by itself, round land and rocks. Push the stick to take over. You can still draw your own route from the ship.
 
@@ -159,6 +162,7 @@ With Free sailing off, or on other releases, the ship only follows the route you
 |---|---|---|
 | Go | RT | Up |
 | Stop | LT | Down |
+| Back up (free sailing) | Hold LT, left stick to steer | Hold Down, Left and Right to steer |
 | Jump | Left face button | Space |
 | Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the sea; hold to keep firing |
 | Steer (free sailing) | Left stick | Left and Right |

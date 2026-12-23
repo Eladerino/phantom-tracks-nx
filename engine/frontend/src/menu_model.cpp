@@ -244,8 +244,8 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    !s.europe && s.free_sailing,
                    s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
                                  "Dirige el barco directamente en el mar. Solo edición EE. UU.: modo ruta clásica en esta ROM europea.")
-                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart (classic route mode when off).",
-                                 "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica (modo ruta clásica si está desactivado)."));
+                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (classic route mode when off).",
+                                 "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica; mantén Parar para retroceder (modo ruta clásica si está desactivado)."));
         if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
         out.push_back(std::move(r));
     } else {

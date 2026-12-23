@@ -36,14 +36,21 @@ public:
     void build(const uint32_t* argb, int stride);  // the chart's picture, 256 x 192
     bool known() const { return !open_.empty(); }
     bool open(int x, int y) const;                 // chart pixels
+    bool land(int x, int y) const;                 // on land or a rock itself
     // A way from `from` to `to`, a point every few pixels, and one past `to`; empty if there is none.
     std::vector<Point> way(Point from, Point to) const;
 
 private:
     bool cell(int cx, int cy) const { return cx >= 0 && cy >= 0 && cx < kW && cy < kH && open_[size_t(cy * kW + cx)]; }
     bool line(int ax, int ay, int bx, int by) const;
-    std::vector<uint8_t> open_;
+    std::vector<uint8_t> open_, land_;
 };
+
+// Whether the ship at `from` may back up to `to` there: not onto land or rocks, off the sea's edge, or into a harbour
+// (the game docks a ship that comes near one).
+constexpr float kStern = 5.0f, kHarbourRoom = 10.0f;
+constexpr float kSeaEdge = 22.0f;  // from the chart's edge (measured: the game goes to the next sea at y 176 of 192)
+bool may_back_up(int sea, const Water& water, Point from, Point to);
 
 // A click or tap on the chart: the harbour under it, once it is let go without having moved.
 class Click {

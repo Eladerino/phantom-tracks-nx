@@ -1662,7 +1662,7 @@ public:
             on_boat_ = boat_going_ = false;
         }
         if (free_sea) free_sail(f, boat_on, boat_rb, sea_chart, sea_in, player_touch, touching, tx, ty);
-        else if (free_map_ >= 0) helm_.release(), launch_.cancel(), way_.clear(), free_map_ = -1, free_resume_ = 0, free_auto_ = false;
+        else if (free_map_ >= 0) helm_.release(), launch_.cancel(), reverse_.reset(), way_.clear(), free_map_ = -1, free_resume_ = 0, free_auto_ = false;
         ntr::Touch stick_touch;
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
@@ -1717,7 +1717,7 @@ public:
         // release's addresses, so not on the Europe release. Sailing: the ship's lever on the touch screen.
         if (!s_.europe) {
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
-            sail_.step(boat_rb.valid && boat_rb.lever, ph::assist::sail_percent(s_.sail_speed.load()), peek,
+            sail_.step(boat_rb.valid && boat_rb.lever && !reverse_.on(), ph::assist::sail_percent(s_.sail_speed.load()), peek,
                        [this](uint32_t a, uint32_t v) { return rt_->poke32(a, v); });
             if (const ph::assist::Pulse p = hurt_.step(peek); p.ms) pulse(p);
         }
@@ -2176,16 +2176,34 @@ private:
             way_.clear();
         }
 
+        // Stop held with the ship standing: it backs up. (Not at the Ghost Ship's wheel, which has a camera of its own.)
+        const bool stop = vraw_.lt >= 0.5f || (vraw_.buttons & ntr::kVbGearDown);
+        const ph::sailing::Reverse::Out back = reverse_.step(
+            {deck && cam_ok && rb.valid && !(rb.lever && rb.going) && !launch_.busy(), stop, in.steer_x, ship,
+             ph::sailing::ship_heading(at, peek), [this, sea](ph::sailing::Point a, ph::sailing::Point b) {
+                 return ph::seachart::may_back_up(sea, sea_water(sea), a, b);
+             }});
+        if (back.move) {
+            poke(at.player_pos, uint32_t(ph::sailing::world_x(back.ship.x)));
+            poke(at.player_pos + 8, uint32_t(ph::sailing::world_z(back.ship.y)));
+            ph::sailing::turn_ship(at, back.heading, peek, poke);
+            backed_ = true;
+            // (steering takes over from a drawn route or the autopilot, whose next point the game turns the ship to)
+            if (std::fabs(in.steer_x) > ph::sailing::Helm::kDead) helm_.engage();
+        }
+        if (lever && rb.going) backed_ = false;
+        if (backed_) helm_.set_course(ph::sailing::ship_heading(at, peek));  // (the view behind the ship, and Go ahead)
+
         const ph::sailing::Helm::Out out = helm_.step(
-            {lever && route.ok, in.steer_x, in.steer_y, ship, view, in.cam_dx != 0 || in.cam_dy != 0, free_auto_});
+            {lever && route.ok, back.move ? 0 : in.steer_x, back.move ? 0 : in.steer_y, ship, view, in.cam_dx != 0 || in.cam_dy != 0, free_auto_});
         if (helm_.engaged()) free_auto_ = false;
         if (out.steer) ph::sailing::write_route(route, out.route, ph::sailing::Helm::kPoints, poke);
         if (out.turn_view && cam_ok) ph::sailing::turn_camera(cam, out.view, peek, poke);
         if (ph::padhooks::debug() && f % 15 == 0)
-            std::fprintf(stderr, "sail: sea %d ship %.1f,%.1f course %.0f view %.0f helm %d lever %d/%d chart %d launch %d "
+            std::fprintf(stderr, "sail: sea %d ship %.1f,%.1f course %.0f view %.0f helm %d lever %d/%d back %d chart %d launch %d "
                          "route %d/%d stick %.1f,%.1f (frame %llu)\n", sea, double(ship.x), double(ship.y),
                          double(helm_.course()) * 57.29578, double(view) * 57.29578, int(helm_.engaged()), int(lever),
-                         int(rb.going), int(chart), int(launch_.busy()), route.next, route.last, double(in.steer_x),
+                         int(rb.going), int(back.move), int(chart), int(launch_.busy()), route.next, route.last, double(in.steer_x),
                          double(in.steer_y), (unsigned long long)f);
     }
     const ph::seachart::Water& sea_water(int sea) {
@@ -3299,6 +3317,8 @@ private:
     uint32_t rub_keys_ = 0;         // A and B as held last frame
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
     ph::sailing::Helm helm_;        // free sailing (ph_sailing.hpp)
+    ph::sailing::Reverse reverse_;  // backing up
+    bool backed_ = false;           // it has, and has not sailed since
     ph::sailing::Launch launch_;
     ph::seachart::Water water_[4];  // each sea's open water (ph_sea_chart.hpp), made when first asked for
     ph::seachart::Click chart_click_;
