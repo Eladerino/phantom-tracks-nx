@@ -19,7 +19,7 @@
 //                        [--fullscreen] [--unpaced] [--module M] [--read-only-save] [--renderer software|compute|opengl]
 //                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--wide1610] [--textures off|smooth|xbr2|xbr3|xbr4|hq2|hq3|hq4]
 //                        [--fixes 0-3] [--hd-text] [--language auto|en|fr|de|it|es] [--setup] [--no-launcher]
-//                        [--pad-mode auto|controller|touch] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
+//                        [--pad-mode auto|controller|touch] [--virtual-stylus off|fallback|always] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
 //                        [--dev] [--load-state FILE]
 // --dev (or dev=1 in settings.ini, or the launcher's Dev menu option): the developer-only rows on the menu's Dev
 // category, shared with Phantom Hourglass (dev_menu.hpp; this game's side is st_dev.cpp): the test state library
@@ -28,6 +28,7 @@
 // shown otherwise. --load-state FILE: loads that state as the game starts (a path, or a name in teststates/), for
 // scripted tests; it needs no --dev.
 // --adventure-menu: the Adventure menu on for this run (a scripted test starts from the defaults, where it is off).
+// --virtual-stylus: the Virtual stylus setting for this run (input_mode.hpp).
 // --pad-mode: the Controls setting for this run (a scripted test starts from the defaults, Auto, which uses Button
 // actions' pointer only while a controller is connected; controller: the script's D-pad and A drive the pointer).
 // --interpolate: the 3D at 60 fps, blended between the game's 30 Hz scenes (runtime/src/gx_stream.cpp). The probes
@@ -83,6 +84,7 @@
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
 #include "pad_triggers.hpp"
+#include "input_mode.hpp"
 #include "stylus.hpp"
 #include "perf_log.hpp"
 #include "fast_cores.hpp"
@@ -98,6 +100,7 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_rail_route.hpp"
 #include "st_train.hpp"
 #include "st_block.hpp"
 #include "st_shop.hpp"
@@ -379,6 +382,7 @@ struct Settings {
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
+    int virtual_stylus = 1; // when the controller's pointer comes up (input_mode.hpp): 0 Off, 1 Fallback, 2 Always
     bool choice_select = true;  // a conversation's choices with the D-pad / stick and A (choice_select.hpp)
     bool start_hold = false;    // holding Start for 1.5 s opens the menu; a tap passes Start to the game
     bool adventure_menu = true;  // ST Adventure Menu Showcase / Collection panel (st_showcase.hpp)
@@ -490,6 +494,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
+        else if (k == "virtual_stylus") s.virtual_stylus = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
         else if (k == "start_hold") s.start_hold = v != "0";
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
@@ -578,6 +583,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
+    f << "virtual_stylus=" << s.virtual_stylus << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
     f << "start_hold=" << (s.start_hold ? 1 : 0) << "\n";
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
@@ -755,6 +761,7 @@ struct Shared {
     // the phone's), a controller's D-pad Up held (the key while she is there), and the keyboard key (for the hint).
     std::atomic<bool> zelda_ok{false};
     std::atomic<bool> shop_ok{false};  // the shop selector's addresses (st_shop.hpp): the USA release's
+    std::atomic<bool> rail_ok{false};   // the Rail Map's stations by button (st_rail_route.hpp): the USA release
     std::atomic<bool> menus_ok{false};  // the menu bars' (st_menus.hpp): the USA release's too
     std::atomic<bool> left_handed{false};  // the save in play: its Menu button is at the left (st::left_handed)
     std::atomic<int> zelda_move{0};
@@ -792,6 +799,7 @@ struct Shared {
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
     std::atomic<int> pointer_speed{1};  // the Pointer speed setting (pointer.hpp)
+    std::atomic<int> virtual_stylus{1}; // the Virtual stylus setting (input_mode.hpp)
     std::atomic<bool> choice_select{true};  // the Choices with D-pad setting (choice_select.hpp)
     std::atomic<int> pad_mode{0};  // the Controls setting: 0 Auto, 1 Controller (always the pointer), 2 Touch (never)  // a controller is connected (the pointer is drawn only then, or once used)
     std::atomic<int> aim_mode{0};  // the Item aiming setting: 0 Item-aware, 1 Classic pointer
@@ -1427,6 +1435,10 @@ public:
         // itself the leave to look. On land the right stick brings the pointer instead (on the train it is the
         // view's); MenuYield hands the bar back when the pointer is put away, on D-pad press, or when a bar opens. Off
         // in a cutscene, dialogue, shop, flute, with an item held ready or aiming, and during a touch sequence.
+        // (the Virtual stylus setting, input_mode.hpp: may the right stick bring the pointer up on foot?)
+        const ntr::VirtualStylusMode vstylus = ntr::virtual_stylus_mode(s_.virtual_stylus.load());
+        const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load());
+        const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
         bool menu_bar = false;       // (a bar is open that the selector may play)
         {
@@ -1448,7 +1460,7 @@ public:
                 log_menu(objs, oseq, match, f);
             }
             ntr::MenuYield::In yi;
-            if (live && !train)  // (on the train the right stick is the view's)
+            if (live && field_summon && !train)  // (on the train the right stick is the view's)
                 yi.right_x = float(s_.right_x.load()) / 1000.0f, yi.right_y = float(s_.right_y.load()) / 1000.0f;
             yi.pointer_up = pointer_.shown() && pointer_.summoned(), yi.looking = can, yi.bar = match.panel != nullptr;
             yi.select = (held & ntr::KeySelect) != 0;
@@ -1510,15 +1522,86 @@ public:
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && !train_driving && settled) || (item && !aiming));
-        pin.can_summon = pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
-        if (menu_bar) pin.needed = false;  // (an open bar is the selector's)
+        // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
+        const auto mode_peek = [this](uint32_t a) { return rt_->peek32(a); };
+        ntr::InputModeSignals msig;
+        msig.main_menu = st::game_mode_title(mode_peek) || st::game_mode_file_select(mode_peek);
+        msig.overlay_menu = s_.adventure_open.load();
+        msig.cutscene = cutscene;
+        msig.spirit_flute = flute_active;
+        msig.shop = shop_.active;
+        msig.dialogue = scene || choice_.active;
+        msig.menu_bar = menu_bar || menu_.active;  // (an open bar is the selector's)
+        msig.map_chart = map_open();
+        msig.vehicle = train_driving;
+        msig.link_free = link_free;
+        msig.at_block = block_.active();
+        msig.item_aiming = aiming;
+        msig.item_unmapped = item && !aiming;
+        ntr::PointerGate gate;
+        gate.pointer_on = pointer_on, gate.scene = scene, gate.settled = settled, gate.live = live;
+        gate.right_stick_taken = aiming || train;
+        gate.field_needs_stylus = field_stylus;
+        const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
+        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
+        if (input_mode != last_input_mode_ && st::pad_debug())
+            std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
+                         ntr::input_mode_name(last_input_mode_), ntr::input_mode_name(input_mode),
+                         ntr::virtual_stylus_mode_name(vstylus), int(want.needed), int(want.can_summon),
+                         (unsigned long long)f);
+        last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
-        pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
+        // (driving, B and the right stick are the train's; on its rail map B is the back arrow and the stick the pointer's)
+        pin.item = item || (pad_play && train_driving), pin.wide_extra = bot_extra;
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
-        if (live && !train) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+        if (live && !train_driving) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         pointer_.set_speed(s_.pointer_speed.load());
+        // The Rail Map with buttons (st_rail_route.hpp): the D-pad goes from station to station, A draws the route there.
+        // The stick still moves the pointer freely, and A anywhere else is its touch. With no controller (the keys, the
+        // phone's own pad) the pointer comes up at the first direction, whose stick then goes a station a push, and
+        // it leaves again at a touch. (The Controls setting Touch: no buttons, as for the pointer.) A tap on a station,
+        // by finger or mouse, draws the route there too, whatever the setting.
+        if (train_map && s_.rail_ok.load() && !scene && !bar_press_.active()) {
+            if (touching && !seq_busy) rail_pointer_ = false;
+            std::vector<ntr::ObjRect> objs;
+            uint32_t oseq = 0;
+            st::touch_objs(1, objs, oseq);
+            const st::rail::Map rails = st::rail::read([this](uint32_t a) { return rt_->peek32(a); });
+            st::rail::Picker::Input ri;
+            ri.held = pin.held, ri.pressed = pin.pressed, ri.x = pointer_.x(), ri.y = pointer_.y(), ri.objs = &objs;
+            ri.up = pointer_on || rail_pointer_;
+            ri.touch = touching && !seq_busy, ri.touch_x = float(tx), ri.touch_y = float(ty);
+            const float push = std::hypot(stick_x, stick_y);
+            // (a stick pushed may also read as the D-pad: with a controller it moves the pointer, not to a station)
+            if (push > ntr::Pointer::kDead) ri.pressed &= ~ntr::Pointer::kDpad;
+            if (mode == 2) {
+                ri.held = ri.pressed = 0;
+            } else if (!pointer_on) {
+                if (push > 0.6f && !rail_push_) {
+                    ri.pressed |= std::abs(stick_x) > std::abs(stick_y) ? (stick_x < 0 ? ntr::KeyLeft : ntr::KeyRight)
+                                                                        : (stick_y < 0 ? ntr::KeyUp : ntr::KeyDown);
+                    rail_push_ = true;
+                }
+                if (push < 0.3f) rail_push_ = false;
+                pin.stick_x = pin.stick_y = 0.0f;
+            }
+            if (!pin.needed && !rail_pointer_) ri.pressed &= ntr::Pointer::kDpad;  // (no pointer yet: A and B are not its)
+            const bool by_dpad = (ri.pressed & ntr::Pointer::kDpad) != 0;
+            const st::rail::Picker::Out ro = rail_picker_.step(rails, ri, seq_);
+            if (by_dpad && ro.move) rail_pointer_ = true;
+            if (rail_pointer_) pin.needed = true;
+            if (ro.move && (pointer_on || rail_pointer_)) pointer_.jump(ro.x, ro.y);
+            else if (ro.move) pointer_.place(ro.x, ro.y);  // (a controller that wakes later finds it there)
+            pin.held &= ~ro.keys, pin.pressed &= ~ro.keys, held &= ~ro.keys, pressed &= ~ro.keys;
+            if (ro.log && st::pad_debug())
+                std::fprintf(stderr, "pad: rail map: %s %s (frame %llu)\n", ro.log, ro.scene ? ro.scene : "",
+                             (unsigned long long)f);
+        } else {
+            rail_picker_.reset();
+            rail_pointer_ = rail_push_ = false;
+        }
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
@@ -1565,7 +1648,7 @@ public:
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on && !train_driving) {
-            if (seq_.busy() && !bar_press_.active()) seq_.cancel();  // (no driving gesture plays into a map)
+            if (seq_.busy() && !bar_press_.active() && !rail_picker_.playing()) seq_.cancel();  // (no driving gesture plays into a map)
             cannon_aim_.reset();
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
@@ -2877,6 +2960,7 @@ private:
             ms.train = view.train;
             ms.pad_mode = view.pad_mode;
             ms.pointer_speed = view.pointer_speed;
+            ms.virtual_stylus = view.virtual_stylus;
             ms.choice_select = view.choice_select;
             ms.start_hold = view.start_hold;
             ms.adventure_menu = view.adventure_menu;
@@ -3224,6 +3308,9 @@ private:
     st::showcase::Inventory showcase_inv_;
     st::showcase::Scene showcase_scene_;
     st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Collection;
+    st::rail::Picker rail_picker_;           // the Rail Map with buttons (st_rail_route.hpp)
+    bool rail_pointer_ = false;              // ... the pointer up there with no controller
+    bool rail_push_ = false;                 // ... the on-screen stick is pushed (a station a push)
     st::menus::BarPress bar_press_;           // ... the Menu bar's button it asked for, once that bar is open
     bool showcase_from_bar_ = false, showcase_touch_eaten_ = false, showcase_last_touch_ = false;
     // (where the picture read back has a DS pixel across: widescreen moves the HUD's clusters out)
@@ -3318,6 +3405,7 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.
     void log_choices(const std::vector<ntr::ChoiceBox>& boxes, const std::vector<ntr::ChoiceBox>& lines,
@@ -4138,6 +4226,7 @@ int main(int argc, char** argv) {
     fs::path rom_path, save_path, data_dir, script_path, load_state_arg, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
+    int virtual_stylus_arg = -1;  // --virtual-stylus
     bool adventure_menu_arg = false;  // --adventure-menu
     bool fullscreen_arg = false, unpaced = false, dev_arg = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
     bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
@@ -4195,6 +4284,14 @@ int main(int argc, char** argv) {
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--adventure-menu") adventure_menu_arg = true;
+        else if (a == "--virtual-stylus" && has) {
+            const std::string m = argv[++i];
+            virtual_stylus_arg = m == "off" ? 0 : m == "fallback" ? 1 : m == "always" ? 2 : -2;
+            if (virtual_stylus_arg == -2) {
+                std::fprintf(stderr, "--virtual-stylus takes off, fallback or always, not %s\n", m.c_str());
+                return 2;
+            }
+        }
         else if (a == "--pad-mode" && has) {
             const std::string m = argv[++i];
             pad_mode_arg = m == "auto" ? 0 : m == "controller" ? 1 : m == "touch" ? 2 : -2;
@@ -4364,6 +4461,7 @@ int main(int argc, char** argv) {
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
+    if (virtual_stylus_arg >= 0) settings.virtual_stylus = virtual_stylus_arg;
     if (adventure_menu_arg) settings.adventure_menu = true;
     if (wide21_arg) settings.wide_mode = 2;
     if (wide1610_arg) settings.wide_mode = 3;
@@ -4449,6 +4547,7 @@ int main(int argc, char** argv) {
     Shared shared;
     shared.zelda_ok = zelda_ok;
     shared.shop_ok = st::shop::usable(known->game_code, known->revision);
+    shared.rail_ok = st::rail::known_release(known->game_code);
     shared.menus_ok = st::menus::usable(known->game_code, known->revision);
     shared.view = settings;
     shared.europe = is_europe;
@@ -4722,6 +4821,7 @@ int main(int argc, char** argv) {
         ms.flute_song = flute_song_pick;
         ms.pad_mode = settings.pad_mode;
         ms.pointer_speed = settings.pointer_speed;
+        ms.virtual_stylus = settings.virtual_stylus;
         ms.choice_select = settings.choice_select;
         ms.start_hold = settings.start_hold;
         ms.adventure_menu = settings.adventure_menu;
@@ -4808,6 +4908,7 @@ int main(int argc, char** argv) {
         }
         settings.pad_mode = ms.pad_mode;
         settings.pointer_speed = ms.pointer_speed;
+        settings.virtual_stylus = ms.virtual_stylus;
         settings.choice_select = ms.choice_select;
         settings.start_hold = ms.start_hold;
         settings.adventure_menu = ms.adventure_menu;
@@ -5622,6 +5723,7 @@ int main(int argc, char** argv) {
         shared.pad_dpad |= pad_dpad;  // (known before the game sees them held, and until after)
         shared.pad_mode = settings.pad_mode;
         shared.pointer_speed = settings.pointer_speed;
+        shared.virtual_stylus = settings.virtual_stylus;
         shared.choice_select = settings.choice_select;
         shared.aim_mode = settings.aim_mode;
         shared.aim_speed = settings.aim_speed;
@@ -5859,6 +5961,8 @@ int main(int argc, char** argv) {
         if (const int want = ntr::pad::item_hold.exchange(-1); want >= 0 && want <= 1) settings.item_hold = want, changed = true;
         if (const int want = ntr::pad::pointer_speed.exchange(-1); want >= 0 && want <= 2)
             settings.pointer_speed = want, changed = true;
+        if (const int want = ntr::pad::virtual_stylus.exchange(-1); want >= 0 && want <= 2)
+            settings.virtual_stylus = want, changed = true;
         if (const int want = ntr::pad::choice_select.exchange(-1); want >= 0) settings.choice_select = want != 0, changed = true;
         if (const int want = ntr::pad::start_hold.exchange(-1); want >= 0) settings.start_hold = want != 0, changed = true;
         if (const int want = ntr::pad::adventure_menu.exchange(-1); want >= 0 && (want != 0) != settings.adventure_menu)

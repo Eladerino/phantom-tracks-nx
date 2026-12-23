@@ -1381,6 +1381,11 @@ final class GameMenu {
                     prefs.edit().putInt("pointer_speed", i).apply();
                     NativeInput.nativeSetPointerSpeed(i);
                 });
+        choiceRow(list, "controls.virtual_stylus", null, new String[] {"Off", "Fallback", "Always"},
+                prefs.getInt("virtual_stylus", 1), null, i -> {
+                    prefs.edit().putInt("virtual_stylus", i).apply();
+                    NativeInput.nativeSetVirtualStylus(i);
+                });
         toggleRow(list, "controls.choice_select", null, prefs.getBoolean("choice_select", true), on -> {
             prefs.edit().putBoolean("choice_select", on).apply();
             NativeInput.nativeSetChoiceSelect(on);
