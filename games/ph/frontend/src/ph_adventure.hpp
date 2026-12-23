@@ -57,7 +57,6 @@ struct Inventory {
     std::array<int, 8> treasure{};
     std::array<int, 8> ship_parts{};            // of each part, how many kinds found (of 9)
     int hearts = 0, max_hearts = 0;             // quarter hearts
-    uint32_t pm = 0;  // the PlayerManager's address (for potion healing writes)
     std::array<uint32_t, 16> adventure{};       // AdventureFlags
     bool has(int item) const { return item >= 0 && item < 128 && (flags[size_t(item >> 5)] >> (item & 31) & 1u); }
     bool adventure_flag(int f) const { return f >= 0 && f < 512 && (adventure[size_t(f >> 5)] >> (f & 31) & 1u); }
@@ -74,11 +73,7 @@ struct Write {
     uint32_t address, value;
 };
 std::array<Write, 3> equip_writes(const Inventory& inv, int item, int& count);
-// The writes that drink the potion in bottle `slot` (0 or 1): restores hearts (red/purple/yellow) and clears the
-// bottle slot to 0. Empty if `!inv.valid`, invalid slot, or the bottle is empty.
 const char* potion_name(int potion_kind);
-std::array<Write, 2> drink_potion_writes(const Inventory& inv, int slot, int& count,
-                                         const std::function<uint32_t(uint32_t)>& peek32 = {});
 
 // ---- the menu -----------------------------------------------------------------------------------------------------------
 enum class Tab : int { Items, Collection, Map, SeaChart, Saves, Count };

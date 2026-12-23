@@ -162,6 +162,68 @@ void test_request_ignored_while_running() {
     CHECK(sf.running());
 }
 
+void test_game_never_asked() {
+    ntr::SaveFlow sf;
+    sf.request();
+    ntr::SaveFlow::In in;
+    in.pressed = ntr::SaveFlowKeys::kA;
+    sf.step(in);
+    in = {};
+    in.failed = true;
+    const auto out = sf.step(in);
+    CHECK(out.failed && out.cancel_seq);
+    CHECK(sf.state() == ntr::SaveFlow::State::Failed);
+}
+
+using Errand = ntr::BarErrand;
+
+void test_errand_save() {
+    Errand e;
+    Errand::In in;
+    CHECK(e.step(in).did == Errand::Did::Nothing && !e.active());
+    e.start(Errand::Kind::Save);
+    in.seq_busy = true;  // the taps on the bar still play: answers are not looked at
+    in.answers = true, in.yes_x = 204, in.yes_y = 110, in.message = true;
+    for (int i = 0; i < 400; i++) CHECK(e.step(in).did == Errand::Did::Nothing);
+    in.seq_busy = false;
+    Errand::Out out;
+    int n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
+    CHECK(out.did == Errand::Did::Tap && out.x == 204 && out.y == 110);
+    CHECK(n == Errand::kRest - 1);
+    // "Saving...": nothing is tapped until the save is written, however long it takes.
+    in.answers = false;
+    for (int i = 0; i < 400; i++) CHECK(e.step(in).did == Errand::Did::Nothing);
+    in.saved = true;
+    n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
+    CHECK(out.did == Errand::Did::Tap);  // "Save complete.": turned
+    in.message = false;
+    n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
+    CHECK(out.did == Errand::Did::Finished && !e.active());
+}
+
+void test_errand_potion_and_lost() {
+    Errand e;
+    Errand::In in;
+    in.answers = true, in.yes_x = 204, in.yes_y = 110;
+    e.start(Errand::Kind::Potion);
+    Errand::Out out;
+    for (int i = 0; i < Errand::kRest; i++) out = e.step(in);
+    CHECK(out.did == Errand::Did::Tap);
+    CHECK(e.step(in).did == Errand::Did::Finished);
+    // Full hearts: the question is the player's, never answered.
+    e.start(Errand::Kind::Potion, false);
+    CHECK(e.step(in).did == Errand::Did::Finished && !e.active());
+    // No question: given up.
+    in = {};
+    e.start(Errand::Kind::Save);
+    int n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 1000) n++;
+    CHECK(out.did == Errand::Did::Lost && !e.active());
+}
+
 }  // namespace
 
 int main() {
@@ -169,6 +231,9 @@ int main() {
     test_happy_path_save_complete();
     test_timeout_and_abort_recovery();
     test_request_ignored_while_running();
+    test_game_never_asked();
+    test_errand_save();
+    test_errand_potion_and_lost();
     if (g_failures == 0) std::printf("test_save_flow: PASS\n");
     return g_failures ? 1 : 0;
 }

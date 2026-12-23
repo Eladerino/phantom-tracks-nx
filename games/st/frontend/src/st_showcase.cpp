@@ -83,7 +83,6 @@ Inventory read(const std::function<uint32_t(uint32_t)>& peek32, uint32_t misc_ad
 
     const uint32_t ps = peek32(kPlayerStatePtr);
     if (!in_main_ram(ps)) return inv;
-    inv.ps = ps;
 
     inv.hearts = rd8(ps + kPsHealth);
     inv.max_hearts = rd8(ps + kPsHealthMax);
@@ -148,27 +147,6 @@ const char* potion_name(int potion_kind) {
         case 3: return "Yellow Potion";
         default: return "";
     }
-}
-
-std::array<Write, 2> drink_potion_writes(const Inventory& inv, int slot, int& count,
-                                         const std::function<uint32_t(uint32_t)>& peek32) {
-    std::array<Write, 2> w{};
-    count = 0;
-    if (!inv.valid || !inv.im || slot < 0 || slot >= 2) return w;
-    if (inv.potions[size_t(slot)] <= 0) return w;
-    const uint32_t pot_addr = inv.im + (slot == 0 ? kImPotion1 : kImPotion2);
-    const uint32_t word_addr = pot_addr & ~3u;
-    const uint32_t shift = (pot_addr & 3u) * 8u;
-    uint32_t word = peek32 ? peek32(word_addr)
-                           : (uint32_t(inv.potions[0] & 0xFF) | (uint32_t(inv.potions[1] & 0xFF) << 8));
-    word &= ~(0xFFu << shift);
-    w[size_t(count++)] = {word_addr, word};
-    if (inv.ps && inv.max_hearts > 0) {
-        const uint32_t ps_word = peek32 ? peek32(inv.ps) : (uint32_t(inv.max_hearts & 0xFF) << 8);
-        const uint32_t new_hearts = uint32_t(std::clamp(inv.max_hearts, 0, 80));
-        w[size_t(count++)] = {inv.ps, (ps_word & ~0xFFu) | (new_hearts & 0xFFu)};
-    }
-    return w;
 }
 
 std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32, int item, uint32_t ui_counters,
@@ -294,7 +272,7 @@ Menu::Out Menu::step(const In& in, const Inventory& inv) {
                 if (c < kItemCount && inv.has_item(kItemSlots[size_t(c)])) {
                     out.action = Action::Equip;
                     out.item = kItemSlots[size_t(c)];
-                } else if (c >= kItemCount && c < kSlots && inv.potions[size_t(c - kItemCount)] > 0) {
+                } else if (c >= kItemCount && c < kSlots && !on_train && inv.potions[size_t(c - kItemCount)] > 0) {
                     out.action = Action::DrinkPotion;
                     out.potion_slot = c - kItemCount;
                 }

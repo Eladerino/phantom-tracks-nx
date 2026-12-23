@@ -2,8 +2,8 @@
 // Pure logic with no SDL or GL dependencies (tested in engine/tests/test_quick_wheel.cpp).
 //
 // Trigger:
-//   - Hold D-pad Down (gamepad) or Tab (keyboard) while on foot (InputMode::Field), or touch pill.
-//   - Left/Right stick or mouse vector from center highlights one radial wedge.
+//   - Hold D-pad Down on a gamepad while on foot (never the stick or the keys that walk).
+//   - The right stick from the center highlights one radial wedge.
 //   - Inside kDeadzone: selection is -1 (release cancels cleanly).
 //   - Releasing equips the highlighted item or drinks the highlighted potion.
 //   - Optional D-pad Left / Right quick-cycle steps through unlocked non-potion items with wrap-around.
@@ -43,7 +43,7 @@ public:
     static constexpr int kMaxSlots = 10;
 
     struct In {
-        bool hold = false;         // true while D-pad Down / Tab / touch trigger is held
+        bool hold = false;         // true while D-pad Down is held
         bool cancel = false;       // B / Escape / Android Back while open
         float aim_x = 0.0f;        // normalized stick/mouse vector (-1..1, right+)
         float aim_y = 0.0f;        // normalized stick/mouse vector (-1..1, down+)

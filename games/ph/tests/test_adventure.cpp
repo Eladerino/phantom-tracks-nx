@@ -410,15 +410,10 @@ void test_potion_drinking() {
     out = menu.step(press(ntr::KeyA), inv, false);
     CHECK(out.action == Action::None);
 
-    int count = 0;
-    const auto w = drink_potion_writes(inv, 0, count);
-    CHECK(count == 2);
-    CHECK(w[0].address == ((inv.im + kImPotions) & ~3u));
-    CHECK(w[1].address == inv.pm);
-    CHECK((w[1].value >> 16) == 24u);
-
-    drink_potion_writes(inv, 1, count);
-    CHECK(count == 0);
+    // (no Items bar at sea)
+    menu.set_cursor(7);
+    out = menu.step(press(ntr::KeyA), inv, true);
+    CHECK(out.action == Action::None);
 }
 
 }  // namespace

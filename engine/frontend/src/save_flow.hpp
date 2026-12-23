@@ -5,6 +5,7 @@
 //   Idle --request()--> Confirm ("Save your adventure? [Save] [Cancel]")
 //   Confirm --A/Enter/tap Save--> Running (queues the game's Save -> Yes TouchSeq and waits for on_save / settle)
 //   Confirm --B/Esc/Start/tap Cancel--> Idle (safe no-op)
+//   (BarErrand, below, answers the game's own "Save your progress?" and turns its last message)
 //   Running --on_save + settle frames--> Done ("Saved!" toast for kToastFrames)
 //   Running --timeout / abort()--> Failed (toast shown briefly, then Idle)
 //
@@ -26,16 +27,6 @@ struct SaveFlowKeys {
     static constexpr uint32_t kDown = 1u << 7;
 };
 
-// DS touch coordinates for one game's native Save -> Yes sequence.
-struct SaveTouchCoords {
-    bool open_menu_first = false;  // true if the Menu bar is not open yet
-    int menu_x = 0, menu_y = 0;    // Menu bar toggle button
-    int menu_wait_frames = 24;     // frames for Menu bar slide-in
-    int save_btn_x = 0, save_btn_y = 0;  // Save button on the Menu bar
-    int yes_wait_frames = 45;      // frames for DS Save prompt to appear
-    int yes_btn_x = 0, yes_btn_y = 0;    // "Yes" button on DS Save prompt
-};
-
 // Pure state machine for the native Save confirmation dialog and completion toast.
 class SaveFlow {
 public:
@@ -54,6 +45,7 @@ public:
         int tap_choice = -1;        // 0 = Save, 1 = Cancel, -1 = outside buttons
         bool seq_busy = false;      // true while TouchSeq is still playing
         bool save_observed = false; // true on frame when host on_save() fired
+        bool failed = false;        // the game never asked its question (BarErrand::Did::Lost)
     };
 
     struct Out {
@@ -63,7 +55,7 @@ public:
         bool failed = false;        // edge: save timed out or aborted
     };
 
-    static constexpr int kDefaultTimeoutFrames = 480;  // ~8 s at 60 fps
+    static constexpr int kDefaultTimeoutFrames = 900;  // ~15 s at 60 fps (the game's own save takes 4-5 s)
     static constexpr int kSettleFrames = 30;           // ~0.5 s after on_save() fires
     static constexpr int kToastFrames = 120;           // ~2 s at 60 fps
     static constexpr int kFailToastFrames = 150;       // ~2.5 s at 60 fps
@@ -137,7 +129,7 @@ public:
                 return out;
 
             case State::Running:
-                if (in.cancel) {
+                if (in.cancel || (in.failed && !save_seen_)) {
                     state_ = State::Failed;
                     timer_ = kFailToastFrames;
                     out.cancel_seq = true;
@@ -183,7 +175,7 @@ public:
     int timer() const { return timer_; }
     const char* toast_text() const {
         if (state_ == State::Done) return "Saved!";
-        if (state_ == State::Failed) return "Save cancelled";
+        if (state_ == State::Failed) return "Not saved";
         return "";
     }
 
@@ -197,6 +189,70 @@ private:
     int timer_ = 0;
     bool save_seen_ = false;
     int settle_ = 0;
+};
+
+// What the player asked for that the game asks about first: its Save ("Save your progress?") and its potions ("Drink the
+// potion?"). The button on the game's bar is tapped by the frontend (start() after it); this answers Yes where the game
+// shows it - the answers' own boxes, never a fixed place - and, for the save, turns the "Save complete." after it. So the
+// save, the hearts a potion gives, its sound and its picture are all the game's.
+class BarErrand {
+public:
+    enum class Kind : uint8_t { None, Save, Potion };
+    enum class Did : uint8_t { Nothing, Tap, Finished, Lost };  // Tap: at x, y. Lost: no question in time
+    static constexpr int kPatience = 300;   // frames for the question to come up
+    static constexpr int kRest = 12;        // frames the answers are up before the tap
+    static constexpr int kTurn = 30;        // frames between two taps on the last message
+    static constexpr int kGone = 20;        // frames with no message: it is over
+
+    struct In {
+        bool seq_busy = false;     // the taps still play
+        bool answers = false;      // the game shows answers now, the first (Yes) at yes_x, yes_y
+        int yes_x = 0, yes_y = 0;  // DS pixels
+        bool message = false;      // a message box is up
+        bool saved = false;        // the save was written (since start)
+    };
+    struct Out {
+        Did did = Did::Nothing;
+        int x = 0, y = 0;
+    };
+
+    // `answer`: false leaves the question to the player (a potion with full hearts).
+    void start(Kind kind, bool answer = true) { *this = BarErrand{}, kind_ = kind, answer_ = answer; }
+    void cancel() { *this = BarErrand{}; }
+    bool active() const { return kind_ != Kind::None; }
+    Kind kind() const { return kind_; }
+
+    Out step(const In& in) {
+        if (kind_ == Kind::None) return {};
+        if (!answered_) {
+            if (in.seq_busy) return {};
+            if (!in.answers) {
+                rest_ = 0;
+                if (++waited_ < kPatience) return {};
+                return end(Did::Lost);
+            }
+            if (!answer_) return end(Did::Finished);
+            if (++rest_ < kRest) return {};
+            answered_ = true, rest_ = waited_ = 0;
+            return {Did::Tap, in.yes_x, in.yes_y};
+        }
+        if (kind_ == Kind::Potion) return in.seq_busy ? Out{} : end(Did::Finished);
+        if (in.seq_busy || !in.saved) return {};
+        if (!in.message) return ++waited_ < kGone ? Out{} : end(Did::Finished);
+        waited_ = 0;
+        if (in.answers || ++rest_ < kTurn) return {};
+        rest_ = 0;
+        return {Did::Tap, 128, 170};  // (on the message)
+    }
+
+private:
+    Out end(Did did) {
+        cancel();
+        return {did, 0, 0};
+    }
+    Kind kind_ = Kind::None;
+    bool answer_ = true, answered_ = false;
+    int rest_ = 0, waited_ = 0;
 };
 
 }  // namespace ntr

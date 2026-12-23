@@ -350,15 +350,10 @@ void test_potion_drinking() {
     out = m.step(in, inv, false);
     CHECK(out.action == Action::None);
 
-    int count = 0;
-    const auto w = drink_potion_writes(inv, 0, count);
-    CHECK(count == 2);
-    CHECK(w[0].address == ((inv.im + kImPotion1) & ~3u));
-    CHECK(w[1].address == inv.ps);
-    CHECK((w[1].value & 0xFFu) == 24u);
-
-    drink_potion_writes(inv, 1, count);
-    CHECK(count == 0);
+    // (the train's bar has no potions)
+    m.set_cursor(kItemCount);
+    out = m.step(in, inv, true);
+    CHECK(out.action == Action::None);
 }
 
 }  // namespace
