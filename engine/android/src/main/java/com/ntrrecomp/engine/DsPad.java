@@ -659,6 +659,25 @@ public final class DsPad extends View {
         NativeInput.nativeSetMap(x, y, mw, mh);
     }
 
+    private int sentLeftClear = -1;
+
+    // Tells the frontend how far in the buttons shown at the upper left reach: a gauge the game has there (Phantom
+    // Hourglass's fishing) is drawn beside them, not under them. Not the row along the top: only the gauge's top end
+    // reaches it, and further in the gauge would be far from the edge.
+    private void sendLeftClear() {
+        final float w = getWidth(), h = getHeight();
+        float in = 0;
+        for (Control c : controls) {
+            if (c.kind == KIND_MAP || !visible(c) || away(c)) continue;
+            final float r = radius(c) * (c.kind == KIND_SHOULDER ? 1.9f : 1f), x = cx(c), y = cy(c);
+            if (x < w * 0.25f && y - r < h * 0.46f && y + r > h * 0.12f) in = Math.max(in, x + r);
+        }
+        final int px = Math.round(in);
+        if (px == sentLeftClear) return;
+        sentLeftClear = px;
+        NativeInput.nativeSetLeftClear(px);
+    }
+
     private void drawMap(Canvas canvas, Control c, int alpha) {
         final RectF rr = editing ? mapRect(c) : mapShownRect(c);
         final float corner = rr.height() * 0.06f;
@@ -809,6 +828,7 @@ public final class DsPad extends View {
     protected void onDraw(Canvas canvas) {
         ensureLayout();
         sendMap();
+        sendLeftClear();
         if (editing || areaEditing) canvas.drawColor(0x66000000);
         final int full = Math.round(255 * opacity());
         for (Control c : controls) {

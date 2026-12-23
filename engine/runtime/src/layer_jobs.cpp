@@ -103,6 +103,10 @@ void LayerJobs::free_read(int slot) {
     slot_[slot].fence = nullptr;
 }
 
+// The width read for a picture `w` across: a round one. A row of another length (fishing's 810 on a 19:9 phone) leaves
+// an Adreno driver's fast path for reads into a buffer: it waited for the GPU each time, 60 fps down to 22.
+static constexpr int read_width(int w) { return (w + 63) & ~63; }
+
 bool LayerJobs::start_read(Read& r, int slot, unsigned tex, int tw, int th, int scale) {
     const int w = tw / scale;
     if (w <= 0 || th <= 0) return false;
@@ -114,7 +118,7 @@ bool LayerJobs::start_read(Read& r, int slot, unsigned tex, int tw, int th, int 
     }
     if (r.w != w) {
         glBindTexture(GL_TEXTURE_2D, r.tex);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, w, 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, read_width(w), 192, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
         glBindTexture(GL_TEXTURE_2D, 0);
@@ -128,7 +132,7 @@ bool LayerJobs::start_read(Read& r, int slot, unsigned tex, int tw, int th, int 
     if (!b.pbo) glGenBuffers(1, &b.pbo);
     glBindBuffer(GL_PIXEL_PACK_BUFFER, b.pbo);
     if (b.size_w != w) {
-        glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(w) * 192 * 4, nullptr, GL_STREAM_READ);
+        glBufferData(GL_PIXEL_PACK_BUFFER, GLsizeiptr(read_width(w)) * 192 * 4, nullptr, GL_STREAM_READ);
         b.size_w = w;
     }
     // Down to 1x (each DS pixel's own colour: nearest), then into the pixel buffer, read on a later frame.
@@ -141,7 +145,7 @@ bool LayerJobs::start_read(Read& r, int slot, unsigned tex, int tw, int th, int 
     glBindFramebuffer(GL_READ_FRAMEBUFFER, r.fbo_dst);
     glReadBuffer(GL_COLOR_ATTACHMENT0);
     glPixelStorei(GL_PACK_ALIGNMENT, 4);
-    glReadPixels(0, 0, w, 192, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+    glReadPixels(0, 0, read_width(w), 192, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
     b.w = w;
     b.pending = true;
     return true;
@@ -150,7 +154,7 @@ bool LayerJobs::start_read(Read& r, int slot, unsigned tex, int tw, int th, int 
 void LayerJobs::finish_read(Read& r, int slot) {
     Read::Buffer& b = r.buffer[slot];
     b.pending = false;
-    const size_t count = size_t(b.w) * 192;
+    const size_t across = size_t(read_width(b.w)), count = across * 192;
     glBindBuffer(GL_PIXEL_PACK_BUFFER, b.pbo);
     const void* src = glMapBufferRange(GL_PIXEL_PACK_BUFFER, 0, GLsizeiptr(count * 4), GL_MAP_READ_BIT);
     if (!src) return;
@@ -158,6 +162,10 @@ void LayerJobs::finish_read(Read& r, int slot) {
     r.pixels.resize(count);
     std::memcpy(r.pixels.data(), src, count * 4);
     glUnmapBuffer(GL_PIXEL_PACK_BUFFER);
+    if (across != size_t(b.w)) {  // (the rows closed up: only the picture's own pixels)
+        for (size_t y = 1; y < 192; y++) std::memmove(&r.pixels[y * b.w], &r.pixels[y * across], size_t(b.w) * 4);
+        r.pixels.resize(size_t(b.w) * 192);
+    }
     for (uint32_t& p : r.pixels)  // (RGBA bytes, the DS's first line first: to 0xAARRGGBB)
         p = (p & 0xFF00FF00u) | (p & 0xFFu) << 16 | (p >> 16 & 0xFFu);
     r.pixels_w = b.w;

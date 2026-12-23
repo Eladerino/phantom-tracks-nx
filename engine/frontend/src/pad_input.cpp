@@ -58,6 +58,7 @@ std::atomic<int> item_hold{-1};
 std::atomic<int> quick_cycle{-1};
 std::atomic<int> sail_speed{-1};
 std::atomic<int> sea_cam_invert{-1};
+std::atomic<int> fishing_assist{-1};
 std::atomic<int> free_sailing{-1};
 std::atomic<int> free_cam{-1};
 std::atomic<int> adventure_menu{-1};
@@ -80,6 +81,7 @@ std::atomic<bool> vehicle_map_new[2] = {false, false};
 std::atomic<bool> unpaced{false};  // developer option (testing only): no frame limit
 std::atomic<int> map_x{0}, map_y{0}, map_w{0}, map_h{0};
 std::atomic<bool> map_hidden{false};
+std::atomic<int> left_clear{0};
 std::atomic<int> map_dy{0};
 std::atomic<bool> walking{false};
 std::atomic<bool> stylus_screen{false};

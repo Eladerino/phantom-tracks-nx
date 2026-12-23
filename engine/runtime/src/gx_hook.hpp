@@ -33,8 +33,14 @@ extern int FfccHudSides;
 // Where the game has its HUD (ntr::HudProfile): 1 the Menu button at the right, 2 clusters hanging from the top edge,
 // 4 the hearts at the top left show the HUD is up.
 extern int FfccHudProfile;
-// A cluster at a side edge in the middle band goes to that edge too (ntr::set_hud_edge_controls: a vehicle's controls).
+// 1: a cluster at a side edge in the middle band goes to that edge too (ntr::set_hud_edge_controls: a vehicle's
+// controls). 2: that, and all sprites in the left 48 columns go to the left edge (a tall gauge there).
 extern int FfccHudEdgeMid;
+// With 2: the column's sprites above row 150 (the gauge) stay this many DS pixels in from the edge, clear of the phone's
+// own buttons there.
+extern int FfccHudColumnIn;
+// A cutscene's letterbox window counts as open on every row: no bars (ntr::set_no_letterbox).
+extern int FfccNoBars;
 // GPU2D_OpenGL.cpp: layer jobs (ntr::LayerJob), set between frames: job k draws engine FfccLayerJobEngine[k]'s layers
 // FfccLayerJobMask[k] (bits 0-3 BG, 4 sprites, 5 backdrop kept, 6 no bitmaps) into FfccLayerJobTex[k], a one-layer
 // GL_TEXTURE_2D_ARRAY of FfccLayerJobW x FfccLayerJobH texels; FfccLayerJobDone[k] is set when its last line is drawn.

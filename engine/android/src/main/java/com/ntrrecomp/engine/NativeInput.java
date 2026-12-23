@@ -31,6 +31,9 @@ public final class NativeInput {
     /** The minimap's rectangle in the window, in pixels (w 0: no minimap): the screen not shown is drawn there. */
     public static native void nativeSetMap(int x, int y, int w, int h);
 
+    /** How far in from the left the pad's buttons at the upper left reach, in pixels (0: none shown). */
+    public static native void nativeSetLeftClear(int x);
+
     /** The game shows no HUD now (a cutscene): the minimap is not drawn, nor its frame. */
     public static native boolean nativeMapHidden();
 
@@ -142,6 +145,7 @@ public final class NativeInput {
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFishingAssist(boolean on);
     public static native void nativeSetFreeSailing(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */

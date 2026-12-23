@@ -1076,6 +1076,10 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
                     host.onRefresh();
                 });
+                toggleRow(rows, "Fishing assist (PH)", sp.getBoolean("fishing_assist", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "fishing_assist", v);
+                    host.onRefresh();
+                });
                 toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
                     host.onRefresh();
