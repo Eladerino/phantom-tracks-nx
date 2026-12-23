@@ -100,6 +100,7 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_rail_route.hpp"
 #include "st_train.hpp"
 #include "st_block.hpp"
 #include "st_shop.hpp"
@@ -760,6 +761,7 @@ struct Shared {
     // the phone's), a controller's D-pad Up held (the key while she is there), and the keyboard key (for the hint).
     std::atomic<bool> zelda_ok{false};
     std::atomic<bool> shop_ok{false};  // the shop selector's addresses (st_shop.hpp): the USA release's
+    std::atomic<bool> rail_ok{false};   // the Rail Map's stations by button (st_rail_route.hpp): the USA release
     std::atomic<bool> menus_ok{false};  // the menu bars' (st_menus.hpp): the USA release's too
     std::atomic<bool> left_handed{false};  // the save in play: its Menu button is at the left (st::left_handed)
     std::atomic<int> zelda_move{0};
@@ -1553,6 +1555,50 @@ public:
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
         if (live && !train_driving) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         pointer_.set_speed(s_.pointer_speed.load());
+        // The Rail Map with buttons (st_rail_route.hpp): the D-pad goes from station to station, A draws the route there.
+        // The stick still moves the pointer freely, and A anywhere else is its touch. With no controller (the keys, the
+        // phone's own pad) the pointer comes up at the first direction, whose stick then goes a station a push, and
+        // it leaves again at a touch. (The Controls setting Touch: no buttons, as for the pointer.) A tap on a station,
+        // by finger or mouse, draws the route there too, whatever the setting.
+        if (train_map && s_.rail_ok.load() && !scene && !bar_press_.active()) {
+            if (touching && !seq_busy) rail_pointer_ = false;
+            std::vector<ntr::ObjRect> objs;
+            uint32_t oseq = 0;
+            st::touch_objs(1, objs, oseq);
+            const st::rail::Map rails = st::rail::read([this](uint32_t a) { return rt_->peek32(a); });
+            st::rail::Picker::Input ri;
+            ri.held = pin.held, ri.pressed = pin.pressed, ri.x = pointer_.x(), ri.y = pointer_.y(), ri.objs = &objs;
+            ri.up = pointer_on || rail_pointer_;
+            ri.touch = touching && !seq_busy, ri.touch_x = float(tx), ri.touch_y = float(ty);
+            const float push = std::hypot(stick_x, stick_y);
+            // (a stick pushed may also read as the D-pad: with a controller it moves the pointer, not to a station)
+            if (push > ntr::Pointer::kDead) ri.pressed &= ~ntr::Pointer::kDpad;
+            if (mode == 2) {
+                ri.held = ri.pressed = 0;
+            } else if (!pointer_on) {
+                if (push > 0.6f && !rail_push_) {
+                    ri.pressed |= std::abs(stick_x) > std::abs(stick_y) ? (stick_x < 0 ? ntr::KeyLeft : ntr::KeyRight)
+                                                                        : (stick_y < 0 ? ntr::KeyUp : ntr::KeyDown);
+                    rail_push_ = true;
+                }
+                if (push < 0.3f) rail_push_ = false;
+                pin.stick_x = pin.stick_y = 0.0f;
+            }
+            if (!pin.needed && !rail_pointer_) ri.pressed &= ntr::Pointer::kDpad;  // (no pointer yet: A and B are not its)
+            const bool by_dpad = (ri.pressed & ntr::Pointer::kDpad) != 0;
+            const st::rail::Picker::Out ro = rail_picker_.step(rails, ri, seq_);
+            if (by_dpad && ro.move) rail_pointer_ = true;
+            if (rail_pointer_) pin.needed = true;
+            if (ro.move && (pointer_on || rail_pointer_)) pointer_.jump(ro.x, ro.y);
+            else if (ro.move) pointer_.place(ro.x, ro.y);  // (a controller that wakes later finds it there)
+            pin.held &= ~ro.keys, pin.pressed &= ~ro.keys, held &= ~ro.keys, pressed &= ~ro.keys;
+            if (ro.log && st::pad_debug())
+                std::fprintf(stderr, "pad: rail map: %s %s (frame %llu)\n", ro.log, ro.scene ? ro.scene : "",
+                             (unsigned long long)f);
+        } else {
+            rail_picker_.reset();
+            rail_pointer_ = rail_push_ = false;
+        }
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
@@ -1599,7 +1645,7 @@ public:
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on && !train_driving) {
-            if (seq_.busy() && !bar_press_.active()) seq_.cancel();  // (no driving gesture plays into a map)
+            if (seq_.busy() && !bar_press_.active() && !rail_picker_.playing()) seq_.cancel();  // (no driving gesture plays into a map)
             cannon_aim_.reset();
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
@@ -3259,6 +3305,9 @@ private:
     st::showcase::Inventory showcase_inv_;
     st::showcase::Scene showcase_scene_;
     st::showcase::Tab showcase_last_tab_ = st::showcase::Tab::Collection;
+    st::rail::Picker rail_picker_;           // the Rail Map with buttons (st_rail_route.hpp)
+    bool rail_pointer_ = false;              // ... the pointer up there with no controller
+    bool rail_push_ = false;                 // ... the on-screen stick is pushed (a station a push)
     st::menus::BarPress bar_press_;           // ... the Menu bar's button it asked for, once that bar is open
     bool showcase_from_bar_ = false, showcase_touch_eaten_ = false, showcase_last_touch_ = false;
     // (where the picture read back has a DS pixel across: widescreen moves the HUD's clusters out)
@@ -4495,6 +4544,7 @@ int main(int argc, char** argv) {
     Shared shared;
     shared.zelda_ok = zelda_ok;
     shared.shop_ok = st::shop::usable(known->game_code, known->revision);
+    shared.rail_ok = st::rail::known_release(known->game_code);
     shared.menus_ok = st::menus::usable(known->game_code, known->revision);
     shared.view = settings;
     shared.europe = is_europe;
