@@ -16,6 +16,9 @@ extern std::atomic<bool> blow_sample; // the Blow button: the microphone hears t
 extern std::atomic<bool> lid;       // the Lid button: the DS is closed
 extern std::atomic<int> show;       // a screen layout asked for (0 touch screen, 1 top screen, 2 both); -1: none
 extern std::atomic<int> smooth;     // the picture filter asked for (0 sharp pixels, 1 smooth); -1: none
+extern std::atomic<int> screen_filter;    // post-processing ScreenFilter (0 None..10 DsColour); -1: none
+extern std::atomic<int> filter_strength;  // filter strength 0..100%; -1: none
+extern std::atomic<int> master_volume;    // master volume 0..100%; -1: none
 extern std::atomic<bool> fps;       // the FPS counter is shown
 extern std::atomic<int> fps_corner; // where, on the picture: 0 top left, 1 top right, 2 bottom left, 3 bottom right
 extern std::atomic<int> game_fps10; // the game's frames per second over the last second, x10 (for the menu)

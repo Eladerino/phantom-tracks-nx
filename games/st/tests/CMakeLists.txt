@@ -164,7 +164,8 @@ if(TARGET SDL3::Headers)
 include(${NTR_ENGINE_DIR}/cmake/ButtonIcons.cmake)
 ntr_button_icons(MENU_ICONS_SRC)
 add_executable(test_menu ${NTR_ENGINE_DIR}/tests/test_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/menu.cpp
-               ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp ${NTR_ENGINE_DIR}/frontend/src/ui_text.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/ui_text.cpp
                ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${MENU_ICONS_SRC})
 target_include_directories(test_menu PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
                            ${NTR_ENGINE_DIR}/third_party/stb)
@@ -288,3 +289,15 @@ if(TARGET ntr_runtime AND TARGET melonds_core)
   endif()
   add_test(NAME arm7core COMMAND test_arm7core)
 endif()
+
+add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
+target_link_libraries(test_log_safety PRIVATE ntr_common)
+add_test(NAME log_safety COMMAND test_log_safety)
+
+add_executable(test_audio_gain ${NTR_ENGINE_DIR}/tests/test_audio_gain.cpp)
+target_include_directories(test_audio_gain PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME audio_gain COMMAND test_audio_gain)
+
+add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
+target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME screen_filter COMMAND test_screen_filter)

@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "NDS.h"
+#include "audio_gain.hpp"
 #include "fiber.hpp"
 #include "gl_between.hpp"
 #include "gl_cinema.hpp"
@@ -140,6 +141,9 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
+    void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) override {
+        audio_gain_.set_gains(master_percent, music_percent, sfx_percent);
+    }
     unsigned render_between(double x) override;
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
@@ -303,6 +307,7 @@ private:
     int frames_unread_ = 0;
     int touch_x_ = -1, touch_y_ = -1;
     std::vector<int16_t> audio_buf_;
+    AudioGainController audio_gain_;
     uint64_t frames_ = 0;
     uint64_t interp_calls_ = 0, interp_steps_ = 0;
     struct InterpStat { u64 calls = 0, steps = 0; };

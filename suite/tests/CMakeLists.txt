@@ -151,3 +151,15 @@ add_test(NAME menu_chord COMMAND test_menu_chord)
 add_executable(test_interp_census ${NTR_ENGINE_DIR}/tests/test_interp_census.cpp ${NTR_ENGINE_DIR}/runtime/src/interp_census.cpp)
 target_include_directories(test_interp_census PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME interp_census COMMAND test_interp_census)
+
+add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
+target_link_libraries(test_log_safety PRIVATE ntr_common)
+add_test(NAME log_safety COMMAND test_log_safety)
+
+add_executable(test_audio_gain ${NTR_ENGINE_DIR}/tests/test_audio_gain.cpp)
+target_include_directories(test_audio_gain PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME audio_gain COMMAND test_audio_gain)
+
+add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
+target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME screen_filter COMMAND test_screen_filter)
