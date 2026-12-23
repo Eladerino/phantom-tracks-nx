@@ -92,6 +92,18 @@ static void test_settings() {
     CHECK(vehicle_key_bits(t, VehicleSet::Train, kKeyY) == kVbGearUp);
     CHECK(vehicle_pad_bits(t, VehicleSet::Train, kPadSouth) == kVbFire);
     CHECK(vehicle_key_bits(t, VehicleSet::Train, 21) == kVbMap);
+    // The whistle on A (or on F): it keeps it, and Fire gets the button (the key) the whistle left.
+    parse_vehicle_binds("none:82,none:81,left:80,right:79,south:9", VehicleSet::Train, t);
+    CHECK(vehicle_binds_string(t, VehicleSet::Train) == "none:82,none:81,left:80,right:79,south:9,west:44,north:21");
+    // ...none, when that one is taken as well.
+    parse_vehicle_binds("none:82,none:81,west:80,right:79,south:44", VehicleSet::Train, t);
+    CHECK(vehicle_binds_string(t, VehicleSet::Train) == "none:82,none:81,west:80,right:79,south:44,none:9,north:21");
+    // Saved again and read back: the same.
+    {
+        VehicleBinds u;
+        parse_vehicle_binds(vehicle_binds_string(t, VehicleSet::Train), VehicleSet::Train, u);
+        CHECK(u == t);
+    }
     // Legacy 5-entry default train_map upgrades seamlessly with Fire and Route defaults appended.
     parse_vehicle_binds("none:82,none:81,left:80,right:79,west:44", VehicleSet::Train, t);
     CHECK(t == default_vehicle_binds(VehicleSet::Train));
