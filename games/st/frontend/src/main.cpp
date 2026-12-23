@@ -2376,7 +2376,6 @@ private:
         const int extra = (view.wide || boss_cam_extra_ > 0) ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
-        const int before_wide_layer = last_wide_layer_;  // (the screen engine A was on in the frame before this one)
         if (count_game_frame) {
             last_wide_layer_ = frame.wide_layer;
             dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
@@ -2550,7 +2549,7 @@ private:
                 // Two-screen 3D as one picture: boss_cam (above). (His also frames the title so; here the title keeps
                 // its joined view, TitleJoined, which comes first.)
                 one_cam_.want(layer_want_, boss_cam);
-                one_cam_.judge(frame, before_wide_layer, count_game_frame);
+                one_cam_.judge(frame, count_game_frame);
                 sf.one_camera = boss_cam;
                 sf.peek = s_.single_peek.load();
                 if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the field's)

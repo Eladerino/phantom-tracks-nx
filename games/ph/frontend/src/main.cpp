@@ -2231,7 +2231,6 @@ private:
         const int extra = (view.wide || boss_cam_extra_ > 0) ? frame.wide_extra : 0;  // (0 until the renderer has made the change)
         // (Once per emulated frame: the pictures between frames at 120-240 Hz show the same screens.)
         const bool moved = count_game_frame && last_wide_layer_ >= 0 && frame.wide_layer != last_wide_layer_;
-        const int before_wide_layer = last_wide_layer_;  // (the screen engine A was on in the frame before this one)
         if (count_game_frame) {
             last_wide_layer_ = frame.wide_layer;
             dual_run_ = moved ? std::min(dual_run_ + 1, 1000) : 0;
@@ -2420,8 +2419,8 @@ private:
                 if (shop_now) shop_state_ = st;
                 if (count_game_frame) shop_seen_.frame(shop_now);
                 if (!shop_seen_.on(10)) shop_pictures_.reset();
-                // The message box: the 2D of the engine that was on the top screen the frame before (its picture comes
-                // a frame late), no captures; cut out on the CPU.
+                // The message box: the 2D of the engine that was on the top screen in the frame the pictures are of (they
+                // come a frame late or more), no captures; cut out on the CPU.
                 for (int e = 0; e < 2; e++) {
                     shop_text_[e] = ntr::LayerJob{e, uint8_t(e == 0 ? ntr::LayerJob::ALL & ~ntr::LayerJob::BG0
                                                                      : ntr::LayerJob::ALL),
@@ -2429,11 +2428,14 @@ private:
                     layer_want_.add(shop_text_[e]);
                 }
                 shop_box_new_ = false;
-                if (count_game_frame && before_wide_layer >= 0) {
-                    int pw = 0;
-                    const ntr::LayerJob& j = shop_text_[ntr::engine_of_screen(0, before_wide_layer)];
-                    if (const uint32_t* px = ntr::find_layer_pixels(frame, j, &pw)) {
-                        const bool got = ntr::cut_text_box(px, pw, shop_finder_, shop_box_, &shop_box_w_, &shop_box_h_);
+                if (count_game_frame) {
+                    const ntr::Frame::LayerPicture* p = nullptr;
+                    for (int e = 0; e < 2 && !p; e++) {
+                        p = ntr::find_layer_read(frame, shop_text_[e]);
+                        if (p && (!p->pixels_new || ntr::engine_of_screen(0, p->from->wide_layer) != e)) p = nullptr;
+                    }
+                    if (p) {
+                        const bool got = ntr::cut_text_box(p->pixels, p->pixels_width, shop_finder_, shop_box_, &shop_box_w_, &shop_box_h_);
                         shop_box_seen_.frame(got);
                         shop_box_new_ = got;
                     }
@@ -2444,16 +2446,16 @@ private:
             sf.shop = shop_seen_.on(10) && dual_3d_ && !shop_state_.wares.empty();
             // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
             // window (LinkFarore's title view). The logo is engine A's 2D layers on the top screen: asked for each frame
-            // (read back the next, so judged when engine A was on top the frame before), seen when it covers a part of
+            // (read back later, so judged when engine A was on top in the frame it is of), seen when it covers a part of
             // the screen, not none of it nor all of it (a fade). Until then, and after it, the stitched view.
             if (mode == 1 && dual_3d_ && frame.gl_texture) {
                 const ntr::LayerJob logo{0, ntr::LayerJob::BG1 | ntr::LayerJob::BG2 | ntr::LayerJob::BG3 | ntr::LayerJob::OBJ,
                                          false, false, true};
                 layer_want_.add(logo);
                 if (count_game_frame) {
-                    int lw = 0;
-                    const uint32_t* px = ntr::find_layer_pixels(frame, logo, &lw);
-                    if (px && before_wide_layer == 0) title_logo_.frame(ntr::title_logo_share(ntr::opaque_share(px, lw)));
+                    const ntr::Frame::LayerPicture* p = ntr::find_layer_read(frame, logo);
+                    if (p && p->pixels_new && p->from->wide_layer == 0)
+                        title_logo_.frame(ntr::title_logo_share(ntr::opaque_share(p->pixels, p->pixels_width)));
                     else title_logo_.skip();
                 }
                 if (title_logo_.on(8)) sf.title = 1;
@@ -2462,7 +2464,7 @@ private:
             }
             // Two-screen 3D as one picture: boss_cam (above).
             one_cam_.want(layer_want_, boss_cam);
-            one_cam_.judge(frame, before_wide_layer, count_game_frame);
+            one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
             if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
