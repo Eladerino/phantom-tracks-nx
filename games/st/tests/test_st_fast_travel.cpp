@@ -1,6 +1,7 @@
 // Fast travel by the Warp Gates (frontend/src/st_fast_travel.hpp): which gates can be chosen, when, what the train is
 // asked, and the end of the warp.
 #include <cstdio>
+#include <string_view>
 #include <map>
 #include <set>
 #include <string>
@@ -87,6 +88,22 @@ void test_when() {
     CHECK(!g.t.StartWarp(to));
     g.m[kTrain + kTrainNext] = 0;
     CHECK(g.t.CanFastTravelNow());
+    // On a realm map of 4 by 3 squares, the train on the square (2, 1).
+    constexpr uint32_t kRealm = 0x02106000, kMap = 0x02107000, kColumn = 0x02108000;
+    g.m[kRealmMapPtr] = kRealm, g.m[kRealm + kRealmMap] = kMap;
+    g.m[kMap + 4] = 3u << 16 | 4u, g.m[kMap + 8] = 0x6000, g.m[kMap + 0x0C] = 0xC000, g.m[kMap + 0x10] = 0x9000;
+    g.m[kMap + 0x14 + 2 * 4] = kColumn;
+    g.m[kTrain + kTrainX] = 0x1000, g.m[kTrain + kTrainZ] = uint32_t(-0x2000);
+    g.m[kColumn + 20] = 0x01010101;
+    CHECK(g.t.CanFastTravelNow());
+    g.m[kColumn + 20] = 0x01010106;  // (a tunnel)
+    CHECK(!g.t.StartWarp(to) && std::string_view(g.t.WhyNot()).find("tunnel") != std::string_view::npos);
+    g.m[kTrain + kTrainX] = uint32_t(-0x20000);  // (off the map: not known to be one)
+    CHECK(g.t.CanFastTravelNow());
+}
+
+void fade(Game& g) {
+    for (int i = 0; i < 14; i++) g.t.TickFrame();
 }
 
 void test_warp() {
@@ -95,6 +112,9 @@ void test_warp() {
     const int to = id_of("Anouki Village");
     CHECK(g.t.StartWarp(to) && g.t.IsWarpInProgress() && !g.t.StartWarp(to));
     Request r;
+    CHECK(!take(r) && g.t.white() == 0);
+    fade(g);
+    CHECK(g.t.white() == 1);  // (all white before the train is given the gate)
     CHECK(take(r) && !take(r));
     CHECK(r.scene == kSnow && r.spawn == 10);
     bool forest = false;
@@ -103,7 +123,10 @@ void test_warp() {
     answer(Answer::Taken);
     for (int i = 0; i < 10; i++) g.t.TickFrame();
     CHECK(g.t.IsWarpInProgress());  // (still going in)
-    g.t.set_now({false, false, kForest});
+    CHECK(g.t.white() == 1);
+    g.t.set_now({false, false, kForest, true});  // (the game's own white takes over)
+    g.t.TickFrame();
+    CHECK(g.t.white() == 0);
     for (int i = 0; i < 100; i++) g.t.TickFrame();
     g.t.set_now({true, false, kSnow});
     g.t.TickFrame();
@@ -118,16 +141,29 @@ void test_gives_up() {
     g.open(0x183);
     Request r;
     CHECK(g.t.StartWarp(0) == false);
-    CHECK(g.t.StartWarp(id_of("Anouki Village")) && take(r));
+    CHECK(g.t.StartWarp(id_of("Anouki Village")) && !take(r));
+    fade(g);
+    CHECK(take(r));
     answer(Answer::Refused);
     g.t.TickFrame();
-    CHECK(!g.t.IsWarpInProgress());
+    CHECK(!g.t.IsWarpInProgress() && g.t.white() > 0);  // (the picture fades back)
+    fade(g);
+    CHECK(g.t.white() == 0);
+    CHECK(g.t.StartWarp(id_of("Anouki Village")));
+    g.m[kTrain + kTrainNow] = 0x02138E34;  // (something else began under the fade)
+    fade(g);
+    CHECK(!g.t.IsWarpInProgress() && !take(r));
+    g.m[kTrain + kTrainNow] = kTrainDriving;
     CHECK(g.t.StartWarp(id_of("Anouki Village")));  // (and the hook never runs)
     for (int i = 0; i < 60; i++) g.t.TickFrame();
     CHECK(!g.t.IsWarpInProgress() && !take(r));  // (the request goes with it: no warp later on)
-    CHECK(g.t.StartWarp(id_of("Anouki Village")) && take(r));
+    CHECK(g.t.StartWarp(id_of("Anouki Village")));
+    fade(g);
+    CHECK(take(r));
     answer(Answer::Taken);
-    for (int i = 0; i < 1400; i++) g.t.TickFrame();
+    for (int i = 0; i < 300; i++) g.t.TickFrame();
+    CHECK(g.t.IsWarpInProgress() && g.t.white() == 0);  // (never white for long, whatever the game does)
+    for (int i = 0; i < 1100; i++) g.t.TickFrame();
     CHECK(!g.t.IsWarpInProgress());
 }
 

@@ -9,7 +9,15 @@
 //   ov026 0x020DEA58        the train's trigger events (r0 train, r2 the trigger: s8 +7 the kind, 41 a gate; +8 the
 //                           gate's WARP id << 16); in a state that takes no gate it does nothing
 //   ov026 0x02138E44        the state "driving", stopped or not: the only one a warp starts from
-//   ov026 0x02138ED4        the state "into a gate", which the event sets as the next
+//   ov026 0x02138ED4        the state "into a gate", which the event sets as the next: camera shot 0x3FB, on a gate
+//                           that is not there
+//   ov026 0x02138E34        the next, "through the gate": shot 0x3FC, then the realm is left. Both end when the state's
+//                           frames (train +0x0C) are the shot's length (s16 +0x18 of what 0x02077570 gives for it)
+//   *(*0x027E0CD8 + 0x10)   the realm's map in squares, as the game's own actors ask it (ov026 0x02131A04, 0x020E95F4):
+//                           u16 +4 and +6 its size, +8 a square's side, +0x0C and +0x10 its origin, +0x14 a pointer
+//                           for each column, 20 bytes a square, whose first is the kind: 6 is a tunnel
+// So the picture fades to white before the train is given the event, both shots are cut short under it, and the game's
+// own white (MASTER_BRIGHT), as the realm is left, takes over.
 #pragma once
 
 #include <cstdint>
@@ -25,7 +33,10 @@ namespace st::travel {
 using Peek = std::function<uint32_t(uint32_t)>;
 
 constexpr uint32_t kTrainNow = 0x04, kTrainNext = 0x08;  // (the train's state, and the next)
-constexpr uint32_t kTrainDriving = 0x02138E44;
+constexpr uint32_t kTrainDriving = 0x02138E44, kTrainThroughGate = 0x02138E34;
+constexpr uint32_t kTrainX = 0x1C, kTrainZ = 0x24;  // (20.12 fixed point)
+constexpr uint32_t kRealmMapPtr = 0x027E0CD8, kRealmMap = 0x10;
+constexpr int kTunnelSquare = 6;
 
 constexpr int kGateFlag0 = 0x183, kGatePairs = 8, kGates = 16;
 struct Gate {
@@ -45,6 +56,7 @@ public:
         bool driving = false;  // on the Spirit Train
         bool free = false;     // the train's own Menu bar is the player's (no scene, talk, song, touch)
         int scene = -1;        // (st_scenes.hpp)
+        bool white = false;    // the game's own fade has its screens white
     };
     explicit GateTravel(Peek peek) : peek_(std::move(peek)) {}
     void set_now(const Now& n) { now_ = n; }
@@ -57,15 +69,20 @@ public:
     void TickFrame() override;
     bool IsWarpInProgress() const override { return step_ != Step::Idle; }
     void cancel();
+    float white() const { return white_; }  // how much of the picture the white over it hides, 0 to 1
 
 private:
-    enum class Step { Idle, Ask, Leave };
+    enum class Step { Idle, Fade, Ask, Leave };
+    void give_up(const char* why);
     bool unlocked(int id) const;
     bool on_the_rails() const;
+    bool in_tunnel() const;
     Peek peek_;
     Now now_;
     Step step_ = Step::Idle;
     int id_ = -1, frames_ = 0;
+    float white_ = 0;
+    bool covered_ = false;  // (the white is wanted: until the game's own)
     bool left_ = false;  // (the realm it left from is gone: the next one is loading)
 };
 

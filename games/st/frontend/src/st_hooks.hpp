@@ -42,6 +42,8 @@ struct Addresses {
     // Fast travel (st_fast_travel.hpp; ov026): the train's trigger events, func_ov026_020dea78, and its state "into a
     // gate". 0: not known (Europe, where the adventure menu, the only way to it, is not offered).
     uint32_t train_event, train_into_gate;
+    // ... and what gives a camera shot's settings by its number (r0), its length among them. 0 as above.
+    uint32_t camera_shot;
 };
 
 // The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.

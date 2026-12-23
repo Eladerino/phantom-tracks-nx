@@ -1930,7 +1930,7 @@ public:
                                     !shop_.active && !question_ && !map_open();
         travel_.set_now({train, !cutscene && !dialogue && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
                                     !save_flow_.active() && !menu_open_now,
-                         st::warp::current_course()});
+                         st::warp::current_course(), have_last_ && game_white(last_)});
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
         // (a controller's D-pad Up too: not where Up moves something on the screen - a held block, too - nor Select + Up,
         // the Collection, nor where it is Phantom Zelda's key; and V on the keyboard)
@@ -2657,6 +2657,12 @@ private:
     }
 
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
+    // The game has faded its screens to white (MASTER_BRIGHT: 1 in the top bits, up; 16 is all the way).
+    static bool game_white(const ntr::Frame& f) {
+        for (const uint16_t mb : f.master_bright)
+            if (mb >> 14 == 1 && (mb & 31) >= 16) return true;
+        return false;
+    }
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
         const uint64_t draw_began = SDL_GetTicks();
         Settings view;
@@ -3186,6 +3192,8 @@ private:
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
         }
+        if (const float white = travel_.white(); white > 0)  // (fast travel: until the game's own white)
+            gl_->fill({0, 0, float(w), float(h)}, uint32_t(white * 255.0f) << 24 | 0xFCFCFCu);  // (as white as the DS gets)
         if (quick_wheel_.is_open()) {
             st::showcase::draw_wheel(*gl_, s_.adventure_art, showcase_uploaded_, quick_wheel_, quick_wheel_slots_, w, h);
             if (!wheel_shot_.empty()) {  // (a scripted run's picture of it: the window)

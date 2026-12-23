@@ -189,9 +189,10 @@ D-pad, the stick or a tap, and press A (or tap it again). The others show as ???
 - Phantom Hourglass, while sailing: the Golden Frogs you have hit with the cannon, once you have the Cyclone Slate and
   that sea's chart. The game opens the Slate and draws the frog's symbol for you.
 - Spirit Tracks, while driving the train: the Warp Gates you have opened with the whistle. You can go to any of them
-  from anywhere on the rails, not only to the gate's partner.
+  from anywhere on the rails but a tunnel, not only to the gate's partner. The picture fades to white and you come out
+  of the gate.
 
-It is the game's own warp, so it takes as long as it always did, and your buttons and touches wait until you arrive.
+It is the game's own warp, and your buttons and touches wait until you arrive.
 When it cannot be used, the tab says why.
 
 ## Phantom Hourglass: the ship
