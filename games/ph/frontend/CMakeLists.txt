@@ -115,11 +115,12 @@ if(PH_ROM)
     list(APPEND PH_GEN_SOURCES ${PH_GEN_DIR}/funcs_${n}.c)
   endforeach()
 
+  file(GLOB PH_ARM7_SEEDS CONFIGURE_DEPENDS ${PH_CONFIG}/arm7.txt)  # (optional: a release may have none yet)
   add_custom_command(
     OUTPUT ${PH_GEN_SOURCES} ${PH_GEN_DIR}/funcs.h
     COMMAND ntr-recomp --rom "${PH_ROM}" --config "${PH_CONFIG}" --out "${PH_GEN_DIR}"
             --report "${CMAKE_BINARY_DIR}/recomp_report.txt"
-    DEPENDS ntr-recomp ${PH_CONFIG}/functions.txt ${PH_CONFIG}/hooks.txt ${PH_CONFIG}/regions.txt "${PH_ROM}"
+    DEPENDS ntr-recomp ${PH_CONFIG}/functions.txt ${PH_CONFIG}/hooks.txt ${PH_CONFIG}/regions.txt ${PH_ARM7_SEEDS} "${PH_ROM}"
     COMMENT "Recompiling the game's code from your ROM"
     VERBATIM)
   # Only the C (what the Android build needs): cmake --build --preset release --target ph_generate

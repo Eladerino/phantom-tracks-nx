@@ -13,6 +13,7 @@
 
 #include "NDSCart.h"
 #include "Savestate.h"
+#include "arm7core.hpp"
 #include "ntr/nitro.h"
 #include "runtime_internal.hpp"
 #include "sched_owner.hpp"
@@ -194,12 +195,16 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
         if (!found) return;
     }
 
+    if (arm7_ && !arm7_->begin_save()) return;  // (recompiled, it can be saved only while idle, which it mostly is)
+
     save_requested_ = false;
     save_wait_frames_ = 0;
     if (sched_owner_) sched_owner_->push_mirror();
     nds->ARM9Timestamp = u64(cpu.cycles);
     melonDS::Savestate st(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for all of it)
-    if (!nds->DoSavestate(&st) || st.Error) {
+    const bool saved = nds->DoSavestate(&st) && !st.Error;
+    if (arm7_) arm7_->end_save();
+    if (!saved) {
         log("state: melonDS could not save its state\n");
         host.on_state_saved({});
         return;
@@ -292,6 +297,7 @@ bool RuntimeImpl::load_state_now(std::string& error) {
         return error = "melonDS could not load the save state", false;
     }
     loading_state = false;
+    if (arm7_) arm7_->reset_for_load();
 
     for (u32& v : cpu.r) v = r.u32v();
     cpu.n = r.u32v(), cpu.z = r.u32v(), cpu.c = r.u32v(), cpu.v = r.u32v(), cpu.q = r.u32v(), cpu.cpsr_ctrl = r.u32v();
@@ -340,6 +346,9 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     frames_unread_ = 0;
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (melonDS::SchedEvent& rtc = nds->sched_list()[Sched::kEventRtc];
+        Sched::restart_rtc(nds->ARM7Timestamp, rtc.Timestamp, rtc.FuncID, rtc.Param, *nds->sched_mask()))
+        log("state: its clock had stopped (saved by an older build after a sleep): started again\n");
     if (sched_owner_) sched_owner_->pull_mirror();
     if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
     if (spi_native_) spi_native_->sync_from_nds();

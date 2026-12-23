@@ -4508,6 +4508,10 @@ int main(int argc, char** argv) {
     args.options.mic_fast = true;  // the silent mic auto-sampler natively (the real one on any mismatch)
     args.options.fps_probe = fps_probe_arg;
 #ifdef __ANDROID__
+    if (fs::exists(data_dir / "interp_census", ec))
+        args.options.interp_census_path = (data_dir / "interp_census.txt").string();
+    if (fs::exists(data_dir / "arm7_recomp", ec))
+        args.options.arm7_recomp = true;
     if (std::error_code ec; fs::exists(data_dir / "sched_native", ec)) args.options.sched_mode = "native";
     else if (fs::exists(data_dir / "sched_compare", ec)) args.options.sched_mode = "compare";
     if (std::error_code ec; fs::exists(data_dir / "spi_native", ec)) args.options.spi_mode = "native";
