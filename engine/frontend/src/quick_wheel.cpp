@@ -119,7 +119,7 @@ int QuickWheel::quick_cycle(const std::vector<QuickWheelSlot>& slots, int curren
 QuickWheel::In QuickWheelInput::step(const Raw& raw, const QuickWheelLayout& layout, int count) {
     QuickWheel::In in;
     const uint32_t now = raw.held | raw.dpad, down = raw.pressed | (now & ~last_);
-    last_ = now;
+    last_ = now | raw.pressed;  // (a press seen before its button reads as held is not a second one)
     in.ms = raw.ms, in.hold = raw.button;
     in.accept = (down & KeyA) != 0;
     in.cancel = raw.back || (down & KeyB) != 0;

@@ -1098,7 +1098,7 @@ public:
         const bool overlay_input = save_flow_.active() || errand_.active();
         const ntr::VehicleRaw overlay_raw = vraw_;
         const uint32_t overlay_held = held, overlay_pressed = pressed | (held & ~overlay_last_held_);
-        overlay_last_held_ = held;
+        overlay_last_held_ = held | pressed;
         if (std::hypot(overlay_raw.rx, overlay_raw.ry) < 0.3f) wheel_stick_rest_ = false;
         const bool right_rests = overlay_input || wheel_stick_rest_;
         if (overlay_input) vraw_ = {}, held = held_buttons = pressed = 0, pad_up = false;
@@ -2209,7 +2209,7 @@ public:
                 held = s_.held_buttons.load();
             }
             in.pressed = (scripted ? script_pressed : s_.pressed.exchange(0)) | (held & ~last_held);
-            last_held = held;
+            last_held = held | in.pressed;  // (a press seen before its button reads as held is not a second one)
             if (const bool k = !scripted && s_.adventure_key.load(); k != last_adv_key_)  // (V again: closed)
                 last_adv_key_ = k, in.pressed |= k ? uint32_t(ntr::KeyStart) : 0u;
             in.held = held;

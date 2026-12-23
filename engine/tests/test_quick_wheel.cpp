@@ -166,6 +166,12 @@ void test_input() {
     in = q.step(r, l, 4);
     CHECK(in.turn == 1 && in.aim_x == 1);
     CHECK(q.step(r, l, 4).turn == 0);  // (one step a press)
+    // A press can be seen a look before its button reads as held: still one step.
+    r = {}, q.step(r, l, 4);
+    r.pressed = ntr::KeyRight;
+    CHECK(q.step(r, l, 4).turn == 1);
+    r = {}, r.held = ntr::KeyRight;
+    CHECK(q.step(r, l, 4).turn == 0);
     r = {}, r.dpad = ntr::KeyLeft;
     CHECK(q.step(r, l, 4).turn == -1);
     r = {}, r.pressed = ntr::KeyA;  // (a press shorter than a look at the buttons)
