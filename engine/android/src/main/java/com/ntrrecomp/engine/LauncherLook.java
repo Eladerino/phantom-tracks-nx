@@ -955,6 +955,24 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "smooth", v);
                 host.onRefresh();
             });
+            final int sf = ScopedPrefs.getScreenFilter(sp);
+            final String[] sfNames = ScopedPrefs.SCREEN_FILTER_NAMES;
+            stepperRow(rows, "Screen filter", sfNames[sf], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter",
+                        (sf + sfNames.length - 1) % sfNames.length);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter", (sf + 1) % sfNames.length);
+                host.onRefresh();
+            });
+            final int fsi = ScopedPrefs.filterStrengthIndex(sp);
+            stepperRow(rows, "Filter strength", (fsi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 1) % 11) * 10);
+                host.onRefresh();
+            });
             final int fixes = Math.max(0, Math.min(3, sp.getInt("fixes", 0)));
             final String[] fixNames = {"Off", "Seams", "Warp", "Both"};
             stepperRow(rows, "3D fixes", fixNames[fixes], accent, () -> {
@@ -1027,6 +1045,14 @@ final class LauncherLook {
                 host.onRefresh();
             }, () -> {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
+                host.onRefresh();
+            });
+            final int mvi = ScopedPrefs.masterVolumeIndex(sp);
+            stepperRow(rows, "Master volume", (mvi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 1) % 11) * 10);
                 host.onRefresh();
             });
             final boolean showPh = !registry.isSuite() ? cfg.boatControls
@@ -1701,8 +1727,10 @@ final class LauncherLook {
     static String summary(SharedPreferences p, boolean gpuDefault) {
         final boolean gpu = p.getBoolean("gpu", gpuDefault);
         final int scale = p.getInt("scale", 2) >= 4 ? 4 : 2;
+        final int sf = ScopedPrefs.getScreenFilter(p);
         return (gpu ? "OpenGL " + scale + "\u00d7" : "Software")
-                + (p.getBoolean("smooth", false) ? ", smooth" : "")
+                + (sf > 0 ? ", " + ScopedPrefs.SCREEN_FILTER_NAMES[sf]
+                          : (p.getBoolean("smooth", false) ? ", smooth" : ""))
                 + (p.getBoolean("wide", false) && gpu ? ", wide" : "");
     }
 

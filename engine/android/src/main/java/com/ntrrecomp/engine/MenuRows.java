@@ -98,6 +98,8 @@ final class MenuRows {
         add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
                 "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
                         + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");
+        add("game.master_volume", GAME, "SOUND", "Master volume", CHOICE,
+                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
                         + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
@@ -193,6 +195,12 @@ final class MenuRows {
         add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
                 "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                 false, BOTH_GAMES, "");
+        add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
+                "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
+                        + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "
+                        + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
+        add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
+                "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,

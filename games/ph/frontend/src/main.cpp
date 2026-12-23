@@ -404,6 +404,9 @@ struct Settings {
     bool smooth_cuts = false;  // smooth camera cuts within the same place (0.7 s move)
     int cinema_bars = 0;  // black bars: 0 off, 1 in cutscenes, 2 always (Runtime::set_cinema)
     int cinema_dof = 0;   // depth of field (OpenGL renderer): 0 off, 1 in cutscenes, 2 always
+    int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
+    int filter_strength = 100; // screen filter intensity percent (0..100)
+    int master_volume = 100;   // host master audio volume percent (0..100)
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
     bool free_cam = false;        // PH enhancement: free land camera
@@ -494,6 +497,12 @@ Settings load_settings(const fs::path& p) {
             s.cinema_bars = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "cinema_dof") {
             s.cinema_dof = std::clamp(std::atoi(v.c_str()), 0, 2);
+        } else if (k == "screen_filter") {
+            s.screen_filter = int(ntr::parse_screen_filter(v));
+        } else if (k == "filter_strength") {
+            s.filter_strength = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "master_volume") {
+            s.master_volume = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "interpolate") {
             legacy_interp = v == "1";
             has_legacy_interp = true;
@@ -575,6 +584,9 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "smooth_cuts=" << (s.smooth_cuts ? 1 : 0) << "\n";
     f << "cinema_bars=" << s.cinema_bars << "\n";
     f << "cinema_dof=" << s.cinema_dof << "\n";
+    f << "screen_filter=" << s.screen_filter << "\n";
+    f << "filter_strength=" << s.filter_strength << "\n";
+    f << "master_volume=" << s.master_volume << "\n";
     f << "sail_speed=" << s.sail_speed << "\n";
     f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
@@ -810,6 +822,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<float> touch_bend{0.0f};  // how much the screen filter bends the frame shown (GlPresenter::screen_bend)
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
     std::atomic<int> auto_mode{int(ntr::AutoView::BigSmall)}, auto_main{1};
@@ -2149,6 +2162,10 @@ private:
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);
             }
+            if (view.master_volume != audio_sent_) {
+                audio_sent_ = std::clamp(view.master_volume, 0, 100);
+                rt_->set_audio_gains(audio_sent_, 100, 100);
+            }
         }
         ph::set_dual_screen_3d(dual_3d_);
         // (Off by default: Spirit Tracks' fix for the gap its tall split view leaves between the screens. On with
@@ -2467,6 +2484,10 @@ private:
             else layer_req_.stop(*rt_);
         }
         gl_->begin(w, h);
+        gl_->set_screen_filter(
+            ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
+            float(std::clamp(view.filter_strength, 0, 100)) / 100.0f, single && single_.custom);
+        s_.touch_bend = gl_->screen_bend();
         ntr::HintKeys hint_keys;  // (the key hints' controls, from the window's thread)
         ntr::HintHits hint_hits;  // (where this frame's key hints are)
         {
@@ -2528,32 +2549,38 @@ private:
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
             }
             draw_vehicle_zones();
-            ntr::ChoiceBox b;
-            const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
-            if (lit) {  // the choice selector's highlight, or the menu selector's
-                ntr::HighlightRect rects[ntr::kHighlightRects];
-                const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
-                                                    wide_bot ? frame_hud_count : 0);
-                for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
-                ntr::HighlightRect rects[ntr::kHighlightRects];
-                const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
-                const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
-                                                    flat && wide_bot ? frame_hud.data() : nullptr,
-                                                    flat && wide_bot ? frame_hud_count : 0);
-                for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
-            } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
-                ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
-            } else if (s_.pointer_shown.load()) {
-                ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
+            {
+                const ntr::GlPresenter::BentOver bent(*gl_, v.bottom);
+                ntr::ChoiceBox b;
+                const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
+                if (lit) {  // the choice selector's highlight, or the menu selector's
+                    ntr::HighlightRect rects[ntr::kHighlightRects];
+                    const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
+                                                        wide_bot ? frame_hud_count : 0);
+                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
+                    ntr::HighlightRect rects[ntr::kHighlightRects];
+                    const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
+                    const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
+                                                        flat && wide_bot ? frame_hud.data() : nullptr,
+                                                        flat && wide_bot ? frame_hud_count : 0);
+                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                } else if (aim_active_) {  // the item-aware aiming's marks, else Button actions' pointer (aim_hud.hpp)
+                    ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
+                } else if (s_.pointer_shown.load()) {
+                    ntr::draw_reticle(*gl_, v.bottom, bot_extra, pointer_.x(), pointer_.y());
+                }
             }
             // The action prompt (ph_prompt.hpp): a label above its target, pointing down at it; "A" in front of it
             // with Button actions (A acts in front of Link), else a touch on it does.
-            if (prompt_.on && !s_.pointer_shown.load())  // (the label and its look: the same in both games)
-                ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, prompt_.x, prompt_.y,
+            if (prompt_.on && !s_.pointer_shown.load()) {  // (the label and its look: the same in both games)
+                float x = prompt_.x, y = prompt_.y;
+                ntr::unbend_ds(v.bottom, bot_extra, gl_->screen_bend(), x, y);
+                ntr::prompt::draw_label(*gl_, v.bottom, bot_extra, ui, x, y,
                                         ntr::prompt::label_key(s_.pad_play.load(), hint_keys.act, single),
                                         ph::prompt::verb_name(prompt_.verb),
                                         s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
+            }
             // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
             if (draw_panel_ && s_.pointer_shown.load()) {
@@ -2822,6 +2849,9 @@ private:
             ms.smooth_cuts = view.smooth_cuts;
             ms.cinema_bars = view.cinema_bars;
             ms.cinema_dof = view.cinema_dof;
+            ms.screen_filter = view.screen_filter;
+            ms.filter_strength = view.filter_strength;
+            ms.master_volume = view.master_volume;
             ms.sail_speed = view.sail_speed;
             ms.sea_cam_invert = view.sea_cam_invert;
             ms.free_cam = view.free_cam;
@@ -2984,6 +3014,7 @@ private:
 
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
+    int audio_sent_ = 100;
     std::chrono::steady_clock::time_point next_sub_{};  // the next picture between frames (present_between)
 
     ntr::perf::Frame perf_;  // this frame's times so far (the frame timing log)
@@ -3141,8 +3172,8 @@ private:
         namespace pp = ph::pause;
         const float sx = r.w / (256.0f + 2.0f * float(extra)), sy = r.h / 192.0f, u = std::min(sx, sy);
         for (const pp::Button& b : pp::kButtons) {
-            const float x = r.x + float(b.x0 + extra) * sx, y = r.y + float(b.y0) * sy;
-            const float w = float(b.x1 - b.x0) * sx, h = float(b.y1 - b.y0) * sy;
+            const auto [x, y, w, h] = ntr::unbend_box(r, gl_->screen_bend(), {r.x + float(b.x0 + extra) * sx,
+                r.y + float(b.y0) * sy, float(b.x1 - b.x0) * sx, float(b.y1 - b.y0) * sy});
             // (a dark edge a pixel round and three below: the game's own button's outline and shadow stay under it)
             gl_->round_box({x - u, y - u, w + 2 * u, h + 4 * u}, h * 0.16f, pp::kEdge);
             gl_->round_box({x, y, w, h}, h * 0.18f, pp::kRim);
@@ -4091,8 +4122,8 @@ int main(int argc, char** argv) {
     bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
     int smooth_cuts_arg = -1;  // -1 unset, 0 off, 1 on
     uint64_t gx_dump_arg = 0;
-    std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg;
-    int scale_arg = 0, fixes_arg = -1, language_arg = -2;
+    std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg, screen_filter_arg;
+    int scale_arg = 0, fixes_arg = -1, language_arg = -2, filter_strength_arg = -1, master_volume_arg = -1;
     for (int i = 1; i < argc; i++) {
         const std::string a = argv[i];
         const bool has = i + 1 < argc;
@@ -4128,6 +4159,9 @@ int main(int argc, char** argv) {
         else if (a == "--no-smooth-cuts") smooth_cuts_arg = 0;
         else if (a == "--frame-rate" && has) frame_rate_arg = argv[++i];
         else if (a == "--cinema" && has) cinema_arg = argv[++i];
+        else if (a == "--screen-filter" && has) screen_filter_arg = argv[++i];
+        else if (a == "--filter-strength" && has) filter_strength_arg = std::atoi(argv[++i]);
+        else if (a == "--volume" && has) master_volume_arg = std::atoi(argv[++i]);
         else if (a == "--perf-log") perf_log_arg = true;
         else if (a == "--gx-probe") gx_probe_arg = true;
         else if (a == "--gx-check") gx_check_arg = true;
@@ -4319,6 +4353,9 @@ int main(int argc, char** argv) {
         if (colon != std::string::npos)
             settings.cinema_dof = std::clamp(std::atoi(cinema_arg.substr(colon + 1).c_str()), 0, 2);
     }
+    if (!screen_filter_arg.empty()) settings.screen_filter = int(ntr::parse_screen_filter(screen_filter_arg));
+    if (filter_strength_arg >= 0) settings.filter_strength = std::clamp(filter_strength_arg, 0, 100);
+    if (master_volume_arg >= 0) settings.master_volume = std::clamp(master_volume_arg, 0, 100);
     // The frame timing log (perf_log.hpp): always the summaries in perf.txt; the developer option (or --perf-log)
     // also writes them to the log, with every slow frame and melonDS's render time.
     // (--perf-log is for this run only, not saved. On Android the launcher's switch passes it: settings.ini's is not used.)
@@ -4473,6 +4510,7 @@ int main(int argc, char** argv) {
     args.options.gx_probe = gx_probe_arg;
     args.options.gx_check = gx_check_arg;
     args.options.gx_dump_at_frame = gx_dump_arg;
+    args.options.master_volume = settings.master_volume;
     args.options.video = video_for(settings);
     ph::set_wide_extra(args.options.video.wide_extra);
     std::fprintf(stderr, "save: %s (%zu bytes), language: %s\n", save_path.string().c_str(), args.options.save_data.size(),
@@ -4620,6 +4658,9 @@ int main(int argc, char** argv) {
         ms.smooth_cuts = settings.smooth_cuts;
         ms.cinema_bars = settings.cinema_bars;
         ms.cinema_dof = settings.cinema_dof;
+        ms.screen_filter = settings.screen_filter;
+        ms.filter_strength = settings.filter_strength;
+        ms.master_volume = settings.master_volume;
         ms.sail_speed = settings.sail_speed;
         ms.sea_cam_invert = settings.sea_cam_invert;
         ms.free_cam = settings.free_cam;
@@ -4728,6 +4769,9 @@ int main(int argc, char** argv) {
         settings.smooth_cuts = ms.smooth_cuts;
         settings.cinema_bars = std::clamp(ms.cinema_bars, 0, 2);
         settings.cinema_dof = std::clamp(ms.cinema_dof, 0, 2);
+        settings.screen_filter = std::clamp(ms.screen_filter, 0, ntr::kScreenFilterCount - 1);
+        settings.filter_strength = std::clamp(ms.filter_strength, 0, 100);
+        settings.master_volume = std::clamp(ms.master_volume, 0, 100);
         settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
         settings.sea_cam_invert = ms.sea_cam_invert;
         settings.free_cam = ms.free_cam;
@@ -5727,6 +5771,15 @@ int main(int argc, char** argv) {
             if (settings.wide && was_both != (settings.layout == Layout::Both)) video = true;
         }
         if (const int want = ntr::pad::smooth.exchange(-1); want >= 0) settings.smooth = want != 0, changed = true;
+        if (const int want = ntr::pad::screen_filter.exchange(-1);
+            want >= 0 && want < ntr::kScreenFilterCount && want != settings.screen_filter)
+            settings.screen_filter = want, changed = true;
+        if (const int want = ntr::pad::filter_strength.exchange(-1);
+            want >= 0 && want <= 100 && want != settings.filter_strength)
+            settings.filter_strength = want, changed = true;
+        if (const int want = ntr::pad::master_volume.exchange(-1);
+            want >= 0 && want <= 100 && want != settings.master_volume)
+            settings.master_volume = want, changed = true;
         if (const int want = ntr::pad::hd_text.exchange(-1); want >= 0) {
             settings.hd_text = want != 0;
             ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);
@@ -6063,6 +6116,7 @@ int main(int argc, char** argv) {
         // (Single: the layout, or a boss fight's one camera in another layout, as the game thread laid the frame out)
         const bool single_now = shared.single_now.load() && !ntr::second::active();
         const int wide_extra = settings.wide && !story ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const float bend = shared.touch_bend.load();  // (a touch is on what the bent picture shows: screen_bend.hpp)
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
         bool on_touch = false;
@@ -6115,10 +6169,12 @@ int main(int argc, char** argv) {
                 o.throttle_left = (vflags & 4) != 0;
                 zones.set_layout(ntr::vehicle_layout(ntr::VehicleMode(vmode), float(win_pw), float(win_ph), views.bottom, o));
                 out = zones.take();
-                for (int i = 0; i < out.taps; i++)
-                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, out.tap_points[size_t(i)].first,
-                               out.tap_points[size_t(i)].second, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
+                for (int i = 0; i < out.taps; i++) {
+                    float px = out.tap_points[size_t(i)].first, py = out.tap_points[size_t(i)].second;
+                    ntr::bend_point(views.bottom, bend, px, py);
+                    ntr::to_ds(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, tap_ds[size_t(i)].first, tap_ds[size_t(i)].second,
                                hud.data(), hud_count);
+                }
                 if (out.stylus && !menu_open) down = true, mx = out.stylus_x, my = out.stylus_y;
                 finger_down = false;  // (the old stylus finger: the zones' now)
             }
@@ -6130,7 +6186,11 @@ int main(int argc, char** argv) {
             float ax = 0, ay = 0;
             const bool over = mouse_here && views.bottom_shown && views.bottom.w > 0 &&
                               views.bottom.contains(hover_x, hover_y);
-            if (over) ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, hover_x, hover_y, ax, ay);
+            if (over) {
+                float px = hover_x, py = hover_y;
+                ntr::bend_point(views.bottom, bend, px, py);
+                ntr::to_ds_aim(views.bottom, wide_layer != 0 ? wide_extra : 0, px, py, ax, ay);
+            }
             shared.aim_mouse_x = int(std::lround(ax * 16.0f)), shared.aim_mouse_y = int(std::lround(ay * 16.0f));
             shared.aim_mouse_valid = over;
             shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
@@ -6189,6 +6249,7 @@ int main(int argc, char** argv) {
         if (on_touch) {
             touching = true;
             int tx = 0, ty = 0;
+            ntr::bend_point(touch_rect, bend, mx, my);  // (CRT Plus: the point seen there)
             ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;

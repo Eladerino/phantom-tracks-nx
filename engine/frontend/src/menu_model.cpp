@@ -1,5 +1,6 @@
 // The in-game menu's rows (menu_model.hpp).
 #include "menu_model.hpp"
+#include "screen_filter.hpp"
 #include "tr.hpp"
 
 #include <algorithm>
@@ -205,6 +206,16 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                     "Derecha eligen una hora (00:00-23:00). A cambia entre Real y la hora elegida.");
         r.applies = Applies::AtOnce;
         out.push_back(std::move(r));
+    }
+    {
+        static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                               "60%", "70%", "80%", "90%", "100%"};
+        MenuRow vol = choice(kRowMasterVolume, "game.master_volume", tr("Master volume", "Volumen general"),
+                             kPercentSteps, std::clamp((s.master_volume + 5) / 10, 0, 10),
+                             tr("Overall game audio level (0% mutes sound; 100% is the DS's own level).",
+                                "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
+        vol.section = tr("SOUND", "SONIDO");
+        out.push_back(std::move(vol));
     }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
@@ -514,6 +525,32 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                    {true, dof_ok, dof_ok});
         if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+        out.push_back(std::move(r));
+    }
+    {
+        static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                               "60%", "70%", "80%", "90%", "100%"};
+        std::vector<std::string> filters;
+        filters.reserve(kScreenFilterCount);
+        for (int i = 0; i < kScreenFilterCount; i++) filters.emplace_back(screen_filter_name(ScreenFilter(i)));
+        const ScreenFilter sf = ScreenFilter(std::clamp(s.screen_filter, 0, kScreenFilterCount - 1));
+        r = choice(kRowScreenFilter, "graphics.screen_filter", tr("Screen filter", "Filtro de pantalla"),
+                   std::move(filters), int(sf), screen_filter_help(sf));
+        r.section = tr("SCREEN FILTER", "FILTRO DE PANTALLA");
+        out.push_back(std::move(r));
+
+        const bool has_str = screen_filter_has_strength(sf);
+        r = choice(kRowFilterStrength, "graphics.filter_strength", tr("Filter strength", "Intensidad del filtro"),
+                   kPercentSteps, has_str ? std::clamp((s.filter_strength + 5) / 10, 0, 10) : 0,
+                   tr("How strong the screen filter effect is (0% turns the effect off).",
+                      "Qué tan fuerte es el efecto del filtro de pantalla (0% lo desactiva)."));
+        if (!has_str) {
+            r.reason = sf == ScreenFilter::None
+                           ? tr("Pick a screen filter other than None first.",
+                                "Elige primero un filtro distinto de Ninguno.")
+                           : tr("Sharp pixels has no strength adjustment.",
+                                "Píxeles nítidos no tiene ajuste de intensidad.");
+        }
         out.push_back(std::move(r));
     }
 }
@@ -1060,6 +1097,17 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowCinemaDof:
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.cinema_dof = std::clamp(c, 0, 2);
+            break;
+        case kRowScreenFilter:
+            s.screen_filter = std::clamp(c, 0, kScreenFilterCount - 1);
+            break;
+        case kRowFilterStrength:
+            if (!screen_filter_has_strength(ScreenFilter(std::clamp(s.screen_filter, 0, kScreenFilterCount - 1))))
+                return MenuResult::None;
+            s.filter_strength = std::clamp(c, 0, 10) * 10;
+            break;
+        case kRowMasterVolume:
+            s.master_volume = std::clamp(c, 0, 10) * 10;
             break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:

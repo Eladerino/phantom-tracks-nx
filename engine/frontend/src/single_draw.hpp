@@ -110,6 +110,7 @@ inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect
     if (index < 0 || whole.w <= 0 || whole.h <= 0 || master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f)
         return false;
     if (clip) gl.clip(clip);
+    const GlPresenter::BentOver bent(gl, clip ? *clip : whole);
     for (const DialogueBox& b : boxes) {
         const Rect r{whole.x + b.x0 / 256.0f * whole.w, whole.y + b.y0 / 192.0f * whole.h,
                      (b.x1 - b.x0) / 256.0f * whole.w, (b.y1 - b.y0) / 192.0f * whole.h};
