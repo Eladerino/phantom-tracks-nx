@@ -13,8 +13,8 @@
 // - Held at (4,150), (252,150), (128,4), (128,150) the view turns left, right, up, down; none of them touches the
 //   lever or the buttons.
 // - Route (240,183) opens the chart on the touch screen; the lever is gone meanwhile (the stylus draws: Map mode).
-// Not measured: the Ghost Ship chase (the ship steered with an on-screen wheel; no save state there yet). The lever is
-// not shown there, so the controls step aside and the wheel is the stylus's (finger, mouse, the controller's pointer).
+// The fog before the Ghost Ship, where the ship is steered with an on-screen wheel, is the same deck with its lever: the
+// wheel itself is ph_minigames.hpp's (2026-12-23).
 #pragma once
 
 #include <cstdint>
@@ -73,7 +73,7 @@ constexpr int kSightEdge = ntr::kSafeEdge, kSightTop = ntr::kSafeTop;  // the sa
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
 
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship
-// (Boat), the stylus's own (Map: the chart, a scene at sea, the Ghost Ship's wheel), or nothing (None).
+// (Boat), the stylus's own (Map: the chart, a scene at sea), or nothing (None).
 // `deck`: the deck's own touch screen up (deck_from_screen: 1, 0, -1 not known). Down, the touch screen is the stylus's
 // even with the lever still read (the slate with a route set: the lever stays in the sprite buffer). The caller also
 // gives 0 with the 3D on the top screen (POWCNT1: the chart opened from Route) and with a message box open. Without a
@@ -132,21 +132,14 @@ SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32
 
 // The stick is the handle: where it points, the handle goes (at rest: back to the middle, then let go). A touch held
 // from the handle where it is, slid toward the stick's place a few pixels a frame (a jump would miss the handle).
-// When salvage readback is unavailable (!rb.valid / non-USA ROMs), step_relative() provides a smooth relative
-// stick/arrow steering fallback centered on the slider so players never fall back to the pointer.
 class Salvage {
 public:
     ntr::TouchPoint step(const SalvageRead& rd, float stick_x, float stick_y);
-    ntr::TouchPoint step_relative(bool active, float steer_x, float steer_y);
-    void reset() { down_ = false; x_ = y_ = 0.0f; rel_ = false; }
+    void reset() { down_ = false; }
     bool down() const { return down_; }
-    bool using_relative() const { return rel_; }
-    float rel_x() const { return x_; }
-    float rel_y() const { return y_; }
 
 private:
     bool down_ = false;
-    bool rel_ = false;
     float x_ = 0, y_ = 0;  // the touch, as an offset from the slider's centre
 };
 

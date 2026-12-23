@@ -125,8 +125,9 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 - **Use:** RT, A, or left mouse button
 - **Quick action:** LT or right mouse button
 - **Cancel:** B
-- **Aim:** right stick, or the mouse position. The keyboard alone has no aim direction, so
-  pair it with the mouse
+- **Aim:** right stick, the mouse position, or the keyboard's direction keys. The keys aim once the
+  mouse has been still for a second and a half, and Link stands while they do; with the mouse in use they walk Link
+  (not with Phantom Hourglass's bow out: the game shoots when Link walks, so he stands)
 
 | Item | Control |
 |---|---|
@@ -142,7 +143,7 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 
 ## Phantom Hourglass: the ship
 
-There is no free steering. The ship follows the route you draw on the sea chart.
+There is no free steering, but for [the way to the Ghost Ship](#steering-to-the-ghost-ship). The ship follows the route you draw on the sea chart.
 
 | Action | Gamepad | Keyboard and mouse |
 |---|---|---|
@@ -160,7 +161,28 @@ at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
 The salvage arm slider is on either stick on the USA release, and a mouse drag elsewhere.
-Fishing and the Ghost Ship wheel are stylus screens: mouse or pointer, no special buttons.
+
+### Fishing
+
+| Action | Gamepad | Keyboard | Mouse |
+|---|---|---|---|
+| Set the hook, answer "PULL!", ease the line | Left stick down | Down | Drag down |
+| Reel in | Hold A | Hold A's key | Draw circles |
+| "LET GO!" | Let go of both | Let go of both | Let go |
+| Leave | B | B's key | The back arrow |
+
+**Fishing assist** (Game settings, off by default): set the hook, then only hold A. It reels, eases the line before it
+breaks and lets go when told. The sea and the deck are one picture that fills the window or the phone's screen, whatever the Screen setting but Both.
+
+### Steering to the Ghost Ship
+
+Only in the fog before the Ghost Ship is the ship steered by hand. These work there and nowhere else:
+
+| Action | Gamepad | Keyboard | Mouse |
+|---|---|---|---|
+| Turn the wheel | Left stick; farther turns harder | Left or Right | Hold the button to one side of the wheel; farther out turns harder |
+| Straighten up | Let go | Let go | Let go |
+| Go, Stop | RT, LT | Up, Down | Click the lever |
 
 ## Spirit Tracks: the train
 

@@ -1081,6 +1081,10 @@ final class GameMenu {
                         prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
                         NativeInput.nativeSetSeaCamInvert(i == 1);
                     });
+            toggleRow(list, "ship.fishing_assist", null, prefs.getBoolean("fishing_assist", false), on -> {
+                prefs.edit().putBoolean("fishing_assist", on).apply();
+                NativeInput.nativeSetFishingAssist(on);
+            });
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {

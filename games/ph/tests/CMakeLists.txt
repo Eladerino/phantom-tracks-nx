@@ -239,13 +239,10 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
 
-# PH mini-games and TotOK floor picker (ph_minigames.cpp, ph_boat.cpp, ph_temple.cpp).
+# Fishing with a stick or the keys (frontend/src/ph_minigames.hpp).
 add_executable(test_minigames test_minigames.cpp ${NTR_GAME_DIR}/frontend/src/ph_minigames.cpp
-               ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_temple.cpp
-               ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp
-               ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
-target_include_directories(test_minigames PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src
-                           ${NTR_ENGINE_DIR}/runtime/include)
+               ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_minigames PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME minigames COMMAND test_minigames)
 
 # The adventure menu (frontend/src/ph_adventure.hpp, ph_adventure_art.hpp): its memory reads, the item put in hand, the

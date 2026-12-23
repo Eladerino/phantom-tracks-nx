@@ -4,114 +4,87 @@
 #include <cmath>
 
 namespace ph::minigames {
-namespace {
-constexpr float kHalfPi = 1.5707963267948966f;
-constexpr float kTwoPi = 6.2831853071795865f;
 
-int clamp_ds_x(float x) { return std::clamp(int(std::lround(x)), 0, 255); }
-int clamp_ds_y(float y) { return std::clamp(int(std::lround(y)), 0, 191); }
-
-float approach(float v, float target, float max_step) {
-    if (v < target) return std::min(target, v + max_step);
-    return std::max(target, v - max_step);
-}
-}  // namespace
-
-void GhostWheel::reset() {
-    angle_ = 0.0f;
-    down_ = false;
-    used_hook_ = false;
+FishingHud read_fishing(const std::vector<ntr::ObjRect>& objs) {
+    FishingHud h;
+    for (const ntr::ObjRect& o : objs) {
+        if (o.affine || o.w() != 16 || o.h() != 16) continue;
+        const int tile = o.a2 & 0x3FF;
+        if (tile == 0x020 && (o.palette == 10 || o.palette == 11) && o.x0 == 7) h.gauge = true, h.marker = int(o.y0);
+        if (tile == 0x050 && o.palette == 7) h.distance = true;  // (the arrow under the number)
+    }
+    return h;
 }
 
-ntr::TouchPoint GhostWheel::step(bool active, float steer_x) {
-    used_hook_ = false;
-    if (!active) {
-        reset();
-        return {};
+// With a fish on the line: "LET GO!" lifts the stylus, a tense line is pulled until it is safe, and else it reels.
+void Fishing::assist(FishingIn& in) {
+    if (in.hud.gauge) hud_ = in.hud, hud_age_ = 0;
+    else hud_age_ = hud_age_ < 1000 ? hud_age_ + 1 : hud_age_;
+    if (hud_age_ > kGaugeGone) {
+        tense_ = false;
+        return;
     }
-    const float sx = std::clamp(steer_x, -1.0f, 1.0f);
-    const bool steering = std::fabs(sx) > kWheelDeadzone;
-    if (hook_ && hook_(steering ? sx : 0.0f)) {
-        used_hook_ = true;
-        down_ = false;
-        angle_ = steering ? sx * kWheelMaxAngle : 0.0f;
-        return {};
-    }
-    if (!down_ && !steering) {
-        angle_ = 0.0f;
-        return {};
-    }
-    down_ = true;
-    const float target = steering ? sx * kWheelMaxAngle : 0.0f;
-    angle_ = approach(angle_, target, kWheelSpeed);
-    if (!steering && std::fabs(angle_) < 0.02f) {
-        angle_ = 0.0f;
-        down_ = false;
-        return {};
-    }
-    const float theta = -kHalfPi + angle_;
-    const float px = float(kWheelCenterX) + std::cos(theta) * kWheelRadius;
-    const float py = float(kWheelCenterY) + std::sin(theta) * kWheelRadius;
-    return {true, clamp_ds_x(px), clamp_ds_y(py)};
+    if (hud_.marker >= kTense) tense_ = true;
+    if (hud_.marker <= kSafe) tense_ = false;
+    if (!in.assist || !in.reel || std::hypot(in.x, in.y) > kPushed) return;
+    if (!hud_.distance && hud_.marker < kRed) in.reel = false;
+    else if (tense_) in.x = 0.0f, in.y = 1.0f;
 }
 
-void Fishing::reset() {
-    pen_.cancel();
-    hook_left_ = 0;
-    reel_angle_ = 0.0f;
-    reeling_ = false;
-}
-
-ntr::TouchPoint Fishing::step(const FishingIn& in) {
+ntr::TouchPoint Fishing::step(const FishingIn& given) {
+    FishingIn in = given;
     if (!in.active) {
-        reset();
+        pen_.reset();
+        pull_ = Pull::None, reeling_ = false;
+        hud_age_ = 1000, tense_ = false;
         return {};
     }
-    const bool action = in.action_held || (in.mouse_valid && in.mouse_left);
-    if (in.action_pressed) hook_left_ = kFishHookFrames;
-
-    const float stick_mag = std::hypot(in.stick_x, in.stick_y);
-    const bool pulling = stick_mag > 0.2f;
-
-    bool want = false;
-    float tx = float(kFishCenterX);
-    float ty = float(kFishCenterY);
-    reeling_ = false;
-
-    if (hook_left_ > 0) {
-        // Hook-set: pull firmly upward toward the top of the touch screen.
-        hook_left_--;
-        want = true;
-        tx = float(kFishCenterX) + std::clamp(in.stick_x, -1.0f, 1.0f) * (kFishPullRadius * 0.5f);
-        ty = float(kFishHookY);
-    } else if (action) {
-        // Reeling: continuous circular crank stroke with optional rod tension bias.
-        want = true;
-        reeling_ = true;
-        if (in.mouse_valid && in.mouse_left && !pulling) {
-            tx = std::clamp(in.mouse_x, 0.0f, 255.0f);
-            ty = std::clamp(in.mouse_y, 0.0f, 191.0f);
-        } else {
-            reel_angle_ += kFishReelSpeed;
-            if (reel_angle_ >= kTwoPi) reel_angle_ -= kTwoPi;
-            const float bias_x = pulling ? std::clamp(in.stick_x, -1.0f, 1.0f) * 20.0f : 0.0f;
-            const float bias_y = pulling ? std::clamp(in.stick_y, -1.0f, 1.0f) * 14.0f : 0.0f;
-            tx = float(kFishReelX) + std::cos(reel_angle_) * kFishReelRadius + bias_x;
-            ty = float(kFishReelY) + std::sin(reel_angle_) * kFishReelRadius + bias_y;
-        }
-    } else if (pulling) {
-        // Directional rod pull / tension control.
-        want = true;
-        const float nx = in.stick_x / stick_mag;
-        const float ny = in.stick_y / stick_mag;
-        const float m = std::min(1.0f, stick_mag);
-        tx = float(kFishCenterX) + nx * (kFishPullRadius * m);
-        ty = float(kFishCenterY) + ny * (kFishPullRadius * m);
+    assist(in);
+    constexpr float kHalfPi = 1.5707963f, kTwoPi = 6.2831853f;
+    float x = pen_.pen_x(), y = pen_.pen_y();
+    const float mag = std::hypot(in.x, in.y);
+    if (mag > kPushed) {  // (over the reeling: "PULL!" comes while A is held)
+        reeling_ = false;
+        if (pull_ == Pull::None) pull_ = Pull::Start, nx_ = in.x / mag, ny_ = in.y / mag;
+        // The stroke starts on the far side, so it has its whole length whatever the pen was doing.
+        const float sx = kCenterX - nx_ * kPull, sy = kCenterY - ny_ * kPull;
+        if (pull_ == Pull::Start && pen_.pen_down() && std::hypot(pen_.pen_x() - sx, pen_.pen_y() - sy) < 1.0f)
+            pull_ = Pull::Stroke;
+        if (pull_ == Pull::Stroke) nx_ = in.x / mag, ny_ = in.y / mag;  // (held: the rod follows the stick)
+        x = pull_ == Pull::Start ? sx : kCenterX + nx_ * kPull;
+        y = pull_ == Pull::Start ? sy : kCenterY + ny_ * kPull;
+        return pen_.step(true, x, y);
     }
+    pull_ = Pull::None;
+    if (in.reel) {
+        if (!reeling_) reeling_ = true, angle_ = kHalfPi;  // (from the bottom, where a stroke down ends)
+        else angle_ = std::fmod(angle_ + kReelTurn, kTwoPi);
+        return pen_.step(true, kCenterX + std::cos(angle_) * kReel, kCenterY + std::sin(angle_) * kReel);
+    }
+    reeling_ = false;
+    if (in.leave_pressed) pen_.tap(kBackX, kBackY);
+    if (pen_.pen_down()) pen_.cancel();  // ("LET GO!": lifted where it is)
+    return pen_.step(false, x, y);
+}
 
-    tx = std::clamp(tx, 0.0f, 255.0f);
-    ty = std::clamp(ty, 0.0f, 191.0f);
-    return pen_.step(want, tx, ty);
+bool at_wheel(uint32_t camera_controller, const std::vector<ntr::ObjRect>& touch_objs) {
+    if (camera_controller != kWheelCamera) return false;
+    for (const ntr::ObjRect& o : touch_objs)  // (the Jump button, bottom centre)
+        if (!o.affine && o.y0 >= 160.0f && o.x0 >= 90.0f && o.x0 <= 150.0f) return false;
+    return true;
+}
+
+ntr::TouchPoint Wheel::step(const WheelIn& in) {
+    if (!in.active) return {};
+    float off = 0.0f;
+    if (in.mouse) {
+        off = std::clamp(in.mouse_x - kCenterX, -kReach, kReach);
+    } else {
+        const float push = std::min(std::fabs(in.x), 1.0f);
+        if (push <= kDeadZone) return {};
+        off = std::copysign(kLeast + (kReach - kLeast) * (push - kDeadZone) / (1.0f - kDeadZone), in.x);
+    }
+    return {true, int(std::lround(kCenterX + off)), kY};
 }
 
 }  // namespace ph::minigames

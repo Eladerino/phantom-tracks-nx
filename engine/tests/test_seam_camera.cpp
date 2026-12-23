@@ -198,6 +198,41 @@ static void test_scene_and_text() {
     CHECK(SeamView{}.fixed_s() == 0x2000 && SeamView{}.fixed_cy() == 0x1000 && SeamView{}.k == 1);
 }
 
+// Phantom Hourglass's fishing: the two screens joined fill the window; at the catch the touch screen alone does.
+static void test_fishing() {
+    SingleFrame f;
+    f.playing = 1, f.dual_3d = true;
+    CHECK(single_scene(f) == SingleScene::Stitched);
+    f.fish_catch = true;
+    CHECK(single_scene(f) == SingleScene::Catch);
+    f.dual_3d = false;
+    CHECK(single_scene(f) == SingleScene::Field);
+    CHECK(fishing_wide_extra(1280, 720, true) == 213 && fishing_wide_extra(1152, 720, true) == 179);
+    CHECK(fishing_wide_extra(960, 720, true) == 128 && fishing_wide_extra(1280, 720, false) == 128);
+    CHECK(fishing_wide_extra(1080, 2400, true) == 0 && fishing_wide_extra(5000, 720, true) == 352);
+    CHECK(fishing_wide_extra(0, 0, true) == 0);
+    // The gauge beside the phone's buttons: 195 of 2280 pixels at 810 across; none shown, or bars wider than they reach: 0.
+    CHECK(gauge_inset(195, Rect{0, 540, 2280, 540}, 277) == 70 && gauge_inset(0, Rect{0, 540, 2280, 540}, 277) == 0);
+    CHECK(gauge_inset(195, Rect{420, 540, 1440, 540}, 128) == 0 && gauge_inset(2000, Rect{0, 540, 2280, 540}, 277) == 100);
+    for (const auto& win : {std::pair{960.0f, 720.0f}, {1152.0f, 720.0f}, {1280.0f, 720.0f}, {2560.0f, 1080.0f}, {3440.0f, 1440.0f}}) {
+        const int extra = fishing_wide_extra(int(win.first), int(win.second), true);
+        const SingleViews s = compute_single_views(win.first, win.second, SingleScene::Stitched, extra, 2);
+        CHECK(near(s.picture.w, win.first, 4.0f) && near(s.picture.h, win.second, 4.0f));
+        CHECK(s.views.top_shown && s.views.bottom_shown && near(s.views.top.y + s.views.top.h, s.views.bottom.y, 0.5f));
+        const SingleViews c = compute_single_views(win.first, win.second, SingleScene::Catch, extra, 2);
+        CHECK(!c.views.top_shown && c.views.bottom_shown && near(c.views.bottom.h, win.second, 0.5f));
+        CHECK(c.views.bottom.x <= 0.5f && c.views.bottom.x + c.views.bottom.w >= win.first - 0.5f);
+    }
+    const SingleViews p = compute_single_views(1080, 2400, SingleScene::Catch, 0, 2);  // (a phone upright)
+    CHECK(near(p.views.bottom.w, 1080, 0.5f) && p.views.bottom.y > 0);
+    FishView v;
+    CHECK(!v.frame(false, true));
+    CHECK(!v.frame(true, true) && !v.frame(true, true) && v.frame(true, true));
+    CHECK(v.frame(false, true) && v.frame(true, true));  // (a frame of the other: not yet)
+    v.reset();
+    CHECK(!v.frame(false, true));
+}
+
 static void test_held_2d() {
     HeldScreens2D held;
     std::vector<uint32_t> a(342 * 192, 0xFF112233u), b(256 * 192, 0x80445566u);
@@ -605,6 +640,7 @@ int main() {
     test_render_choice();
     test_touch();
     test_scene_and_text();
+    test_fishing();
     test_held_2d();
     test_union();
     test_union_shift();

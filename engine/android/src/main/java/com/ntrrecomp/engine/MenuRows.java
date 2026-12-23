@@ -110,6 +110,9 @@ final class MenuRows {
                 false, PH, "");
         add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
                 "");
+        add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
+                "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
+                        + "You set the hook.", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
                         + "rail switch, pull the whistle, fire the cannon and open the rail map; the triggers change gear "

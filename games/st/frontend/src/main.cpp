@@ -787,8 +787,7 @@ struct Shared {
     std::atomic<bool> cannon_mouse_valid{false}, cannon_mouse_l{false};
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
-    std::atomic<int> aim_kb_x{0}, aim_kb_y{0};       // Arrows/WASD steering while L/R held (-1..1)
-    std::atomic<bool> aim_cycle_target{false};       // Shift / G rising edge (never collides with Tab)
+    std::atomic<int> aim_key_x{0}, aim_key_y{0};  // the keyboard's direction keys, when they aim (item_aim.hpp, KeyAim)
     std::atomic<bool> flute_active{false};
     std::atomic<int> flute_pipe{-1};
     std::atomic<bool> pad_connected{false};
@@ -1126,13 +1125,12 @@ public:
         if (aiming) {
             ntr::AimRaw ar;
             ar.lx = vraw_.lx, ar.ly = vraw_.ly, ar.rx = vraw_.rx, ar.ry = vraw_.ry, ar.lt = vraw_.lt, ar.rt = vraw_.rt;
-            ar.kb_x = float(s_.aim_kb_x.load()), ar.kb_y = float(s_.aim_kb_y.load());
             ar.a_held = held & ntr::KeyA, ar.b_pressed = pressed & ntr::KeyB;
-            ar.cycle_target_pressed = s_.aim_cycle_target.exchange(false);
             if (live) {
                 ar.mouse_valid = s_.aim_mouse_valid.load();
                 ar.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f, ar.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
                 ar.mouse_left = s_.aim_mouse_l.load(), ar.mouse_right = s_.aim_mouse_r.load();
+                ar.kx = float(s_.aim_key_x.load()), ar.ky = float(s_.aim_key_y.load());
             }
             aim = aim_.step(actx, ar, aim_tuning());
             // (the pen's last point, kept for an aiming gap: the touch choice below holds it)
@@ -1155,6 +1153,7 @@ public:
             if (put_away || changed) aim_.reset(), aim_dip_ = 0;
             else if (aim_dip_ > 0) aim_dip_--;  // (a gap inside the window ages: the pen's hold runs out)
         }
+        if (aim_.by_keys()) held &= ~ntr::Pointer::kDpad, pressed &= ~ntr::Pointer::kDpad;  // (they aim: they do not walk Link)
         aim_hud_ = aim.hud, aim_active_ = aiming;
         s_.aim_active = aiming;
         if (item && !pointer_.shown())
@@ -6244,19 +6243,16 @@ int main(int argc, char** argv) {
             shared.aim_mouse_valid = over;
             shared.aim_mouse_l = mouse_here && !press_from_menu && (mouse_buttons & SDL_BUTTON_LMASK);
             shared.aim_mouse_r = mouse_here && (mouse_buttons & SDL_BUTTON_RMASK);
-            // Keyboard-only item aiming (item_aim.hpp): Arrows/WASD steer while L/R is held; Shift/G cycles targets.
-            const bool* kb_aim = SDL_GetKeyboardState(nullptr);
-            const int kbx = (kb_aim[SDL_SCANCODE_RIGHT] || kb_aim[SDL_SCANCODE_D] ? 1 : 0) -
-                            (kb_aim[SDL_SCANCODE_LEFT] || kb_aim[SDL_SCANCODE_A] ? 1 : 0);
-            const int kby = (kb_aim[SDL_SCANCODE_DOWN] || kb_aim[SDL_SCANCODE_S] ? 1 : 0) -
-                            (kb_aim[SDL_SCANCODE_UP] || kb_aim[SDL_SCANCODE_W] ? 1 : 0);
-            shared.aim_kb_x = menu_open ? 0 : kbx;
-            shared.aim_kb_y = menu_open ? 0 : kby;
-            static bool cycle_was_down = false;
-            const bool cycle_down = !menu_open && (kb_aim[SDL_SCANCODE_LSHIFT] || kb_aim[SDL_SCANCODE_RSHIFT] ||
-                                                   kb_aim[SDL_SCANCODE_G]);
-            if (cycle_down && !cycle_was_down) shared.aim_cycle_target = true;
-            cycle_was_down = cycle_down;
+            // The keyboard's own direction keys (as the player mapped them) aim an item too, unless the mouse does.
+            static ntr::KeyAim key_aim;
+            static float last_mx = mx, last_my = my;
+            const uint32_t kb = menu_open ? 0u : keyboard_buttons(settings.buttons);
+            const auto way = [kb](uint32_t less, uint32_t more) { return ((kb & more) ? 1 : 0) - ((kb & less) ? 1 : 0); };
+            const bool mouse_used = mouse_here && (mouse_buttons != 0 || std::hypot(mx - last_mx, my - last_my) > 0.5f);
+            last_mx = mx, last_my = my;
+            key_aim.step(shared.aim_active.load(), way(ntr::KeyLeft, ntr::KeyRight), way(ntr::KeyUp, ntr::KeyDown), mouse_used,
+                         SDL_GetTicks());
+            shared.aim_key_x = key_aim.x(), shared.aim_key_y = key_aim.y();
         }
         {  // (on a vehicle: the cannon's, but for a press that begins on the game's own controls, a hint or a HUD piece
             // drawn elsewhere, or the small screen, which is the stylus's until let go - cannon_aim.hpp)

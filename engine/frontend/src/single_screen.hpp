@@ -41,6 +41,7 @@ enum class SingleScene {
     OneCamera,  // 3D on both screens drawn as ONE picture (the "Two-screen scenes: One camera" setting): one screen's
                 // view widened to take in both (the seam camera, ntr/seam_camera.h), each screen's 2D where that screen
                 // sits in it (views.top / .bottom; drawn by the frontend from layer renders)
+    Catch,      // Phantom Hourglass's fishing, a fish held up: the touch screen's view alone over the window (FishView)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -58,6 +59,7 @@ struct SingleFrame {
     bool shop = false;      // a shop's counter is up (the frontend's game state)
     bool one_camera = false;  // two-screen 3D may be drawn as one picture (the setting, a GL renderer, no scene of its
                               // own: the frontend's test)
+    bool fish_catch = false;  // Phantom Hourglass's fishing: Link is shown on the deck (FishView)
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -72,6 +74,7 @@ inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 2) return SingleScene::TitleJoined;
     if (f.file_select) return SingleScene::FileSelect;
     if (f.shop) return SingleScene::Shop;
+    if (f.dual_3d && f.fish_catch) return SingleScene::Catch;
     if (f.dual_3d) return f.one_camera ? SingleScene::OneCamera : SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
@@ -96,6 +99,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Board: return "menu board";
         case SingleScene::FileSelect: return "file select";
         case SingleScene::Shop: return "shop";
+        case SingleScene::Catch: return "catch";
         case SingleScene::OneCamera: return "one camera";
     }
     return "?";
@@ -268,6 +272,15 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
             s.picture = s.views.top;
             break;
+        case SingleScene::Catch: {
+            // (the window's height, the sides beyond it cut off; never the middle 256 pixels)
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float sc = std::max(0.0f, std::min(win_h / 192.0f, win_w / 256.0f));
+            s.views.bottom_shown = true;
+            s.views.bottom = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            s.picture = s.views.bottom;
+            break;
+        }
         case SingleScene::Stitched:
         case SingleScene::TitleJoined:
             s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
@@ -470,6 +483,41 @@ inline int one_camera_wide_extra(int win_w, int win_h) {
     const int extra = int(std::lround((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
     return std::clamp(extra, 1, 96);
 }
+
+// Phantom Hourglass's fishing in the Single layout: the game draws one view over both screens (the sea, the fish and
+// the gauge on the top one, the rod, Link and the deck on the touch screen), so the two joined, each drawn wider, are
+// one picture of the window's shape. The columns to add at each side for that (`wide`: the Widescreen setting; without
+// it 4:3 at most).
+inline int fishing_wide_extra(int win_w, int win_h, bool wide) {
+    if (win_w <= 0 || win_h <= 0) return 0;
+    const int extra = int(std::lround((384.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
+    return std::clamp(extra, 0, wide ? 352 : 128);
+}
+// How far in from the picture's left edge the gauge goes (DS pixels) to be clear of the phone's buttons, which reach
+// `clear` window pixels in (ntr::pad::left_clear); `deck` the touch screen as shown, `extra` its wide pixels each side.
+inline int gauge_inset(int clear, const Rect& deck, int extra) {
+    if (clear <= 0 || deck.w <= 0) return 0;
+    const float in = (float(clear) - deck.x) * (256.0f + 2.0f * float(extra)) / deck.w;
+    return std::clamp(int(std::ceil(in)), 0, 100);
+}
+// At the catch the two are not one view (the top one is bare sky): the touch screen's alone, Link holding the fish up,
+// as LinkFarore's place_fish_view does (PH-PC-Recomp single.c, GPL-2.0-or-later). He tells the catch by the sky's
+// colour; here by the game: a message or a scene is up. A few frames either way before it changes.
+class FishView {
+public:
+    static constexpr int kFrames = 3;
+    // Once a frame while fishing (`deck`: a message or a scene is up) -> SingleFrame::fish_catch.
+    bool frame(bool deck, bool count) {
+        if (count) run_ = deck != now_ ? run_ + 1 : 0;
+        if (run_ >= kFrames) now_ = deck, run_ = 0;
+        return now_;
+    }
+    void reset() { now_ = false, run_ = 0; }
+
+private:
+    bool now_ = false;
+    int run_ = 0;
+};
 
 // Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:
 // 3D on both screens, `gpu`: a GPU renderer (layer renders), `both`: the Screen setting is Both, `two_displays`: a

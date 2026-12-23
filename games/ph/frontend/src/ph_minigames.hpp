@@ -1,88 +1,91 @@
-// Phantom Hourglass mini-game adapters (PR 7 of the Zero-Pointer Input roadmap):
-//   1. Ghost Ship chase steering wheel: maps L-stick X / Left-Right / A-D to a continuous circular-arc drag around the
-//      wheel center (or delegates to PR 4's heading hook if registered).
-//   2. Fishing: maps L-stick / D-pad / mouse X-Y to rod pull & tension direction, and A / Space / left-click to
-//      hook-set and reel via StrokeEmitter.
-//   3. Salvage Arm relative fallback helper (complements ph::boat::Salvage::step_relative when !rb.valid / non-USA).
+// Phantom Hourglass's fishing with a stick or the keys. The game takes it by stylus only: a stroke down sets the hook
+// at "PULL!" (and answers each later one), circles reel the fish in, and the stylus lifted is "LET GO!". Here the
+// stick (or the arrows) is the stroke, A held the circles, neither the let go. B taps the back arrow.
+// Measured in the game (course sea_fishing): a stroke up, or a tap, never sets the hook.
+// Fishing assist (a setting, off by default): with a fish on the line A held does all three by itself.
+// And the ship's wheel, on the way to the Ghost Ship (below).
 // Pure logic, no SDL/GL (games/ph/tests/test_minigames.cpp).
 #pragma once
 
-#include <cstdint>
+#include <vector>
 
+#include "obj_rect.hpp"
 #include "stroke.hpp"
-#include "touch_seq.hpp"
 
 namespace ph::minigames {
 
-// ---- Ghost Ship Chase Steering Wheel ----
-constexpr int kWheelCenterX = 128;
-constexpr int kWheelCenterY = 124;
-constexpr float kWheelRadius = 42.0f;
-constexpr float kWheelMaxAngle = 1.35f;  // radians (~77 degrees each way)
-constexpr float kWheelSpeed = 0.08f;     // radians per frame at full deflection
-constexpr float kWheelDeadzone = 0.15f;
+constexpr int kCourseFishing = 2;  // sea_fishing (ph_warp.cpp)
 
-// Optional direct heading hook (PR 4 Option 1 reusable interface). Returns true if it consumed steering.
-using HeadingHook = bool (*)(float steer_x);
-
-class GhostWheel {
-public:
-    void set_heading_hook(HeadingHook hook) { hook_ = hook; }
-    HeadingHook heading_hook() const { return hook_; }
-
-    // One frame: `active` true while on the Ghost Ship chase wheel screen; `steer_x` in [-1, 1].
-    ntr::TouchPoint step(bool active, float steer_x);
-    void reset();
-
-    float angle() const { return angle_; }
-    bool down() const { return down_; }
-    bool using_hook() const { return used_hook_; }
-
-private:
-    HeadingHook hook_ = nullptr;
-    float angle_ = 0.0f;  // offset from top of wheel (-pi/2)
-    bool down_ = false;
-    bool used_hook_ = false;
+// What the game shows of the fight, from its sprites (ph_text.hpp touch_objs): the tension gauge at the left edge, its
+// marker's height (27 at the top, safe; past 130 it is in the red and the line breaks), and the fish's distance, which
+// goes while "LET GO!" (or "PULL!") is up. The game shows them every other frame.
+struct FishingHud {
+    bool gauge = false;
+    int marker = 0;
+    bool distance = false;
 };
-
-// ---- Fishing ----
-constexpr int kFishCenterX = 128;
-constexpr int kFishCenterY = 120;
-constexpr int kFishHookY = 36;
-constexpr int kFishReelX = 128;
-constexpr int kFishReelY = 136;
-constexpr float kFishPullRadius = 72.0f;
-constexpr float kFishReelRadius = 36.0f;
-constexpr float kFishReelSpeed = 0.28f;  // radians per frame
-constexpr int kFishHookFrames = 8;
+FishingHud read_fishing(const std::vector<ntr::ObjRect>& objs);
 
 struct FishingIn {
-    bool active = false;
-    float stick_x = 0.0f, stick_y = 0.0f;  // L-stick / D-pad / arrows rod pull & tension
-    float mouse_x = 0.0f, mouse_y = 0.0f;
-    bool mouse_valid = false;
-    bool mouse_left = false;
-    bool action_held = false;     // A / Space / left-click: reel
-    bool action_pressed = false;  // rising edge: hook-set snap upward
+    bool active = false;           // the fishing screen, with no message over it
+    float x = 0.0f, y = 0.0f;      // the stick or the arrows, -1..1 (y down)
+    bool reel = false;             // A held
+    bool leave_pressed = false;    // B going down
+    bool assist = false;           // the setting
+    FishingHud hud;
 };
 
 class Fishing {
 public:
-    ntr::TouchPoint step(const FishingIn& in);
-    void reset();
+    static constexpr float kCenterX = 128.0f, kCenterY = 115.0f;
+    static constexpr float kPull = 55.0f;       // a stroke: from this far on one side of the centre to the other
+    static constexpr float kReel = 40.0f;       // the circles' radius
+    static constexpr float kReelTurn = 0.3f;    // radians a frame
+    static constexpr float kPenStep = 12.0f;    // pixels a frame
+    static constexpr float kPushed = 0.5f;      // the stick past this is a stroke
+    static constexpr int kBackX = 15, kBackY = 178;
+    // The assist: from here on it pulls until the marker is back up at kSafe; the fight is over once the gauge has
+    // been gone kGaugeGone frames.
+    static constexpr int kSafe = 50, kTense = 85, kRed = 115, kGaugeGone = 8;
 
-    bool hook_setting() const { return hook_left_ > 0; }
+    Fishing() { pen_.set_max_step(kPenStep); }
+    ntr::TouchPoint step(const FishingIn& given);
+    bool pulling() const { return pull_ != Pull::None; }
     bool reeling() const { return reeling_; }
-    float reel_angle() const { return reel_angle_; }
 
 private:
+    enum class Pull { None, Start, Stroke };
     ntr::StrokeEmitter pen_;
-    int hook_left_ = 0;
-    float reel_angle_ = 0.0f;
+    Pull pull_ = Pull::None;
     bool reeling_ = false;
+    void assist(FishingIn& in);
+    FishingHud hud_;       // as last shown
+    int hud_age_ = 1000;   // frames since
+    bool tense_ = false;
+    float angle_ = 0.0f;
+    float nx_ = 0.0f, ny_ = 0.0f;  // the stroke's direction
 };
 
-// ---- Combined mode hint for InputMode classification ----
-enum class ActiveMinigame : uint8_t { None, GhostWheel, Fishing, SalvageFallback };
+// The ship's wheel: only in the fog before the Ghost Ship is the ship steered by hand. The game takes a touch held to one
+// side of the middle, at any height: the farther out, the harder the turn, and lifted the wheel straightens itself.
+// Measured in the game (USA): the sea's camera is worked by its controller 7 there and by 8 everywhere else at sea, and
+// the Jump and Route buttons are gone. Both are asked for, so nothing here is on in ordinary sailing.
+constexpr uint32_t kWheelCamera = 7;
+bool at_wheel(uint32_t camera_controller, const std::vector<ntr::ObjRect>& touch_objs);
+
+struct WheelIn {
+    bool active = false;
+    float x = 0.0f;                 // the stick or the keys, -1 left..1 right
+    bool mouse = false;             // the mouse's button held on the view...
+    float mouse_x = 128.0f;         // ...here (DS pixels, a widescreen margin's past 0..255)
+};
+struct Wheel {
+    static constexpr float kCenterX = 128.0f;
+    static constexpr float kReach = 82.0f;     // from the middle, a full turn: short of the lever (x 216 on)
+    static constexpr float kLeast = 12.0f;     // ...and the lightest
+    static constexpr float kDeadZone = 0.20f;  // of the stick
+    static constexpr int kY = 150;             // above Menu, below the lever
+    static ntr::TouchPoint step(const WheelIn& in);
+};
 
 }  // namespace ph::minigames
