@@ -134,6 +134,8 @@
 #include "item_aim.hpp"
 #include "ph_aim.hpp"
 #include "ph_boat.hpp"
+#include "ph_sailing.hpp"
+#include "ph_sea_chart.hpp"
 #include "ph_assist.hpp"
 #include "ph_pad_hooks.hpp"
 #include "rom_art.hpp"
@@ -409,6 +411,7 @@ struct Settings {
     int master_volume = 100;   // host master audio volume percent (0..100)
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
+    bool free_sailing = true;     // PH enhancement: free sailing (ph_sailing.hpp; USA only)
     bool free_cam = false;        // PH enhancement: free land camera
     bool adventure_menu = true;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
     bool rumble = false;          // PH enhancement: controller rumble
@@ -509,6 +512,7 @@ Settings load_settings(const fs::path& p) {
         }
         else if (k == "sail_speed") s.sail_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "sea_cam_invert") s.sea_cam_invert = v == "1";
+        else if (k == "free_sailing") s.free_sailing = v != "0";
         else if (k == "free_cam") s.free_cam = v == "1";
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
         else if (k == "rumble") s.rumble = v == "1";
@@ -589,6 +593,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "master_volume=" << s.master_volume << "\n";
     f << "sail_speed=" << s.sail_speed << "\n";
     f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
+    f << "free_sailing=" << (s.free_sailing ? 1 : 0) << "\n";
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
@@ -776,6 +781,7 @@ struct Shared {
     std::atomic<bool> mouse_right{false};         // the right mouse button held (the mouse turns the ship's view then)
     std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
     std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
+    std::atomic<bool> free_sailing{true};         // Settings::free_sailing (ph_sailing.hpp)
     std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
     std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
     std::atomic<bool> adventure_menu{false};      // Settings::adventure_menu (ph_adventure.hpp)
@@ -4408,6 +4414,7 @@ int main(int argc, char** argv) {
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
     const bool is_europe = std::strcmp(known->game_code, "AZEP") == 0;
     ph::boat::set_release(known->game_code, known->revision);
+    ph::sailing::set_release(known->game_code, known->revision);
     // A patched ROM: Button actions take over from the patch's own code where every place it changes has a hook
     // (ph_pad_hooks.hpp, patch_takes_over: the USA D-pad patch). Another patched dump plays Link with its own code:
     // then no Button actions here (the menu says why). For testing them on such a dump anyway, PC and phone:
@@ -4663,6 +4670,7 @@ int main(int argc, char** argv) {
         ms.master_volume = settings.master_volume;
         ms.sail_speed = settings.sail_speed;
         ms.sea_cam_invert = settings.sea_cam_invert;
+        ms.free_sailing = settings.free_sailing;
         ms.free_cam = settings.free_cam;
         ms.adventure_menu = settings.adventure_menu;
         ms.rumble = settings.rumble;
@@ -4774,6 +4782,7 @@ int main(int argc, char** argv) {
         settings.master_volume = std::clamp(ms.master_volume, 0, 100);
         settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
         settings.sea_cam_invert = ms.sea_cam_invert;
+        settings.free_sailing = ms.free_sailing;
         settings.free_cam = ms.free_cam;
         settings.adventure_menu = ms.adventure_menu;
         settings.rumble = ms.rumble;
@@ -5689,6 +5698,7 @@ int main(int argc, char** argv) {
         }
         shared.boat = settings.boat;
         shared.sea_cam_invert = settings.sea_cam_invert;
+        shared.free_sailing = settings.free_sailing;
         shared.sail_speed = settings.sail_speed;
         shared.free_cam = settings.free_cam;
         shared.adventure_menu = settings.adventure_menu;
@@ -5964,6 +5974,8 @@ int main(int argc, char** argv) {
             settings.sail_speed = want, changed = true;
         if (const int want = ntr::pad::sea_cam_invert.exchange(-1); want >= 0 && (want != 0) != settings.sea_cam_invert)
             settings.sea_cam_invert = want != 0, changed = true;
+        if (const int want = ntr::pad::free_sailing.exchange(-1); want >= 0 && (want != 0) != settings.free_sailing)
+            settings.free_sailing = want != 0, changed = true;
         if (const int want = ntr::pad::free_cam.exchange(-1); want >= 0 && (want != 0) != settings.free_cam)
             settings.free_cam = want != 0, changed = true;
         if (const int want = ntr::pad::adventure_menu.exchange(-1); want >= 0 && (want != 0) != settings.adventure_menu)

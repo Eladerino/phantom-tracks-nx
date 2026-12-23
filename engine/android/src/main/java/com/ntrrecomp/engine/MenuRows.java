@@ -109,6 +109,9 @@ final class MenuRows {
                 false, PH, "");
         add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
                 "");
+        add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
+                "Steer the ship directly at sea without drawing a route on the Sea Chart (USA release; classic route "
+                        + "mode on a Europe ROM).", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
                         + "rail switch and pull the whistle; the triggers change gear too, the right stick looks around.",

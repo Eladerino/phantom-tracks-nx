@@ -59,6 +59,7 @@ extern std::atomic<int> item_hold;  // Item hold (0 Hold, 1 Toggle); -1: no chan
 // Phantom Hourglass Phase 0 enhancement settings (-1: no change):
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
+extern std::atomic<int> free_sailing;    // 0 off, 1 on (ph_sailing.hpp; USA only)
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> adventure_menu;  // 0 off, 1 on
 // A menu the game draws over itself is open (Phantom Hourglass's adventure menu): the phone's Back closes it
