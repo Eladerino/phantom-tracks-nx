@@ -465,6 +465,43 @@ void stick() {
     }
 }
 
+void mouse_hover_and_click() {
+    Rig r;
+    r.settle();
+    auto step_mouse = [&](bool valid, float x, float y, bool click, bool touching = false, uint32_t pressed = 0) {
+        r.seq++;
+        MenuSelect::In in;
+        in.wanted = true, in.match = &r.match, in.seq = r.seq;
+        in.mouse_valid = valid, in.mouse_x = x, in.mouse_y = y, in.mouse_click = click;
+        in.touching = touching, in.pressed = pressed, in.held = pressed;
+        return r.sel.step(in);
+    };
+    // First hover sample records cursor; moving cursor onto button 3 (150..182, 162..194) switches focus.
+    step_mouse(true, 60, 175, false);
+    CHECK(r.sel.focus() == 1);
+    step_mouse(true, 165, 175, false);
+    CHECK(r.sel.focus() == 3);
+    // D-pad Left moves focus to 2; stationary mouse over button 3 does NOT steal focus back.
+    step_mouse(true, 165, 175, false, false, ntr::KeyLeft);
+    CHECK(r.sel.focus() == 2);
+    step_mouse(true, 165, 175, false);
+    CHECK(r.sel.focus() == 2);
+    // Direct click on button 3 highlights and taps its center (166, 178).
+    MenuSelect::Out o = step_mouse(true, 165, 175, true);
+    CHECK(r.sel.focus() == 3 && o.touch && o.x == 166 && o.y == 178);
+    // Release tap frames.
+    step_mouse(true, 165, 175, false);
+    step_mouse(true, 165, 175, false);
+    step_mouse(true, 165, 175, false);
+    // Click outside any button does not tap.
+    o = step_mouse(true, 10, 10, true);
+    CHECK(!o.touch);
+    // Click while another touch is already down does not double-tap.
+    step_mouse(true, 10, 10, false);
+    o = step_mouse(true, 165, 175, true, true);
+    CHECK(!o.touch);
+}
+
 }  // namespace
 
 int main() {
@@ -474,6 +511,7 @@ int main() {
     contract();
     stick();
     yield();
+    mouse_hover_and_click();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;

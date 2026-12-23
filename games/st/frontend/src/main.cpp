@@ -1417,6 +1417,12 @@ public:
             mi.held = ntr::MenuSelect::buttons_held(held, held_buttons), mi.pressed = pressed;
             mi.select = (held & ntr::KeySelect) != 0;
             mi.touching = touching;
+            if (live) {
+                mi.mouse_valid = s_.aim_mouse_valid.load();
+                mi.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
+                mi.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
+                mi.mouse_click = s_.aim_mouse_l.load();
+            }
             menu_ = menu_sel_.step(mi);
             held &= ~menu_.keys, pressed &= ~menu_.keys;
             held &= ~ntr::MenuSelect::stick_keys(menu_.active, mi.select);  // (the stick's directions: not the game's)

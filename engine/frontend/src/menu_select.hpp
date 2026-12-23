@@ -170,6 +170,10 @@ public:
         uint32_t held = 0, pressed = 0;    // the player's DS buttons (held by buttons_held: no stick directions)
         bool select = false;               // Select held: the D-pad is the game's (Select + D-pad, its screens)
         bool touching = false;             // a finger or the mouse on the touch screen: the selector does not tap
+        // Semantic mouse input (DS pixels): hover moves focus when moved, left-click directly taps the button under it.
+        bool mouse_valid = false;
+        float mouse_x = 0.0f, mouse_y = 0.0f;
+        bool mouse_click = false;
     };
     using Out = ChoiceSelect::Out;
 
@@ -241,12 +245,27 @@ public:
                 const int n = menu_neighbour(targets_, index_of(focus_), dx, dy);
                 if (n >= 0) focus_ = targets_[size_t(n)].id;
             }
+            if (in.mouse_valid) {
+                const int hit = target_at(in.mouse_x, in.mouse_y);
+                const bool moved = has_last_mouse_ &&
+                                   std::hypot(in.mouse_x - last_mouse_x_, in.mouse_y - last_mouse_y_) > 0.25f;
+                const bool click_edge = in.mouse_click && !last_mouse_click_;
+                if (hit >= 0 && (moved || click_edge)) focus_ = targets_[size_t(hit)].id;
+                if (click_edge && hit >= 0 && arm_ == 0 && tap_ == 0 && !in.touching)
+                    start_tap(targets_[size_t(hit)].box, o);
+                last_mouse_x_ = in.mouse_x, last_mouse_y_ = in.mouse_y, has_last_mouse_ = true;
+            } else {
+                has_last_mouse_ = false;
+            }
             if (arm_ == 0 && tap_ == 0 && !in.touching) {
                 if ((in.pressed & KeyA) && !(ignore_ & KeyA)) start_tap(focus_box(), o);
                 else if ((in.pressed & KeyB) && !(ignore_ & KeyB) && index_of(back_) >= 0)
                     start_tap(targets_[size_t(index_of(back_))].box, o);
             }
+        } else if (!in.mouse_valid) {
+            has_last_mouse_ = false;
         }
+        last_mouse_click_ = in.mouse_click;
         o.keys = swallow_ | (in.held & kKeys) | (in.pressed & kKeys);
         swallow_ = o.keys & in.held;
         return o;
@@ -256,8 +275,10 @@ public:
     // the game until let go.)
     void reset() {
         const uint32_t keep = swallow_;
+        const bool keep_click = last_mouse_click_;
         *this = MenuSelect{};
         swallow_ = keep;
+        last_mouse_click_ = keep_click;
     }
     bool active() const { return ready_ || tap_ > 0; }
     const MenuPanel* panel() const { return ready_ ? panel_ : nullptr; }
@@ -275,6 +296,13 @@ private:
     int index_of(int id) const {
         for (size_t i = 0; i < targets_.size(); i++)
             if (targets_[i].id == id) return int(i);
+        return -1;
+    }
+    int target_at(float x, float y) const {
+        for (size_t i = 0; i < targets_.size(); i++) {
+            const ChoiceBox& b = targets_[i].box;
+            if (x >= b.x0 && x <= b.x1 && y >= b.y0 && y <= b.y1) return int(i);
+        }
         return -1;
     }
     ChoiceBox focus_box() const {
@@ -307,6 +335,8 @@ private:
     int age_ = 0;           // ... and frames since it came
     uint32_t swallow_ = 0;  // keys kept from the game until let go
     uint32_t ignore_ = 0;   // keys held when the panel was taken: not input until let go
+    bool has_last_mouse_ = false, last_mouse_click_ = false;
+    float last_mouse_x_ = 0.0f, last_mouse_y_ = 0.0f;
 };
 
 // The pointer and the selector with a bar open: one of them has the D-pad, A and B. The right stick brings the

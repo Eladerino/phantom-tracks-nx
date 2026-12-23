@@ -205,12 +205,58 @@ void shop_selector_wiring() {
     CHECK(o.touch && o.x == 210 && o.y == 165);
 }
 
+void logical_bar_adapter() {
+    using namespace st::menus;
+    // Invalid / None returns empty match.
+    CHECK(build_logical_bar({}).panel == nullptr);
+    CHECK(build_logical_bar({true, BarKind::None, false, 0, -1}).panel == nullptr);
+
+    // Land Menu bar (right-handed).
+    LogicalBarState land;
+    land.valid = true;
+    land.kind = BarKind::LandMenu;
+    land.visible_mask = btn_bit(BtnId::Save) | btn_bit(BtnId::Collection) | btn_bit(BtnId::Map) |
+                        btn_bit(BtnId::RailMap) | btn_bit(BtnId::CloseBottom);
+    MenuMatch m = build_logical_bar(land);
+    CHECK(m.panel != nullptr && m.targets.size() == 5 && m.back == 4 && m.initial == 0);
+    CHECK(m.targets[0].id == int(BtnId::Save) && m.targets[1].id == int(BtnId::Collection));
+    CHECK(m.targets[1].box.x0 == 58.0f && m.targets[1].box.x1 == 112.0f);
+
+    // Left-handed mirroring flips button X cleanly across 255 px.
+    land.left_handed = true;
+    MenuMatch ml = build_logical_bar(land);
+    CHECK(ml.targets[1].box.x0 == 255.0f - 112.0f && ml.targets[1].box.x1 == 255.0f - 58.0f);
+
+    // Train Menu bar includes Route and Close.
+    LogicalBarState train;
+    train.valid = true;
+    train.kind = BarKind::TrainMenu;
+    train.visible_mask = btn_bit(BtnId::Save) | btn_bit(BtnId::RailMap) | btn_bit(BtnId::Route) |
+                         btn_bit(BtnId::CloseBottom);
+    MenuMatch mt = build_logical_bar(train);
+    CHECK(mt.panel != nullptr && mt.targets.size() == 4 && mt.back == 3);
+    CHECK(mt.targets[2].id == int(BtnId::Route));
+
+    // Items bar: empty vs populated potion/item slots and initial focus on equipped item.
+    LogicalBarState items_st;
+    items_st.valid = true;
+    items_st.kind = BarKind::Items;
+    items_st.visible_mask = btn_bit(BtnId::Potion1) | btn_bit(BtnId::Bow) | btn_bit(BtnId::Bombs) |
+                            btn_bit(BtnId::CloseBottom);
+    items_st.equipped_id = int(BtnId::Bow);
+    MenuMatch mi = build_logical_bar(items_st);
+    CHECK(mi.panel != nullptr && mi.targets.size() == 4 && mi.back == 3);
+    CHECK(mi.targets[mi.initial].id == int(BtnId::Bow));
+    CHECK(mi.targets[0].id == int(BtnId::Potion1));
+}
+
 }  // namespace
 
 int main() {
     dormant_st_menus();
     selector_gating_and_wiring();
     shop_selector_wiring();
+    logical_bar_adapter();
     if (failures) {
         std::fprintf(stderr, "%d failure(s)\n", failures);
         return 1;
