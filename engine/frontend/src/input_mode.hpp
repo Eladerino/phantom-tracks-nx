@@ -14,7 +14,7 @@ enum class InputMode : uint8_t {
     Field,        // on foot, Link free (or holding a block, or aiming an item its own way)
     Dialogue,     // a conversation, or its choices, played with the buttons
     Shop,         // the shop selector is up
-    MenuBar,      // the menu bar selector is up
+    MenuBar,      // a menu bar is open that the selector plays
     OverlayMenu,  // the port's own menu over the game (the adventure menu)
     SaveScreen,   // the port's own save screen (no game sets it yet)
     MapChart,     // the sea chart, the rail map, a land map: drawn on
@@ -113,6 +113,7 @@ inline PointerPolicy pointer_policy(InputMode mode, VirtualStylusMode setting, b
             return {true, true};
         case InputMode::Field:
         case InputMode::Shop:         // (its menu bar, beside the counter)
+        case InputMode::MenuBar:      // (the right stick takes the bar from the selector: MenuYield)
             return {false, field_needs_stylus};
         default:
             return {false, false};
@@ -120,8 +121,7 @@ inline PointerPolicy pointer_policy(InputMode mode, VirtualStylusMode setting, b
 }
 
 // On foot the buttons do it all only with Button actions on (off, or on a patched ROM, Link's items and the like may
-// need a touch) and Choices with D-pad on, whose selector works Phantom Hourglass's menu bars. (Spirit Tracks's bars
-// hold Link still: Unmapped, the pointer comes by itself.)
+// need a touch) and Choices with D-pad on, whose selector plays the menu bars.
 inline bool field_needs_stylus(bool button_actions, bool choices_with_dpad) {
     return !button_actions || !choices_with_dpad;
 }
@@ -142,7 +142,7 @@ struct PointerWant {
 
 inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g, VirtualStylusMode setting) {
     const PointerPolicy p = pointer_policy(classify_input_mode(s), setting, g.field_needs_stylus);
-    const bool held = !s.link_free && !s.at_block && !s.vehicle && g.settled;
+    const bool held = !s.link_free && !s.at_block && !s.vehicle && !s.menu_bar && g.settled;
     PointerWant w;
     w.needed = g.pointer_on && p.allow_auto && (s.main_menu || (!g.scene && (held || s.item_unmapped)));
     w.can_summon = g.pointer_on && p.allow_summon && g.live && !g.right_stick_taken;

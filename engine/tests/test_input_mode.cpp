@@ -102,6 +102,14 @@ void test_summon() {
     g.field_needs_stylus = true;
     check(pointer_want(foot, g, kFallback).can_summon, "Fallback, not all on the buttons: the right stick brings it");
     check(!pointer_want(foot, g, kOff).can_summon, "Off: not even then");
+    // An open menu bar is the selector's; the right stick may take it only where the pointer then comes.
+    InputModeSignals bar;
+    bar.menu_bar = true;
+    check(!pointer_want(bar, g, kFallback).needed && !pointer_want(bar, g, kAlways).needed, "a bar: no pointer by itself");
+    check(pointer_want(bar, g, kFallback).can_summon == pointer_policy(InputMode::Field, kFallback, true).allow_summon,
+          "a bar, Fallback: the right stick as on foot");
+    check(!pointer_want(bar, playing(), kFallback).can_summon && pointer_want(bar, playing(), kAlways).can_summon,
+          "a bar, all on the buttons: the right stick only with Always");
     g.right_stick_taken = true;
     check(!pointer_want(foot, g, kAlways).can_summon, "the right stick is the item's or the camera's");
     check(!field_needs_stylus(true, true), "Button actions and the selectors: no stylus on foot");
@@ -133,7 +141,7 @@ void test_every_combination() {
         for (unsigned i = 0; i < 13; i++) s.*signals[i] = bits >> i & 1;
         for (unsigned i = 0; i < 6; i++) g.*gates[i] = bits >> (13 + i) & 1;
         const bool needed = g.pointer_on && !g.scene &&
-                            ((!s.link_free && !s.at_block && !s.vehicle && g.settled) || s.item_unmapped);
+                            ((!s.link_free && !s.at_block && !s.vehicle && !s.menu_bar && g.settled) || s.item_unmapped);
         const bool summon = g.pointer_on && g.live && !g.right_stick_taken;
         const PointerWant a = pointer_want(s, g, kAlways), f = pointer_want(s, g, kFallback), o = pointer_want(s, g, kOff);
         always &= a.needed == needed && a.can_summon == summon;
