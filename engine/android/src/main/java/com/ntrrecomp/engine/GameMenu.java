@@ -1095,6 +1095,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("queued_switches", on).apply();
                 sendTrainOptions(prefs);
             });
+            toggleRow(list, "train.demon_avoid", null, prefs.getBoolean("demon_avoidance", false), on -> {
+                prefs.edit().putBoolean("demon_avoidance", on).apply();
+                sendTrainOptions(prefs);
+            });
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
             toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             final String[] songs = DsPad.SONG_LABELS;
@@ -1581,7 +1585,8 @@ final class GameMenu {
     static void sendTrainOptions(SharedPreferences prefs) {
         NativeInput.nativeSetTrainOptions((prefs.getBoolean("train_controls", true) ? 1 : 0)
                 | (prefs.getBoolean("reverse_detent", true) ? 2 : 0)
-                | (prefs.getBoolean("queued_switches", true) ? 4 : 0));
+                | (prefs.getBoolean("queued_switches", true) ? 4 : 0)
+                | (prefs.getBoolean("demon_avoidance", false) ? 8 : 0));
     }
 
     // ---- STATES -----------------------------------------------------------------------------------------------------

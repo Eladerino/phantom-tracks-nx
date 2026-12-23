@@ -119,6 +119,8 @@ final class MenuRows {
         add("train.queue", GAME, MAIN, "", "Choose switch ahead", TOGGLE,
                 "Left or Right before a fork picks its branch: the switch is slid when it comes up (USA release; "
                         + "elsewhere at once).", false, ST, "");
+        add("train.demon_avoid", GAME, MAIN, "", "Demon Train avoidance", TOGGLE,
+                "When auto-routing, avoid segments occupied by a Demon Train and prompt to re-route.", false, ST, "");
         add("flute.duet", GAME, MAIN, "SPIRIT FLUTE", "Auto Duet", TOGGLE,
                 "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
                         + "the same switch.", false, ST, "");

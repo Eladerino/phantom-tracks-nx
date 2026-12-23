@@ -114,6 +114,7 @@ st GAME main game.master_volume choice Master volume
 st GAME main train.controls toggle Train button controls
 st GAME main train.detent toggle Stop before reverse
 st GAME main train.queue toggle Choose switch ahead
+st GAME main train.demon_avoid toggle Demon Train avoidance
 st GAME main flute.duet toggle Auto Duet
 st GAME main flute.blow toggle Auto Blow
 st GAME main flute.song stepper Play a song

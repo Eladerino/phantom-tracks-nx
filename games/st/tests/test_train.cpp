@@ -380,6 +380,78 @@ static void test_left_handed() {
     CHECK(p.first.x==kSwitchLeftX && p.last.x==kSwitchRightX);
 }
 
+// Auto-router: auto-inject planned switch_dir, manual override recalculation/cancel, Demon Train prompt & reroute, HUD state.
+static void test_auto_router() {
+    const auto& g = st::track::world_graph();
+    const auto all = st::track::TrackUnlockMask::all_unlocked();
+
+    Train t;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+
+    // Route Aboda(0) -> Forest Temple(5) starting on edge 0 (+1).
+    CHECK(t.set_route(&g, all, /*start_edge=*/0, /*heading=*/+1, /*dest=*/5));
+    CHECK(t.route_active());
+    CHECK(t.route_hud().active && t.route_hud().destination == "Forest Temple");
+    CHECK(t.route_hud().next_turn == -1);
+    CHECK(!t.route_hud().reroute_prompt);
+
+    // Before pre-queue progress: no auto-injected switch yet.
+    Readback rb;
+    rb.valid = true, rb.gear = kSlow, rb.segment = 0, rb.heading = +1, rb.progress = 0.2f;
+    t.step(none(), rb, seq, look);
+    CHECK(t.queued_switch() == 0);
+
+    // Crossing pre-queue progress injects the planned switch (-1 Left) into queued_.
+    rb.progress = kPreQueueProgress + 0.05f;
+    t.step(none(), rb, seq, look);
+    CHECK(t.queued_switch() == -1);
+
+    // When the fork handle comes up, the queued switch slides automatically.
+    rb.switch_shown = true;
+    t.step(none(), rb, seq, look);
+    CHECK(seq.busy());
+    Played p = play(seq);
+    CHECK(p.first.x == kSwitchRightX && p.last.x == kSwitchLeftX);
+
+    // Advancing onto exit edge 1 moves route to the next step (junction 11).
+    rb.switch_shown = false, rb.segment = 1, rb.progress = 0.1f;
+    t.step(none(), rb, seq, look);
+    CHECK(t.route_active() && t.route_steps_remaining() == 1);
+
+    // Demon Train avoidance: default OFF -> no prompt even if Demon Train is on route edge 6.
+    rb.demon_edges = {6};
+    t.step(none(), rb, seq, look);
+    CHECK(!t.route_hud().reroute_prompt);
+
+    // Enable Demon Train avoidance -> flags reroute_prompt.
+    t.options().demon_avoidance = true;
+    t.step(none(), rb, seq, look);
+    CHECK(t.route_hud().reroute_prompt);
+
+    // Dark Realm detour test with reroute().
+    Train dt;
+    dt.options().demon_avoidance = true;
+    CHECK(dt.set_route(&g, all, 400, +1, 401));
+    CHECK(dt.route_hud().next_turn == -1);
+    Readback drb;
+    drb.valid = true, drb.gear = kSlow, drb.segment = 400, drb.heading = +1, drb.progress = 0.2f;
+    drb.demon_edges = {401};
+    dt.step(none(), drb, seq, look);
+    CHECK(dt.route_hud().reroute_prompt);
+    CHECK(dt.reroute());
+    CHECK(!dt.route_hud().reroute_prompt);
+    CHECK(dt.route_hud().next_turn == +1);  // detours via Dark Shrine (edge 402)
+
+    // Manual override on a dead-end branch cancels cleanly when no alternate route exists.
+    Train mo;
+    CHECK(mo.set_route(&g, all, 0, +1, 5));
+    Readback mrb;
+    mrb.valid = true, mrb.gear = kSlow, mrb.segment = 0, mrb.heading = +1, mrb.progress = 0.2f;
+    mo.step(sw(+1), mrb, seq, look);  // overrides onto Rabbitland dead-end branch
+    CHECK(!mo.route_active());
+}
+
 int main() {
     test_gear_steps();
     test_gear_quick_presses();
@@ -393,6 +465,7 @@ int main() {
     test_read();
     test_overhaul();
     test_left_handed();
+    test_auto_router();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

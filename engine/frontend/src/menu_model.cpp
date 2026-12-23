@@ -259,6 +259,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                       "Prepara el siguiente desvío antes de llegar: el tren lo toma al pasar."));
         if (!on) r.reason = tr("Needs Train button controls.", "Requiere Controles del tren con botones.");
         out.push_back(std::move(r));
+        r = toggle(kRowTrainDemon, "train.demon_avoid", tr("Demon Train avoidance", "Evitar Tren Diabólico"),
+                   (s.train & 8) != 0,
+                   tr("When auto-routing, avoid segments occupied by a Demon Train and prompt to re-route.",
+                      "Al trazar ruta automática, evita tramos con un Tren Diabólico y sugiere recalcular."));
+        if (!on) r.reason = tr("Needs Train button controls.", "Requiere Controles del tren con botones.");
+        out.push_back(std::move(r));
         r = toggle(kRowAutoDuet, "flute.duet", tr("Auto Duet", "Dueto automático"), s.auto_duet,
                    tr("In a duet with a Lokomo, the Spirit Flute plays your part by itself.",
                       "En un dueto con un Lokomo, la Flauta Terrenal toca tu parte sola."));
@@ -1012,6 +1018,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowTrainQueue:
             if (!(s.train & 1)) return MenuResult::None;
             s.train = (s.train & ~4) | (c == 1 ? 4 : 0);
+            break;
+        case kRowTrainDemon:
+            if (!(s.train & 1)) return MenuResult::None;
+            s.train = (s.train & ~8) | (c == 1 ? 8 : 0);
             break;
         case kRowAutoDuet: s.auto_duet = c == 1; break;
         case kRowAutoBlow: s.auto_blow = c == 1; break;

@@ -64,6 +64,164 @@ void Train::reset() {
     cue_frames_ = 0;
     queued_ = 0;
     whistle_ = looking_ = readback_ = pending_whistle_ = pending_route_ = pending_menu_ = touch_down_ = false;
+    clear_route();
+}
+
+void Train::clear_route() {
+    route_active_ = false;
+    route_ = {};
+    route_step_idx_ = 0;
+    route_hud_ = {};
+    last_demon_edges_.clear();
+}
+
+void Train::refresh_route_hud() {
+    if (!route_active_ || !route_graph_) {
+        route_hud_.active = false;
+        route_hud_.next_turn = 0;
+        return;
+    }
+    route_hud_.active = true;
+    route_hud_.dest_station = route_.dest_station;
+    if (const auto* dn = route_graph_->find_node(route_.dest_station)) {
+        route_hud_.destination = dn->name;
+    } else {
+        route_hud_.destination.clear();
+    }
+    route_hud_.next_turn =
+        (route_step_idx_ < route_.steps.size()) ? route_.steps[route_step_idx_].switch_dir : 0;
+}
+
+bool Train::set_route(const st::track::TrackGraph* graph, const st::track::TrackUnlockMask& unlocked, int start_edge,
+                      int heading, int dest_station, const std::vector<int>& blocked_edges) {
+    if (!graph) {
+        clear_route();
+        return false;
+    }
+    route_graph_ = graph;
+    route_unlocked_ = unlocked;
+    const auto r = st::track::find_route(*graph, unlocked, start_edge, heading, dest_station, blocked_edges);
+    if (!r.found) {
+        clear_route();
+        return false;
+    }
+    route_ = r;
+    route_active_ = true;
+    route_step_idx_ = 0;
+    last_segment_ = start_edge;
+    last_heading_ = heading;
+    route_hud_.reroute_prompt = false;
+    route_hud_.off_route = false;
+    refresh_route_hud();
+    return true;
+}
+
+bool Train::reroute() {
+    if (!route_active_ || !route_graph_ || last_segment_ < 0) return false;
+    const std::vector<int> blocked = options_.demon_avoidance ? last_demon_edges_ : std::vector<int>{};
+    const auto r = st::track::find_route(*route_graph_, route_unlocked_, last_segment_, last_heading_,
+                                         route_.dest_station, blocked);
+    if (!r.found) {
+        route_hud_.off_route = true;
+        route_hud_.reroute_prompt = false;
+        return false;
+    }
+    route_ = r;
+    route_step_idx_ = 0;
+    queued_ = 0;
+    route_hud_.reroute_prompt = false;
+    route_hud_.off_route = false;
+    refresh_route_hud();
+    return true;
+}
+
+void Train::update_route_state(const ntr::VehicleIntent& in, const Readback& rb) {
+    if (rb.segment >= 0) {
+        last_segment_ = rb.segment;
+        if (rb.heading != 0) last_heading_ = rb.heading;
+    }
+    last_demon_edges_ = rb.demon_edges;
+    if (!route_active_ || !route_graph_) return;
+
+    // Detect if the train has arrived at the destination station.
+    if (rb.segment >= 0 && !route_.edges.empty() && rb.segment == route_.edges.back() && rb.progress >= 0.95f) {
+        clear_route();
+        return;
+    }
+
+    // Advance step index when the train moves onto the exit edge of the current planned junction.
+    while (route_step_idx_ < route_.steps.size()) {
+        const auto& st = route_.steps[route_step_idx_];
+        if (rb.segment == st.exit_edge) {
+            route_step_idx_++;
+        } else {
+            break;
+        }
+    }
+
+    // Demon Train avoidance check: flag reroute_prompt when a Demon Train occupies a remaining route edge.
+    bool demon_on_route = false;
+    if (options_.demon_avoidance && !rb.demon_edges.empty()) {
+        size_t start_idx = 0;
+        if (rb.segment >= 0) {
+            for (size_t i = 0; i < route_.edges.size(); ++i) {
+                if (route_.edges[i] == rb.segment) {
+                    start_idx = i;
+                    break;
+                }
+            }
+        }
+        for (int de : rb.demon_edges) {
+            for (size_t i = start_idx; i < route_.edges.size(); ++i) {
+                if (de == route_.edges[i]) {
+                    demon_on_route = true;
+                    break;
+                }
+            }
+            if (demon_on_route) break;
+        }
+    }
+    route_hud_.reroute_prompt = demon_on_route;
+
+    // Manual switch override: if the player explicitly overrides a planned junction direction,
+    // recalculate from the chosen branch (or cancel cleanly if no path exists).
+    if (in.switch_dir != 0 && route_step_idx_ < route_.steps.size()) {
+        const auto& next_step = route_.steps[route_step_idx_];
+        if (in.switch_dir != next_step.switch_dir) {
+            const int alt_edge =
+                route_graph_->junction_exit_for(next_step.junction_id, next_step.entry_edge, in.switch_dir);
+            if (alt_edge >= 0) {
+                const auto* ae = route_graph_->find_edge(alt_edge);
+                const int alt_heading = (ae && ae->node_a == next_step.junction_id) ? +1 : -1;
+                const std::vector<int> blocked = options_.demon_avoidance ? rb.demon_edges : std::vector<int>{};
+                const auto r = st::track::find_route(*route_graph_, route_unlocked_, alt_edge, alt_heading,
+                                                     route_.dest_station, blocked);
+                if (r.found) {
+                    route_ = r;
+                    route_step_idx_ = 0;
+                } else {
+                    clear_route();
+                    return;
+                }
+            } else {
+                clear_route();
+                return;
+            }
+        }
+    }
+
+    // Auto-inject the planned switch_dir into queued_ when approaching the next junction.
+    if (queued_ == 0 && !in.switch_dir && route_step_idx_ < route_.steps.size()) {
+        const auto& next_step = route_.steps[route_step_idx_];
+        const bool approaching =
+            rb.switch_shown ||
+            (rb.segment == next_step.entry_edge && rb.progress >= kPreQueueProgress);
+        if (approaching) {
+            queued_ = next_step.switch_dir;
+        }
+    }
+
+    refresh_route_hud();
 }
 
 void Train::start(ntr::TouchSeq& seq) {
@@ -129,6 +287,7 @@ void Train::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq
     // The rail switch: asked for any time, slid when its handle is up (read back), else at once. The drag starts on
     // the far side, so it moves the handle wherever it is (already that way: it does nothing).
     if (in.switch_dir) queued_ = (in.switch_dir == queued_) ? 0 : in.switch_dir;  // (the same way again: cancelled)
+    update_route_state(in, rb);
     const bool slide_now = !options_.queued_switches || !rb.valid || rb.switch_shown;
     if (queued_ && slide_now && !seq.busy()) {
         start(seq);

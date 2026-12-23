@@ -98,6 +98,7 @@
 #include "st_stick.hpp"
 #include "st_hooks.hpp"
 #include "st_text.hpp"
+#include "st_track_graph.hpp"
 #include "st_train.hpp"
 #include "st_block.hpp"
 #include "st_shop.hpp"
@@ -388,7 +389,7 @@ struct Settings {
     int aim_speed = 2;  // the item-aware aiming's speed (drawing a path, moving the reticle): 0..4, 2 the middle
     int item_hold = 0;  // L / R and the item: 0 held while they are held, 1 a press holds it ready until the next (ItemHold)
     bool pad_play = true;  // Button actions: the D-pad controls on the field, the pointer elsewhere (st_actions.hpp)
-    int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches
+    int train = 7;         // the train's controls (st_train.hpp), bits: 1 on, 2 the reverse detent, 4 queued switches, 8 demon train avoidance
     bool auto_duet = false;  // the Spirit Flute plays the player's part of a Lokomo duet (st_hooks.hpp)
     bool auto_blow = true;   // holding the flute's pipes blows by itself (st_hooks.hpp): no microphone needed
     int zelda_move = 0;      // Phantom Zelda (st_zelda.hpp): 0 Drawn path (the DS's), 1 Free move
@@ -490,6 +491,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "zelda_move") s.zelda_move = std::clamp(std::atoi(v.c_str()), 0, 1);
         else if (k == "reverse_detent") s.train = (s.train & ~2) | (v == "1" ? 2 : 0);
         else if (k == "queued_switches") s.train = (s.train & ~4) | (v == "1" ? 4 : 0);
+        else if (k == "demon_avoidance") s.train = (s.train & ~8) | (v == "1" ? 8 : 0);
         else if (k == "pad_mode") s.pad_mode = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "pointer_speed") s.pointer_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "choice_select") s.choice_select = v != "0";
@@ -578,6 +580,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "zelda_move=" << s.zelda_move << "\n";
     f << "reverse_detent=" << ((s.train >> 1) & 1) << "\n";
     f << "queued_switches=" << ((s.train >> 2) & 1) << "\n";
+    f << "demon_avoidance=" << ((s.train >> 3) & 1) << "\n";
     f << "pad_mode=" << s.pad_mode << "\n";
     f << "pointer_speed=" << s.pointer_speed << "\n";
     f << "choice_select=" << (s.choice_select ? 1 : 0) << "\n";
@@ -1497,6 +1500,30 @@ public:
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on && !train_driving && seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+        if (train_on && train_map) {
+            if (!rail_picker_.is_open()) {
+                const st::track::TrackUnlockMask unlock =
+                    st::track::read_unlock_mask([this](uint32_t a) { return rt_->peek32(a); });
+                rail_picker_.open(st::track::world_graph(), unlock, st::track::Realm::Forest);
+            }
+            if (pressed & (ntr::KeyRight | ntr::KeyDown)) rail_picker_.move(+1);
+            if (pressed & (ntr::KeyLeft | ntr::KeyUp)) rail_picker_.move(-1);
+            if (pressed & ntr::KeyA) {
+                const int dest = rail_picker_.confirm();
+                if (dest >= 0) {
+                    const st::track::TrackUnlockMask unlock =
+                        st::track::read_unlock_mask([this](uint32_t a) { return rt_->peek32(a); });
+                    const auto rb =
+                        st::train::read(st::train::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+                    const int start_seg = rb.segment >= 0 ? rb.segment : 0;
+                    const int heading = rb.heading != 0 ? rb.heading : +1;
+                    train_.set_route(&st::track::world_graph(), unlock, start_seg, heading, dest,
+                                     train_.options().demon_avoidance ? rb.demon_edges : std::vector<int>{});
+                }
+            }
+        } else if (rail_picker_.is_open()) {
+            rail_picker_.close();
+        }
         if (train_driving) {
             train_gone_ = 0;
             vraw_.buttons |= train_buttons;
@@ -1521,6 +1548,7 @@ public:
             const int opts = s_.train.load();
             train_.options().reverse_detent = (opts & 2) != 0;
             train_.options().queued_switches = (opts & 4) != 0;
+            train_.options().demon_avoidance = (opts & 8) != 0;
             {  // the save's handedness, from the drawn lever (st_train.hpp): kept until a clear frame says otherwise
                 std::vector<ntr::ObjRect> objs; uint32_t oseq = 0;
                 st::touch_objs(1, objs, oseq);
@@ -2044,20 +2072,32 @@ private:
         ntr::VehicleDraw d;
         if (!s_.vtouch.drawn(d) || d.layout.find(ntr::ZoneKind::ThrottleRail) < 0) {
             // No controls drawn (the train's picture is the stylus): a pad or keys still get their cues.
-            if (!on_train_ || (!train_hud_.queued_switch && !train_hud_.reverse_armed)) return;
+            const st::train::RouteHud rh = train_.route_hud();
+            if (!on_train_ || (!train_hud_.queued_switch && !train_hud_.reverse_armed && !rh.active)) return;
             int w = 0, h = 0;
             SDL_GetWindowSizeInPixels(window_, &w, &h);
-            const std::string t = train_hud_.queued_switch
-                                      ? (train_hud_.queued_switch < 0 ? "SWITCH LEFT" : "SWITCH RIGHT")
-                                      : "DOWN: REVERSE";
+            std::string t;
+            uint32_t accent = 0xFFE8B84Bu;
+            if (train_hud_.queued_switch) {
+                t = train_hud_.queued_switch < 0 ? "SWITCH LEFT" : "SWITCH RIGHT";
+            } else if (train_hud_.reverse_armed) {
+                t = "DOWN: REVERSE";
+                accent = 0xFFFF8A7Au;
+            } else if (rh.reroute_prompt) {
+                t = rh.destination + " | DEMON AHEAD: RE-ROUTE";
+                accent = 0xFFFF8A7Au;
+            } else {
+                t = rh.destination;
+                if (rh.next_turn < 0) t += " | NEXT: LEFT";
+                else if (rh.next_turn > 0) t += " | NEXT: RIGHT";
+            }
             // The touch controls' own look ("chart and rail", touch_zones.cpp): a navy pill, brass for a
-            // switch chosen ahead, the danger colour for reverse.
+            // switch chosen ahead or route guidance, the danger colour for reverse / Demon Train warning.
             float px = std::clamp(float(h) * 0.030f, 16.0f, 40.0f);
             if (const float room = float(w) - 24.0f, need = ntr::ui_text_width(px, t) + px * 1.4f; need > room && need > 0)
                 px *= room / need;
             const float bw = ntr::ui_text_width(px, t) + px * 1.4f, bh = px * 1.8f;
             const ntr::Rect box{(float(w) - bw) / 2, float(h) - bh - px * 0.6f, bw, bh};
-            const uint32_t accent = train_hud_.queued_switch ? 0xFFE8B84Bu : 0xFFFF8A7Au;
             gl_->round_rect(box, std::clamp(0.16f * bh, 6.0f, 22.0f), 0xE6121A22u);
             gl_->round_rect(box, std::clamp(0.16f * bh, 6.0f, 22.0f), accent, std::clamp(0.045f * bh, 2.5f, 5.0f));
             gl_->ui_text(box.x + bw / 2, box.y + bh / 2, px, t, accent, 1);
@@ -2985,6 +3025,7 @@ private:
     int last_zelda_steering_ = -1;
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     st::train::Train train_;        // the train's controls (st_train.hpp)
+    st::track::RailMapPicker rail_picker_;  // Rail Map destination picker (st_track_graph.hpp)
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
     int train_gone_ = 0;            // frames off the train (a flicker does not reset it)
@@ -5787,7 +5828,7 @@ int main(int argc, char** argv) {
             settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::prompt_style.exchange(-1); want >= 0 && want != settings.prompt_style)
             settings.prompt_style = want, changed = true;
-        if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
+        if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 15, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;
         if (const int want = ntr::pad::aim_speed.exchange(-1); want >= 0 && want <= 4) settings.aim_speed = want, changed = true;

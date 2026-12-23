@@ -215,8 +215,13 @@ add_executable(test_touch_zones ${NTR_ENGINE_DIR}/tests/test_touch_zones.cpp ${N
 target_include_directories(test_touch_zones PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME touch_zones COMMAND test_touch_zones)
 
+# The track graph and shortest-path auto-router (frontend/src/st_track_graph.cpp).
+add_executable(test_track_graph test_track_graph.cpp ${NTR_GAME_DIR}/frontend/src/st_track_graph.cpp)
+target_include_directories(test_track_graph PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME track_graph COMMAND test_track_graph)
+
 # The train's controls (frontend/src/st_train.cpp): gears with the reverse detent, the queued switch, the whistle, the view.
-add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_GAME_DIR}/frontend/src/st_track_graph.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_train PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME train COMMAND test_train)
 add_executable(test_vehicle_binds ${NTR_ENGINE_DIR}/tests/test_vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
