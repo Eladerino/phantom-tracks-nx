@@ -1548,9 +1548,10 @@ public:
         last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
-        pin.item = item || (pad_play && train), pin.wide_extra = bot_extra;
+        // (driving, B and the right stick are the train's; on its rail map B is the back arrow and the stick the pointer's)
+        pin.item = item || (pad_play && train_driving), pin.wide_extra = bot_extra;
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;
-        if (live && !train) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
+        if (live && !train_driving) pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         pointer_.set_speed(s_.pointer_speed.load());
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);

@@ -11,6 +11,7 @@ void draw_reticle(GlPresenter& gl, const Rect& bottom, int extra, float x, float
     float cx = 0, cy = 0;
     from_ds(bottom, extra, x, y, cx, cy);
     const float u = std::max(1.0f, bottom.h / 192.0f);  // one DS pixel
+    keep_inside(bottom, 6.0f * u, cx, cy);  // (at the very edge too: the whole mark is seen)
     auto ring = [&](float r, float t, uint32_t argb) {
         gl.fill({cx - r, cy - r, 2 * r, t}, argb);
         gl.fill({cx - r, cy + r - t, 2 * r, t}, argb);
