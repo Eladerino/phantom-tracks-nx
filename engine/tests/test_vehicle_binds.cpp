@@ -40,12 +40,13 @@ static void test_defaults() {
     // The ship: its own, Fire on A (the bottom face button) and F, Jump on the left one and Space, the chart on the
     // top one and R.
     const VehicleBinds b = default_vehicle_binds(VehicleSet::Boat);
-    CHECK(vehicle_action_count(VehicleSet::Boat) == 5);
+    CHECK(vehicle_action_count(VehicleSet::Boat) == 7);
+    CHECK(vehicle_key_bits(b, VehicleSet::Boat, 80) == kVbSteerLeft && vehicle_key_bits(b, VehicleSet::Boat, 79) == kVbSteerRight);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadSouth) == kVbFire);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadEast) == 0);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadWest) == kVbJump);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadNorth) == kVbMap);
-    CHECK(vehicle_binds_string(b, VehicleSet::Boat) == "none:82,none:81,west:44,south:9,north:21");
+    CHECK(vehicle_binds_string(b, VehicleSet::Boat) == "none:82,none:81,west:44,south:9,north:21,none:80,none:79");
     CHECK(vehicle_action_of_pad(t, VehicleSet::Train, kPadWest) == 4);
     CHECK(vehicle_action_of_pad(t, VehicleSet::Train, kPadSouth) == 5);
     CHECK(vehicle_action_of_pad(t, VehicleSet::Train, kPadNorth) == 6);
@@ -77,7 +78,7 @@ static void test_bind() {
     CHECK(!bind_vehicle_pad(t, VehicleSet::Train, 0, kPadRightStick));  // (reserved: R3 blows)
     CHECK(!bind_vehicle_pad(t, VehicleSet::Train, 7, kPadSouth));       // (no eighth action)
     CHECK(!bind_vehicle_key(t, VehicleSet::Train, 0, 0));
-    CHECK(!bind_vehicle_pad(t, VehicleSet::Boat, 5, kPadSouth));        // (the ship has five)
+    CHECK(!bind_vehicle_pad(t, VehicleSet::Boat, 7, kPadSouth));        // (the ship has seven)
     // The train's and the ship's are apart.
     const VehicleBinds b = default_vehicle_binds(VehicleSet::Boat);
     CHECK(vehicle_pad_bits(b, VehicleSet::Boat, kPadUp) == 0);

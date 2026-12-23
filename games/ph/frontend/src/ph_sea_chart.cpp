@@ -2,205 +2,159 @@
 
 #include <algorithm>
 #include <cmath>
+#include <queue>
 
 namespace ph::seachart {
 
 namespace {
-
-// Canonical Phantom Hourglass islands per Sea Chart quadrant (course ids from zeldaret/ph docs/courses.md).
-// Chart coordinates are approximate DS touch-screen positions (0..255 x 0..191) within each quadrant map.
-// World coordinates are normalized sea coordinates matching ph_sailing::Config bounds (-128..128).
-constexpr Island kIslands[] = {
-    // SW Quadrant (kChartSW)
-    {0,  11, Quadrant::SW, "Mercay Island",     176, 128, -24.0f,  52.0f, 8.0f},
-    {1,  13, Quadrant::SW, "Isle of Ember",     206,  62,  -8.0f,  20.0f, 6.5f},
-    {2,  19, Quadrant::SW, "Cannon Island",     108,  72, -62.0f,  26.0f, 6.0f},
-    {3,  12, Quadrant::SW, "Molida Island",      58, 122, -90.0f,  50.0f, 7.0f},
-    {4,  23, Quadrant::SW, "Spirit Island",      52,  46, -94.0f,  12.0f, 5.0f},
-
-    // NW Quadrant (kChartNW)
-    {5,  14, Quadrant::NW, "Isle of Gust",      172, 134, -26.0f, -24.0f, 7.0f},
-    {6,  20, Quadrant::NW, "Bannan Island",     116,  86, -58.0f, -52.0f, 7.0f},
-    {7,  22, Quadrant::NW, "Zauz's Island",      64,  64, -88.0f, -68.0f, 6.0f},
-    {8,  26, Quadrant::NW, "Uncharted Island",   78, 138, -80.0f, -22.0f, 6.0f},
-
-    // SE Quadrant (kChartSE)
-    {9,  16, Quadrant::SE, "Goron Island",       72,  76,  42.0f,  28.0f, 7.5f},
-    {10, 15, Quadrant::SE, "Isle of Frost",     184, 124,  92.0f,  54.0f, 8.0f},
-    {11, 24, Quadrant::SE, "Harrow Island",     142,  60,  70.0f,  18.0f, 5.5f},
-    {12, 27, Quadrant::SE, "Dee Ess Island",     82, 146,  46.0f,  66.0f, 6.5f},
-
-    // NE Quadrant (kChartNE)
-    {13, 21, Quadrant::NE, "Isle of the Dead",   76, 136,  44.0f, -24.0f, 7.0f},
-    {14, 17, Quadrant::NE, "Isle of Ruins",     182,  72,  92.0f, -62.0f, 8.5f},
-    {15, 25, Quadrant::NE, "Maze Island",       128, 126,  64.0f, -30.0f, 6.5f},
+constexpr Harbour kHarbours[] = {
+    {0, "Molida Island", 51, 118},   {0, "Spirit Island", 55, 165},  {0, "Cannon Island", 168, 127},
+    {0, "Isle of Ember", 199, 172},  {0, "Mercay Island", 205, 75},
+    {1, "Bannan Island", 121, 27},   {1, "Isle of Gust", 137, 133},  {1, "Zauz's Island", 175, 45},
+    {1, "Uncharted Island", 195, 98},
+    {2, "Goron Island", 82, 154},    {2, "Harrow Island", 90, 49},   {2, "Dee Ess Island", 156, 163},
+    {2, "Isle of Frost", 201, 57},
+    {3, "Isle of Ruins", 94, 108},   {3, "Maze Island", 119, 26},    {3, "Isle of the Dead", 183, 63},
 };
-
-constexpr int kIslandCount = int(sizeof(kIslands) / sizeof(kIslands[0]));
-
 }  // namespace
 
-const char* quadrant_name(Quadrant q) {
-    switch (q) {
-        case Quadrant::SW: return "SW";
-        case Quadrant::NW: return "NW";
-        case Quadrant::SE: return "SE";
-        case Quadrant::NE: return "NE";
-    }
-    return "SW";
-}
+std::span<const Harbour> harbours() { return kHarbours; }
 
-const Island* island_table(int& count) {
-    count = kIslandCount;
-    return kIslands;
-}
-
-const Island* find_island(int id) {
-    if (id < 0 || id >= kIslandCount) return nullptr;
-    return &kIslands[id];
-}
-
-std::vector<ph::sailing::Obstacle> island_obstacles() {
-    std::vector<ph::sailing::Obstacle> obs;
-    obs.reserve(kIslandCount);
-    for (int i = 0; i < kIslandCount; ++i) {
-        obs.push_back({kIslands[i].world_x, kIslands[i].world_z, kIslands[i].land_radius});
-    }
-    return obs;
-}
-
-const Island* hit_test_island(uint8_t chart_mask, Quadrant active_quadrant, int ds_x, int ds_y, int max_dist_px) {
-    if (!is_quadrant_unlocked(chart_mask, active_quadrant)) return nullptr;
-    const Island* best = nullptr;
-    float best_d = float(max_dist_px);
-    for (int i = 0; i < kIslandCount; ++i) {
-        if (kIslands[i].quadrant != active_quadrant) continue;
-        const float d = std::hypot(float(ds_x - kIslands[i].chart_x), float(ds_y - kIslands[i].chart_y));
-        if (d <= best_d) {
-            best_d = d;
-            best = &kIslands[i];
-        }
+int harbour_at(int sea, float x, float y) {
+    int best = -1;
+    float near = float(kReach) + 0.01f;
+    for (int i = 0; i < int(std::size(kHarbours)); i++) {
+        const Harbour& h = kHarbours[i];
+        const float d = std::hypot(float(h.x) - x, float(h.y) - y);
+        if (h.sea == sea && d < near) near = d, best = i;
     }
     return best;
 }
 
-void Picker::reset() {
-    draw_notes_ = false;
-    selected_id_ = -1;
-    tracking_press_ = false;
-    dragging_ = false;
-    down_x_ = 0;
-    down_y_ = 0;
+int next_harbour(int sea, float x, float y, int dir) {
+    int first = -1, last = -1;
+    for (int i = 0; i < int(std::size(kHarbours)); i++)
+        if (kHarbours[i].sea == sea) last = i, first = first < 0 ? i : first;
+    if (first < 0) return -1;
+    if (const int at = harbour_at(sea, x, y); at >= 0)
+        return dir > 0 ? (at == last ? first : at + 1) : (at == first ? last : at - 1);
+    // (from between two: the nearest that way)
+    int best = dir > 0 ? first : last;
+    for (int i = first; i <= last; i++)
+        if (dir > 0 ? float(kHarbours[i].x) > x : float(kHarbours[i].x) < x) {
+            best = i;
+            if (dir > 0) break;
+        }
+    return best;
 }
 
-std::vector<const Island*> Picker::unlocked_in(uint8_t chart_mask, Quadrant q) const {
-    std::vector<const Island*> out;
-    if (!is_quadrant_unlocked(chart_mask, q)) return out;
-    for (int i = 0; i < kIslandCount; ++i) {
-        if (kIslands[i].quadrant == q) out.push_back(&kIslands[i]);
+void Water::build(const uint32_t* px, int stride) {
+    std::vector<uint8_t> land(size_t(kW * kH), 0);
+    for (int y = 0; y < 192; y++)
+        for (int x = 0; x < 256; x++) {
+            // (the paper's edge is torn and scrolled: no land there)
+            if (x < 10 || x > 245 || y < 10 || y > 181) continue;
+            const uint32_t c = px[y * stride + x];
+            const int r = int(c >> 16 & 255), g = int(c >> 8 & 255), b = int(c & 255);
+            if (g >= b + 8 || std::abs(r - b) < 18 || r > b) land[size_t(y / 2 * kW + x / 2)] = 1;  // green, grey, brown
+        }
+    open_.assign(size_t(kW * kH), 0);
+    for (int y = 4; y < kH - 4; y++)
+        for (int x = 4; x < kW - 4; x++) {
+            bool ok = true;
+            for (int v = -kClear; v <= kClear && ok; v++)
+                for (int u = -kClear; u <= kClear && ok; u++) ok = !land[size_t((y + v) * kW + x + u)];
+            open_[size_t(y * kW + x)] = ok;
+        }
+}
+
+bool Water::open(int x, int y) const { return known() && x >= 0 && y >= 0 && cell(x / 2, y / 2); }
+
+bool Water::line(int ax, int ay, int bx, int by) const {
+    const int n = std::max({std::abs(bx - ax), std::abs(by - ay), 1}) * 2;
+    for (int i = 0; i <= n; i++)
+        if (!cell(int(std::lround(ax + (bx - ax) * double(i) / n)), int(std::lround(ay + (by - ay) * double(i) / n))))
+            return false;
+    return true;
+}
+
+std::vector<Point> Water::way(Point from, Point to) const {
+    if (!known()) return {};
+    // (a harbour, or the ship beside one, is close to land: the nearest open water)
+    const auto nearest = [&](Point p) {
+        int best = -1;
+        float near = 1e9f;
+        for (int y = 0; y < kH; y++)
+            for (int x = 0; x < kW; x++)
+                if (const float d = std::hypot(float(x) * 2 + 1 - p.x, float(y) * 2 + 1 - p.y); cell(x, y) && d < near)
+                    near = d, best = y * kW + x;
+        return near < 24 ? best : -1;
+    };
+    const int a = nearest(from), b = nearest(to);
+    if (a < 0 || b < 0) return {};
+    std::vector<float> cost(size_t(kW * kH), 1e9f);
+    std::vector<int> prev(size_t(kW * kH), -1);
+    using Item = std::pair<float, int>;
+    std::priority_queue<Item, std::vector<Item>, std::greater<>> todo;
+    cost[size_t(a)] = 0, todo.push({0, a});
+    while (!todo.empty()) {
+        const auto [c, at] = todo.top();
+        todo.pop();
+        if (at == b) break;
+        if (c > cost[size_t(at)]) continue;
+        const int x = at % kW, y = at / kW;
+        for (int v = -1; v <= 1; v++)
+            for (int u = -1; u <= 1; u++) {
+                if ((!u && !v) || !cell(x + u, y + v) || !cell(x + u, y) || !cell(x, y + v)) continue;
+                const int to_i = (y + v) * kW + x + u;
+                const float n = c + (u && v ? 1.41421356f : 1.0f);
+                if (n < cost[size_t(to_i)]) cost[size_t(to_i)] = n, prev[size_t(to_i)] = at, todo.push({n, to_i});
+            }
     }
+    if (cost[size_t(b)] >= 1e9f) return {};
+    std::vector<int> cells;
+    for (int at = b; at >= 0; at = prev[size_t(at)]) cells.push_back(at);
+    std::reverse(cells.begin(), cells.end());
+    // Straight wherever it can be.
+    std::vector<Point> bends{from};
+    for (size_t i = 0; i < cells.size();) {
+        bends.push_back({float(cells[i] % kW) * 2 + 1, float(cells[i] / kW) * 2 + 1});
+        size_t j = cells.size() - 1;
+        while (j > i + 1 && !line(cells[i] % kW, cells[i] / kW, cells[j] % kW, cells[j] / kW)) j--;
+        if (i == cells.size() - 1) break;
+        i = std::max(i + 1, j);
+    }
+    bends.push_back(to);
+    // A point every few pixels, as the game's own routes have.
+    float length = 0;
+    for (size_t i = 1; i < bends.size(); i++) length += std::hypot(bends[i].x - bends[i - 1].x, bends[i].y - bends[i - 1].y);
+    const float gap = std::max(3.0f, length / float(sailing::kRoutePoints - int(bends.size()) - 2));
+    std::vector<Point> out{from};
+    for (size_t i = 1; i < bends.size(); i++) {
+        const Point p = bends[i - 1], q = bends[i];
+        const float d = std::hypot(q.x - p.x, q.y - p.y);
+        if (d < 0.5f) continue;
+        const int n = std::max(1, int(d / gap));
+        for (int k = 1; k <= n; k++) out.push_back({p.x + (q.x - p.x) * float(k) / float(n), p.y + (q.y - p.y) * float(k) / float(n)});
+    }
+    if (out.size() < 2) out.push_back(to);
+    // (the game's ship ends its route a point early: one more, past the harbour, takes it all the way in)
+    const Point q = out.back();
+    size_t before = out.size() - 2;
+    while (before > 0 && std::hypot(q.x - out[before].x, q.y - out[before].y) < 6) before--;
+    const Point p = out[before];
+    const float d = std::max(0.1f, std::hypot(q.x - p.x, q.y - p.y));
+    out.push_back({q.x + (q.x - p.x) / d * kPast, q.y + (q.y - p.y) / d * kPast});
     return out;
 }
 
-void Picker::ensure_selection(const std::vector<const Island*>& list) {
-    if (list.empty()) {
-        selected_id_ = -1;
-        return;
-    }
-    for (const Island* isl : list) {
-        if (isl->id == selected_id_) return;
-    }
-    selected_id_ = list.front()->id;
-}
-
-Output Picker::step(const Input& in) {
-    Output out;
-    if (!in.open) {
-        tracking_press_ = false;
-        dragging_ = false;
-        out.draw_notes_mode = draw_notes_;
-        return out;
-    }
-
-    if (in.toggle_draw_pressed) {
-        draw_notes_ = !draw_notes_;
-        tracking_press_ = false;
-        dragging_ = false;
-    }
-    out.draw_notes_mode = draw_notes_;
-
-    if (draw_notes_) {
-        out.action = Action::PassthroughDraw;
-        out.selected_island_id = selected_id_;
-        return out;
-    }
-
-    const auto list = unlocked_in(in.chart_mask, in.quadrant);
-    ensure_selection(list);
-
-    // Cycle islands with D-pad / stick / arrow edges.
-    if (!list.empty() && (in.prev_pressed != in.next_pressed)) {
-        int idx = 0;
-        for (int i = 0; i < int(list.size()); ++i) {
-            if (list[i]->id == selected_id_) {
-                idx = i;
-                break;
-            }
-        }
-        const int n = int(list.size());
-        idx = in.next_pressed ? (idx + 1) % n : (idx + n - 1) % n;
-        selected_id_ = list[size_t(idx)]->id;
-    }
-    out.selected_island_id = selected_id_;
-
-    // Track pointer press to distinguish single-click island pick from freehand drag drawing.
-    if (in.pointer_just_down) {
-        tracking_press_ = true;
-        dragging_ = false;
-        down_x_ = in.pointer_x;
-        down_y_ = in.pointer_y;
-    }
-    if (tracking_press_ && in.pointer_down) {
-        const float move = std::hypot(float(in.pointer_x - down_x_), float(in.pointer_y - down_y_));
-        if (move >= float(kDragThresholdPx)) dragging_ = true;
-    }
-    if (dragging_ && in.pointer_down) {
-        out.action = Action::PassthroughDraw;
-        return out;
-    }
-    if (in.pointer_just_up && tracking_press_) {
-        const bool was_drag = dragging_;
-        tracking_press_ = false;
-        dragging_ = false;
-        if (was_drag) {
-            out.action = Action::PassthroughDraw;
-            return out;
-        }
-        // Single click: pick island under pointer.
-        if (const Island* hit = hit_test_island(in.chart_mask, in.quadrant, in.pointer_x, in.pointer_y)) {
-            selected_id_ = hit->id;
-            out.selected_island_id = hit->id;
-            out.action = Action::SetAutopilot;
-            out.close_chart = true;
-            out.target_x = hit->world_x;
-            out.target_z = hit->world_z;
-            return out;
-        }
-    }
-
-    // Confirm selected island via A / Enter.
-    if (in.confirm_pressed && selected_id_ >= 0) {
-        if (const Island* sel = find_island(selected_id_)) {
-            if (is_quadrant_unlocked(in.chart_mask, sel->quadrant)) {
-                out.action = Action::SetAutopilot;
-                out.close_chart = true;
-                out.target_x = sel->world_x;
-                out.target_z = sel->world_z;
-            }
-        }
-    }
-
-    return out;
+int Click::step(int sea, bool down, int x, int y) {
+    int hit = -1;
+    if (down && !down_) x_ = x, y_ = y, moved_ = false;
+    else if (down && std::hypot(float(x - x_), float(y - y_)) > 5) moved_ = true;
+    else if (!down && down_ && !moved_) hit = harbour_at(sea, float(x_), float(y_));
+    down_ = down;
+    return hit;
 }
 
 }  // namespace ph::seachart

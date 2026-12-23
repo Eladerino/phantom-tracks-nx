@@ -1,261 +1,222 @@
-// Unit tests for PH free sailing (ph_sailing.hpp/.cpp) and Sea Chart autopilot (ph_sea_chart.hpp/.cpp).
-#include <cassert>
+// Free sailing (ph_sailing.hpp) and the sea chart's autopilot (ph_sea_chart.hpp): the game's route object, the helm,
+// setting off, the harbours and the way round land.
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <map>
 
 #include "ph_sailing.hpp"
 #include "ph_sea_chart.hpp"
 
+static int failures = 0;
+#define CHECK(cond)                                                                       \
+    do {                                                                                  \
+        if (!(cond)) {                                                                    \
+            std::fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); \
+            failures++;                                                                   \
+        }                                                                                 \
+    } while (0)
+
 using namespace ph::sailing;
 namespace sc = ph::seachart;
+constexpr float kDeg = kPi / 180;
+static bool near(float a, float b, float e = 0.02f) { return std::fabs(a - b) <= e; }
+static bool same_way(float a, float b, float e = 0.02f) { return std::fabs(wrap_angle(a - b)) <= e; }
 
-namespace {
+struct Memory {
+    std::map<uint32_t, uint32_t> m;
+    Peek peek = [this](uint32_t a) { return m.count(a) ? m[a] : 0u; };
+    Poke poke = [this](uint32_t a, uint32_t v) { return m[a] = v, true; };
+};
 
-bool near(float a, float b, float eps = 1e-3f) { return std::fabs(a - b) <= eps; }
-
-void test_release_gating() {
-    const Addresses usa = addresses_for("AZEE", 0);
-    assert(usa.is_usa);
-    assert(usa.player_pos == 0x027E0F94u);
-    assert(is_supported(usa));
-    // route_buffer stays 0 until live-verified on hardware/ROM.
-    assert(!hook_ready(usa));
-
-    const Addresses eur = addresses_for("AZEP", 0);
-    assert(!is_supported(eur));
-    assert(!hook_ready(eur));
-
-    const Addresses jpn = addresses_for("AZEJ", 0);
-    assert(!is_supported(jpn));
-    assert(!hook_ready(jpn));
-
-    Controller c;
-    Input in;
-    in.steer_x = 1.0f;
-    in.throttle_up = true;
-    const Output out_eur = c.step(true, eur, in, {});
-    assert(!out_eur.active);
-    assert(!out_eur.engage_go_lever);
-    assert(!out_eur.emit_carrot);
-
-    const Output out_off = c.step(false, usa, in, {});
-    assert(!out_off.active);
+static void test_route() {
+    const Addresses usa = addresses_for("AZEE");
+    CHECK(usa.known() && !addresses_for("AZEP").known() && !addresses_for("AZEJ").known());
+    // As the game has it (a save at sea: 15 points, on the way to the second).
+    Memory mem;
+    CHECK(!read_route(usa, mem.peek).ok);
+    mem.m = {{0x0218EE9C, 0x021F8F74}, {0x021F8F78, 0x021F8FCC}, {0x021F8F7C, 0x021F9BDC}, {0x021F8F80, 0x0001000E}};
+    const Route r = read_route(usa, mem.peek);
+    CHECK(r.ok && r.last == 14 && r.next == 1 && r.points == 0x021F8FCC);
+    mem.m[0x021F8F80] = 0xFFFF0000;
+    CHECK(read_route(usa, mem.peek).next == -1);
+    const Point p[3] = {{128.7f, 96.5f}, {129.7f, 96.5f}, {129.7f, 94.5f}};
+    CHECK(write_route(r, p, 3, mem.poke));
+    CHECK(mem.m[0x021F8F80] == 0x00010002);
+    CHECK(int32_t(mem.m[0x021F8FCC + 12]) == 4096 && int32_t(mem.m[0x021F8FCC + 24 + 8]) == -8192);
+    CHECK(!write_route(r, p, 1, mem.poke) && !write_route(Route{}, p, 3, mem.poke));
+    // Something else there: nothing is written.
+    mem.m[0x021F8F7C] = 0x021F9000;
+    CHECK(!read_route(usa, mem.peek).ok);
+    // The chart and the sea: lines drawn at x 160 and y 60 were kept at these places.
+    CHECK(near(to_chart(128256, 0).x, 160, 0.5f) && near(to_chart(0, -148992).y, 60, 0.5f));
+    CHECK(near(to_chart(world_x(37), world_z(91)).x, 37) && near(to_chart(world_x(37), world_z(91)).y, 91));
 }
 
-void test_angles_and_curve() {
-    assert(near(wrap_angle(kPi + 0.5f), -kPi + 0.5f));
-    assert(near(wrap_angle(-kPi - 0.5f), kPi - 0.5f));
-    assert(near(angle_diff(3.0f, -3.0f), kTwoPi - 6.0f));
-    assert(near(angle_diff(-3.0f, 3.0f), -(kTwoPi - 6.0f)));
-
-    assert(apply_steer_curve(0.0f, 0.15f, 1.6f) == 0.0f);
-    assert(apply_steer_curve(0.10f, 0.15f, 1.6f) == 0.0f);
-    assert(apply_steer_curve(-0.14f, 0.15f, 1.6f) == 0.0f);
-    assert(near(apply_steer_curve(1.0f, 0.15f, 1.6f), 1.0f));
-    assert(near(apply_steer_curve(-1.0f, 0.15f, 1.6f), -1.0f));
-    const float half = apply_steer_curve(0.575f, 0.15f, 1.6f);  // norm = 0.5
-    assert(half > 0.0f && half < 0.5f);  // non-linear finer small turns
-}
-
-void test_throttle_transitions() {
-    assert(step_throttle(Throttle::Stop, true, false) == Throttle::Cruise);
-    assert(step_throttle(Throttle::Cruise, true, false) == Throttle::Full);
-    assert(step_throttle(Throttle::Full, true, false) == Throttle::Full);
-    assert(step_throttle(Throttle::Full, false, true) == Throttle::Cruise);
-    assert(step_throttle(Throttle::Cruise, false, true) == Throttle::Stop);
-    assert(step_throttle(Throttle::Stop, false, true) == Throttle::Reverse);
-    assert(step_throttle(Throttle::Reverse, false, true) == Throttle::Reverse);
-    assert(step_throttle(Throttle::Reverse, true, false) == Throttle::Stop);
-    assert(step_throttle(Throttle::Cruise, true, true) == Throttle::Cruise);
-}
-
-void test_carrot_projection_and_land_avoidance() {
-    Config cfg;
-    float cx = 0.0f, cz = 0.0f;
-
-    // Open sea straight ahead (heading = 0 -> +Z).
-    project_carrot(0.0f, 0.0f, 0.0f, 12.0f, nullptr, 0, cfg, cx, cz);
-    assert(near(cx, 0.0f));
-    assert(near(cz, 12.0f));
-
-    // Outer boundary clamp.
-    project_carrot(125.0f, 125.0f, kPi * 0.25f, 20.0f, nullptr, 0, cfg, cx, cz);
-    assert(near(cx, cfg.sea_max));
-    assert(near(cz, cfg.sea_max));
-
-    // Obstacle circle directly ahead: carrot is deflected outside radius + 1.0.
-    const Obstacle ob{0.0f, 12.0f, 6.0f};
-    project_carrot(0.0f, 0.0f, 0.0f, 12.0f, &ob, 1, cfg, cx, cz);
-    const float dist = std::hypot(cx - ob.x, cz - ob.z);
-    assert(dist >= ob.radius + 0.99f);
-    assert(cz < 6.0f);  // pushed back toward the ship's side
-}
-
-void test_yaw_refresh_and_camera() {
-    const Addresses usa = addresses_for("AZEE", 0);
-    Config cfg;
-    cfg.carrot_refresh_frames = 4;
-    Controller c(cfg);
-    c.reset(0.0f, 0.5f);
-
-    ShipState ship{0.0f, 0.0f, 0.0f, 0.5f};
-    Input in;
-    in.throttle_up = true;  // Stop -> Cruise
-    in.steer_x = 1.0f;
-    in.dt = 1.0f / 60.0f;
-
-    int emit_count = 0;
-    float last_cam = 0.5f;
-    for (int i = 0; i < 12; ++i) {
-        in.throttle_up = (i == 0);
-        const Output out = c.step(true, usa, in, ship);
-        assert(out.active);
-        assert(out.engage_go_lever);
-        assert(out.throttle == Throttle::Cruise);
-        if (out.emit_carrot) ++emit_count;
-        assert(!out.cam_free_orbit);
-        ship.heading = out.heading;
-        ship.cam_yaw = out.cam_yaw;
-        last_cam = out.cam_yaw;
+static void test_camera() {
+    Memory mem;
+    const uint32_t cam = 0x021B6CBC;
+    CHECK(same_way(camera_heading(cam, mem.peek), kPi));  // (0: north)
+    mem.m[cam + 0x224] = 0x47A01234;  // (measured: the view along -79.3 degrees)
+    CHECK(same_way(camera_heading(cam, mem.peek), -79.3f * kDeg));
+    for (const float h : {0.0f, 90.0f, 179.0f, -120.0f}) {
+        turn_camera(cam, h * kDeg, mem.peek, mem.poke);
+        CHECK(same_way(camera_heading(cam, mem.peek), h * kDeg));
+        CHECK((mem.m[cam + 0x224] & 0xFFFF) == 0x1234 && mem.m[cam + 0x228] >> 16 == mem.m[cam + 0x224] >> 16);
     }
-    assert(ship.heading > 0.05f);
-    assert(emit_count >= 2 && emit_count <= 4);
-    assert(std::fabs(angle_diff(last_cam, ship.heading)) < 0.5f);
-
-    // Free-orbit override ignores stern auto-align.
-    Input look_in;
-    look_in.look_modifier = true;
-    look_in.look_dx = 0.25f;
-    const Output look_out = c.step(true, usa, look_in, ship);
-    assert(look_out.cam_free_orbit);
-    assert(near(look_out.cam_yaw, wrap_angle(last_cam + 0.25f)));
 }
 
-void test_autopilot_arrival_and_cancel() {
-    const Addresses usa = addresses_for("AZEE", 0);
-    Controller c;
-    c.reset(0.0f, 0.0f);
-    c.set_autopilot(1, 0.0f, 30.0f);
-    assert(c.autopilot().active);
-    assert(c.throttle() == Throttle::Cruise);
+// A ship as the game's: turns at most 0.75 degrees a frame toward the route, stands still while it is far off its bow.
+struct Ship {
+    Point at{120, 125};
+    float bow = kPi;
+    void follow(const Point& to) {
+        const float off = wrap_angle(std::atan2(to.x - at.x, to.y - at.y) - bow);
+        bow = wrap_angle(bow + std::clamp(off, -0.75f * kDeg, 0.75f * kDeg));
+        if (std::fabs(off) < 80 * kDeg) at.x += std::sin(bow) * 0.0325f, at.y += std::cos(bow) * 0.0325f;
+    }
+};
 
-    // Manual steer cancels autopilot.
-    Input manual;
-    manual.steer_x = -0.8f;
-    const Output cancel_out = c.step(true, usa, manual, {0.0f, 0.0f, 0.0f, 0.0f});
-    assert(cancel_out.autopilot_cancelled);
-    assert(!cancel_out.autopilot_active);
-
-    // Arrival stops the ship cleanly.
-    c.set_autopilot(2, 10.0f, 10.0f);
-    Input idle;
-    const Output arr_out = c.step(true, usa, idle, {10.0f, 12.0f, 0.0f, 0.0f});
-    assert(arr_out.autopilot_arrived);
-    assert(!arr_out.autopilot_active);
-    assert(arr_out.throttle == Throttle::Stop);
-    assert(!arr_out.engage_go_lever);
+static void test_helm() {
+    Helm h;
+    Ship ship;
+    float view = kPi;
+    const auto run = [&](float sx, float sy, int frames, bool looking = false) {
+        Helm::Out o;
+        for (int i = 0; i < frames; i++) {
+            o = h.step({true, sx, sy, ship.at, view, looking});
+            if (o.steer) ship.follow(o.route[1]);
+            else ship.follow({ship.at.x, ship.at.y - 2});
+            if (o.turn_view) view = o.view;
+        }
+        return o;
+    };
+    // The player's own route is left alone until the stick is pushed.
+    CHECK(!run(0, 0, 30).steer && !run(0.1f, 0, 5).steer && !h.engaged());
+    // Up: away from the view. Then a quarter turn right (east, the view looking north) with the view held still.
+    CHECK(run(0, -1, 60, true).steer && same_way(ship.bow, kPi));
+    run(1, 0, 240, true);
+    CHECK(same_way(ship.bow, 90 * kDeg, 0.03f) && same_way(view, kPi));
+    // Let go: straight on, and the view comes round behind.
+    run(0, 0, 400);
+    CHECK(same_way(ship.bow, 90 * kDeg, 0.06f) && same_way(view, 90 * kDeg, 0.1f));
+    // The ship never has to stop, however far it is to turn.
+    Point was = ship.at;
+    for (int i = 0; i < 400; i++) {
+        run(0, 1, 1);
+        CHECK(std::hypot(ship.at.x - was.x, ship.at.y - was.y) > 0.03f);
+        was = ship.at;
+    }
+    CHECK(same_way(ship.bow, -90 * kDeg, 0.15f));  // (round, and not on and on)
+    // The route never runs out: always ahead.
+    const Helm::Out o = run(0, 0, 1);
+    CHECK(std::hypot(o.route[3].x - ship.at.x, o.route[3].y - ship.at.y) > 5);
+    // Off the lever (the chart, a scene) nothing is written, and it steers on after.
+    CHECK(!h.step({false, 1, 0, ship.at, view, false}).steer && h.engaged());
+    h.release();
+    CHECK(!run(0, 0, 1).steer);
+    // The autopilot's route is not touched, but the view follows the ship.
+    const Helm::Out a = h.step({true, 0, 0, ship.at, h.course() + 1, false, true});
+    CHECK(!a.steer && a.turn_view && !h.engaged());
 }
 
-void test_sea_chart_picker() {
-    int count = 0;
-    const sc::Island* tbl = sc::island_table(count);
-    assert(tbl && count >= 16);
-    assert(sc::island_obstacles().size() == size_t(count));
-    assert(sc::quadrant_item_flag(sc::Quadrant::SW) == ph::adventure::kChartSW);
-    assert(sc::quadrant_item_flag(sc::Quadrant::NW) == ph::adventure::kChartNW);
-    assert(sc::quadrant_item_flag(sc::Quadrant::SE) == ph::adventure::kChartSE);
-    assert(sc::quadrant_item_flag(sc::Quadrant::NE) == ph::adventure::kChartNE);
-
-    const uint8_t sw_only = sc::chart_mask_from_flags(true, false, false, false);
-    assert(sc::is_quadrant_unlocked(sw_only, sc::Quadrant::SW));
-    assert(!sc::is_quadrant_unlocked(sw_only, sc::Quadrant::NE));
-    assert(sc::hit_test_island(sw_only, sc::Quadrant::NE, 76, 136) == nullptr);
-
-    sc::Picker p;
-    sc::Input in;
-    in.open = true;
-    in.chart_mask = sw_only;
-    in.quadrant = sc::Quadrant::SW;
-
-    // Initial selection is first SW island (Mercay, id 0).
-    sc::Output out = p.step(in);
-    assert(out.selected_island_id == 0);
-
-    // Cycle next -> Isle of Ember (id 1).
-    in.next_pressed = true;
-    out = p.step(in);
-    in.next_pressed = false;
-    assert(out.selected_island_id == 1);
-
-    // Confirm via A/Enter sets autopilot and closes chart.
-    in.confirm_pressed = true;
-    out = p.step(in);
-    in.confirm_pressed = false;
-    assert(out.action == sc::Action::SetAutopilot);
-    assert(out.close_chart);
-    assert(out.selected_island_id == 1);
-    assert(near(out.target_x, tbl[1].world_x));
-    assert(near(out.target_z, tbl[1].world_z));
-
-    // Single click picks Cannon Island (id 2, chart 108,72).
-    in.pointer_just_down = true;
-    in.pointer_down = true;
-    in.pointer_x = 108;
-    in.pointer_y = 72;
-    out = p.step(in);
-    assert(out.action == sc::Action::None);
-
-    in.pointer_just_down = false;
-    in.pointer_down = false;
-    in.pointer_just_up = true;
-    out = p.step(in);
-    in.pointer_just_up = false;
-    assert(out.action == sc::Action::SetAutopilot);
-    assert(out.selected_island_id == 2);
-    assert(out.close_chart);
-
-    // Drag beyond threshold passes through to PH native stylus drawing.
-    in.pointer_just_down = true;
-    in.pointer_down = true;
-    in.pointer_x = 108;
-    in.pointer_y = 72;
-    p.step(in);
-
-    in.pointer_just_down = false;
-    in.pointer_x = 130;
-    in.pointer_y = 82;
-    out = p.step(in);
-    assert(out.action == sc::Action::PassthroughDraw);
-
-    in.pointer_down = false;
-    in.pointer_just_up = true;
-    out = p.step(in);
-    in.pointer_just_up = false;
-    assert(out.action == sc::Action::PassthroughDraw);
-
-    // Draw Notes toggle forces PassthroughDraw until toggled off.
-    in.toggle_draw_pressed = true;
-    out = p.step(in);
-    in.toggle_draw_pressed = false;
-    assert(out.draw_notes_mode);
-    assert(out.action == sc::Action::PassthroughDraw);
-
-    in.toggle_draw_pressed = true;
-    out = p.step(in);
-    in.toggle_draw_pressed = false;
-    assert(!out.draw_notes_mode);
+static void test_launch() {
+    Launch l;
+    Launch::In in;
+    CHECK(!l.step(in).on && !l.busy());
+    in.deck = true, in.ship = {114, 111}, in.heading = kPi;
+    l.ask();
+    ntr::TouchPoint t = l.step(in);
+    CHECK(t.on && t.x == 240 && t.y == 183);  // Route
+    for (int i = 0; i < 20; i++) t = l.step(in);
+    CHECK(!t.on);
+    in.deck = false, in.chart = true;
+    int down = 0, first_y = 0, last_y = 0;
+    bool go = false;
+    for (int i = 0; i < 120 && !go; i++) {
+        t = l.step(in);
+        if (!t.on) continue;
+        if (t.x == Launch::kGoX && t.y == Launch::kGoY) go = true;
+        else down++, last_y = t.y, first_y = first_y ? first_y : t.y;
+    }
+    CHECK(go && down >= 8 && first_y >= 108 && last_y == 97);  // (a line north from the ship)
+    in.chart = false, in.deck = in.lever = true;
+    l.step(in);
+    CHECK(!l.busy() && l.started() && !l.started());
+    // The player's own touch, or nothing coming of it, ends it.
+    l.ask(), in.lever = false, in.player = true;
+    CHECK(!l.step(in).on && !l.busy() && !l.started());
+    l.ask(), in.player = false;
+    for (int i = 0; i < Launch::kGiveUp + 5; i++) l.step(in);
+    CHECK(!l.busy() && !l.started());
+    // At the sea's edge, or by land, the line goes where there is water.
+    CHECK(clear_way({114, 176}, 0, 14, {}).y < 0.1f);
+    CHECK(clear_way({100, 100}, kPi, 14, [](int, int y) { return y > 98; }).y > -0.2f);
 }
 
-}  // namespace
+static void test_chart() {
+    CHECK(sc::harbours().size() == 16);
+    for (int sea = 0; sea < 4; sea++) {
+        // Every harbour of the sea in turn, and round.
+        const int first = sc::next_harbour(sea, 0, 96, 1);
+        int at = first, n = 0;
+        do {
+            const sc::Harbour& h = sc::harbours()[size_t(at)];
+            CHECK(h.sea == sea && sc::harbour_at(sea, float(h.x), float(h.y)) == at);
+            CHECK(sc::next_harbour(sea, float(h.x), float(h.y), -1) != at);
+            at = sc::next_harbour(sea, float(h.x), float(h.y), 1), n++;
+        } while (at != first && n < 20);
+        CHECK(n == (sea == 0 ? 5 : sea == 3 ? 3 : 4));
+    }
+    CHECK(sc::harbour_at(1, 137 + 5, 133 - 5) == sc::harbour_at(1, 137, 133) && sc::harbour_at(1, 100, 100) == -1);
+    CHECK(sc::harbour_at(0, 137, 133) == -1);  // (another sea's)
+
+    sc::Click c;
+    CHECK(c.step(1, true, 138, 132) == -1 && c.step(1, true, 139, 132) == -1);
+    CHECK(sc::harbours()[size_t(c.step(1, false, 0, 0))].x == 137);
+    c.step(1, true, 137, 133), c.step(1, true, 150, 133);  // a line drawn
+    CHECK(c.step(1, false, 150, 133) == -1);
+}
+
+static void test_way() {
+    // A sea with a wall down the middle, open only at the bottom.
+    std::vector<uint32_t> px(256 * 192, 0xFF6AA0B8);
+    for (int y = 0; y < 150; y++)
+        for (int x = 124; x < 130; x++) px[size_t(y * 256 + x)] = 0xFF507830;
+    sc::Water w;
+    CHECK(!w.known() && w.way({50, 50}, {200, 50}).empty());
+    w.build(px.data(), 256);
+    CHECK(w.known() && w.open(50, 50) && !w.open(126, 60) && !w.open(2, 2));
+    const auto way = w.way({50, 50}, {200, 50});
+    CHECK(way.size() > 10 && int(way.size()) <= kRoutePoints);
+    if (way.size() < 2) return;
+    const Point end = way[way.size() - 2];  // (then one past it, the same way on)
+    CHECK(near(way.front().x, 50) && near(end.x, 200) && near(end.y, 50));
+    CHECK(near(std::hypot(way.back().x - end.x, way.back().y - end.y), sc::Water::kPast));
+    float low = 0;
+    for (size_t i = 1; i + 1 < way.size(); i++) {
+        CHECK(std::hypot(way[i].x - way[i - 1].x, way[i].y - way[i - 1].y) < 8);
+        CHECK(w.open(int(way[i].x), int(way[i].y)));
+        low = std::max(low, way[i].y);
+    }
+    CHECK(low > 150 && low < 170);
+    // Open water: straight there.
+    const auto direct = w.way({40, 40}, {40, 120});
+    for (const Point& p : direct) CHECK(near(p.x, 40, 1.5f));
+    // Shut in: none.
+    for (int y = 150; y < 192; y++)
+        for (int x = 124; x < 130; x++) px[size_t(y * 256 + x)] = 0xFF507830;
+    w.build(px.data(), 256);
+    CHECK(w.way({50, 50}, {200, 50}).empty());
+}
 
 int main() {
-    test_release_gating();
-    test_angles_and_curve();
-    test_throttle_transitions();
-    test_carrot_projection_and_land_avoidance();
-    test_yaw_refresh_and_camera();
-    test_autopilot_arrival_and_cancel();
-    test_sea_chart_picker();
-    std::printf("test_sailing: all tests passed\n");
-    return 0;
+    test_route();
+    test_camera();
+    test_helm();
+    test_launch();
+    test_chart();
+    test_way();
+    if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
+    std::puts("free sailing: ok");
 }

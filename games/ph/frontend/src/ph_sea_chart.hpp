@@ -1,127 +1,58 @@
-// Phantom Hourglass Sea Chart one-click island autopilot picker (pure logic, no SDL/GL).
+// The sea chart's autopilot (free sailing: ph_sailing.hpp): pick an island's harbour on the chart and the ship sails
+// there by itself, round land and rocks. The harbours are the anchors the chart shows. A click or tap on one, or the
+// D-pad to go from one to the next and A. A line drawn from the ship is still the player's own route.
 //
-// In InputMode::MapChart:
-// - D-pad / stick / arrow keys cycle through unlocked islands (gated by kChartSW..kChartNE from ph_adventure.hpp).
-// - A / Enter / single mouse or touch click on an island picks an autopilot course and signals closing the chart.
-// - Mouse / touch dragging (beyond a small threshold) or toggling Draw Notes mode falls back to PH's native
-//   freehand stylus drawing so players can still write map notes or custom paths.
+// Where they are: the game's own list of what stands at sea (Map/sea/map00..03.bin, the anchors' objects), in chart
+// pixels. Where the sea is open: the chart's own picture, from the player's ROM (ph_adventure_art.hpp kPicChart0).
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
-#include "ph_adventure.hpp"
 #include "ph_sailing.hpp"
 
 namespace ph::seachart {
 
-// The four Sea Chart quadrants (bit indices match Item::kChartSW..kChartNE order).
-enum class Quadrant : uint8_t {
-    SW = 0,
-    NW = 1,
-    SE = 2,
-    NE = 3,
+using sailing::Point;
+
+struct Harbour {
+    int sea;  // the sea's map (0 southwest, 1 northwest, 2 southeast, 3 northeast)
+    const char* name;
+    int x, y;  // the anchor, chart pixels
 };
+std::span<const Harbour> harbours();
+// The harbour at (x, y) on that sea's chart, as near as a finger can tell; -1 none.
+constexpr int kReach = 9;
+int harbour_at(int sea, float x, float y);
+// The next (dir 1) or last (-1) harbour of that sea after the one at (x, y); left to right.
+int next_harbour(int sea, float x, float y, int dir);
 
-constexpr int quadrant_item_flag(Quadrant q) {
-    switch (q) {
-        case Quadrant::SW: return ph::adventure::kChartSW;
-        case Quadrant::NW: return ph::adventure::kChartNW;
-        case Quadrant::SE: return ph::adventure::kChartSE;
-        case Quadrant::NE: return ph::adventure::kChartNE;
-    }
-    return ph::adventure::kChartSW;
-}
-
-const char* quadrant_name(Quadrant q);
-
-// Static metadata for a single Phantom Hourglass island on the Sea Chart.
-struct Island {
-    int id = 0;               // stable index in island_table()
-    int course_id = -1;       // ph_warp.hpp course index
-    Quadrant quadrant = Quadrant::SW;
-    const char* name = "";
-    int chart_x = 0;          // DS touch-screen X (0..255) on the quadrant chart
-    int chart_y = 0;          // DS touch-screen Y (0..191) on the quadrant chart
-    float world_x = 0.0f;     // approximate sea world X for autopilot & land-avoidance
-    float world_z = 0.0f;     // approximate sea world Z for autopilot & land-avoidance
-    float land_radius = 6.0f; // collision margin radius for carrot deflection
-};
-
-// Static table of PH islands across SW, NW, SE, and NE quadrants.
-const Island* island_table(int& count);
-const Island* find_island(int id);
-
-// Build an obstacle list from the island table for ph_sailing::project_carrot().
-std::vector<ph::sailing::Obstacle> island_obstacles();
-
-// Bitmask helper: bit 0=SW, 1=NW, 2=SE, 3=NE.
-inline uint8_t chart_mask_from_flags(bool sw, bool nw, bool se, bool ne) {
-    return uint8_t((sw ? 1u : 0u) | (nw ? 2u : 0u) | (se ? 4u : 0u) | (ne ? 8u : 0u));
-}
-
-inline bool is_quadrant_unlocked(uint8_t chart_mask, Quadrant q) {
-    return (chart_mask & (1u << uint8_t(q))) != 0u;
-}
-
-// Find the nearest unlocked island to a DS touch-screen point (within max_dist_px).
-const Island* hit_test_island(uint8_t chart_mask, Quadrant active_quadrant, int ds_x, int ds_y,
-                              int max_dist_px = 18);
-
-enum class Action : uint8_t {
-    None = 0,
-    SetAutopilot,     // autopilot target set (close Sea Chart)
-    PassthroughDraw,  // drag or Draw Notes active: let PH native stylus draw
-};
-
-struct Input {
-    bool open = false;              // Sea Chart currently active
-    uint8_t chart_mask = 0x01;      // unlocked quadrants bitmask (SW=1, NW=2, SE=4, NE=8)
-    Quadrant quadrant = Quadrant::SW;
-    bool prev_pressed = false;      // D-pad Left/Up or stick left/up edge
-    bool next_pressed = false;      // D-pad Right/Down or stick right/down edge
-    bool confirm_pressed = false;   // A / Enter
-    bool toggle_draw_pressed = false; // Draw Notes mode toggle
-    // Pointer (mouse / touch) state in DS pixels:
-    bool pointer_down = false;
-    bool pointer_just_down = false;
-    bool pointer_just_up = false;
-    int pointer_x = 0;
-    int pointer_y = 0;
-};
-
-struct Output {
-    Action action = Action::None;
-    bool draw_notes_mode = false;
-    int selected_island_id = -1;
-    bool close_chart = false;
-    float target_x = 0.0f;
-    float target_z = 0.0f;
-};
-
-// Stateful Sea Chart autopilot picker (supports keyboard/gamepad cycling, single-click pick,
-// and drag/Draw-Notes fallback to PH's freehand stylus drawing).
-class Picker {
+// A sea's open water, 2 x 2 pixels a cell, kept clear of land.
+class Water {
 public:
-    static constexpr int kDragThresholdPx = 8;
-
-    void reset();
-    bool draw_notes_mode() const { return draw_notes_; }
-    void set_draw_notes_mode(bool on) { draw_notes_ = on; }
-    int selected_island_id() const { return selected_id_; }
-
-    Output step(const Input& in);
+    static constexpr int kW = 128, kH = 96, kClear = 2;
+    static constexpr float kPast = 4.0f;  // the route goes this far past the harbour
+    void build(const uint32_t* argb, int stride);  // the chart's picture, 256 x 192
+    bool known() const { return !open_.empty(); }
+    bool open(int x, int y) const;                 // chart pixels
+    // A way from `from` to `to`, a point every few pixels, and one past `to`; empty if there is none.
+    std::vector<Point> way(Point from, Point to) const;
 
 private:
-    std::vector<const Island*> unlocked_in(uint8_t chart_mask, Quadrant q) const;
-    void ensure_selection(const std::vector<const Island*>& list);
+    bool cell(int cx, int cy) const { return cx >= 0 && cy >= 0 && cx < kW && cy < kH && open_[size_t(cy * kW + cx)]; }
+    bool line(int ax, int ay, int bx, int by) const;
+    std::vector<uint8_t> open_;
+};
 
-    bool draw_notes_ = false;
-    int selected_id_ = -1;
-    bool tracking_press_ = false;
-    bool dragging_ = false;
-    int down_x_ = 0;
-    int down_y_ = 0;
+// A click or tap on the chart: the harbour under it, once it is let go without having moved.
+class Click {
+public:
+    int step(int sea, bool down, int x, int y);  // -> harbours()' index or -1
+
+private:
+    bool down_ = false, moved_ = false;
+    int x_ = 0, y_ = 0;
 };
 
 }  // namespace ph::seachart

@@ -657,11 +657,13 @@ ntr::VideoSettings video_for(const Settings& s) {
 //   <frame> shout [frames]   <frame> lid [frames]   (the lid closed for that many frames, default 30, then open)
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
 //   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
+//   <frame> stick LX,LY,RX,RY,LT,RT [frames]   (the controller's sticks and triggers for the ship: -1..1, y down)
 //   <frame> camera DEGREES HEIGHT   (the free camera on, turned that far and at that height, -1..1: ph_freecam.hpp)
 struct ScriptStep {
     uint64_t frame = 0, frames = 4;
     uint32_t buttons = 0;
     int tx = -1, ty = -1;
+    float stick[6] = {};  // left x, y, right x, y, the triggers
     std::string shot;
     bool quit = false;
     bool blow = false;  // the microphone hears blowing
@@ -731,6 +733,13 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             if (!(ss >> s.cam_yaw >> s.cam_h))
                 return error = p.string() + ":" + std::to_string(n) + ": camera needs degrees and a height", false;
             s.camera = true;
+        } else if (cmd == "stick") {
+            ss >> arg;
+            float* v = s.stick;
+            if (std::sscanf(arg.c_str(), "%f,%f,%f,%f,%f,%f", v, v + 1, v + 2, v + 3, v + 4, v + 5) < 2)
+                return error = p.string() + ":" + std::to_string(n) + ": stick needs x,y", false;
+            uint64_t frames;
+            if (ss >> frames) s.frames = frames;
         } else if (cmd == "shot") {
             std::getline(ss >> std::ws, s.shot);
         } else if (cmd == "press" || cmd == "touch") {
@@ -1116,6 +1125,11 @@ public:
                 vraw_.mouse_dx = mdx, vraw_.mouse_dy = mdy;
                 vraw_.mouse_right = s_.mouse_right.load();
             }
+            for (const ScriptStep& st : script_)
+                if (f >= st.frame && f < st.frame + st.frames) {
+                    vraw_.lx += st.stick[0], vraw_.ly += st.stick[1], vraw_.rx += st.stick[2], vraw_.ry += st.stick[3];
+                    vraw_.lt += st.stick[4], vraw_.rt += st.stick[5];
+                }
         }
         // The ship (ph_boat.hpp): at sea with its lever on the touch screen, its own buttons and keys (boat_map) go,
         // stop, jump, fire and open the chart, whatever the ROM and without Button actions (the main loop sends them as
@@ -1145,6 +1159,9 @@ public:
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
+        // Free sailing (ph_sailing.hpp): the left stick steers the ship, so the crosshair is the right stick's.
+        const bool free_sea = at_sea && s_.free_sailing.load() && !s_.europe && ph::sailing::release_addresses().known();
+        const bool sea_chart = free_sea && !boat_on && rt_->screen_swap() && (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) == 0;
         // (nor do they move the cannon's sight: the stick's. With the ship's menu bar open they are its selector's)
         if (boat_on && !s_.menu_bar_open.load()) held &= ~pad_dpad, pressed &= ~pad_dpad;
         // (the salvage arm: its slider is the stick's - ph_boat.hpp - and no pointer meanwhile)
@@ -1500,6 +1517,17 @@ public:
             if (!boat_on && !free_cam_steer)  // (the free camera's right stick is not the pointer's)
                 pin.right_x = float(s_.right_x.load()) / 1000.0f, pin.right_y = float(s_.right_y.load()) / 1000.0f;
         }
+        // (the chart, free sailing: the D-pad's Left and Right go from harbour to harbour - ph_sea_chart.hpp)
+        if (sea_chart && pointer_.shown()) {
+            constexpr uint32_t kSides = ntr::KeyLeft | ntr::KeyRight;
+            if (const uint32_t side = pressed & kSides; side && !launch_.busy()) {
+                const int h = ph::seachart::next_harbour(ph::warp::current_map(), pointer_.x(), pointer_.y(),
+                                                         side & ntr::KeyRight ? 1 : -1);
+                if (h >= 0) pointer_.place(float(ph::seachart::harbours()[size_t(h)].x),
+                                           float(ph::seachart::harbours()[size_t(h)].y));
+            }
+            pin.held &= ~kSides, pin.pressed &= ~kSides, held &= ~kSides, pressed &= ~kSides;
+        }
         pointer_.set_speed(s_.pointer_speed.load());
         const bool was_pointing = pointer_.shown();
         const ph::actions::Pointer::Touch pt = pointer_.step(pin);
@@ -1547,6 +1575,8 @@ public:
             touching = true, tx = px, ty = pt.y;
         }
         if (int x = 0, y = 0; ph::padhooks::tap(x, y) && !touching) touching = true, tx = x, ty = y;  // (A: a tap)
+        const bool player_touch = touching && !seq_busy;  // (free sailing: before the ship's own touches)
+        ntr::VehicleIntent sea_in;
         if (boat_on) {
             vraw_.buttons |= live ? s_.boat_buttons.load() : 0u;
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
@@ -1556,6 +1586,7 @@ public:
             ntr::CannonRaw craw;
             // (not where the lever is not read: there the chart cannot be told from the deck, so the mouse and the
             // pointer stay the stylus's. Nor before the ship has its cannon)
+            craw.use_right_stick = free_sea;
             craw.active = boat_rb.valid && ph::boat::has_cannon([this](uint32_t a) { return rt_->peek32(a); });
             craw.show_idle = pointer_on;
             craw.fire_pressed = sea_fire && pointer_on;
@@ -1589,7 +1620,14 @@ public:
                              double(cout.x), double(cout.y), double(vraw_.aim_x), double(vraw_.aim_y), int(cout.source),
                              (unsigned long long)f);
             last_vb_ = vraw_.buttons;
+            // (free sailing: the right stick is the crosshair's, and turns the view once that is at the screen's edge)
+            if (free_sea && cout.active) {
+                const float right = 255.0f + float(bot_extra);
+                if (!(cout.x <= float(-bot_extra) + 1 && vraw_.rx < 0) && !(cout.x >= right - 1 && vraw_.rx > 0)) vraw_.rx = 0;
+                if (!(cout.y <= 1 && vraw_.ry < 0) && !(cout.y >= 190 && vraw_.ry > 0)) vraw_.ry = 0;
+            }
             const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            sea_in = in;
             ntr::TouchPoint look;
             boat_.set_invert_view(s_.sea_cam_invert.load());
             boat_.step(in, boat_rb, seq_, look);
@@ -1623,6 +1661,8 @@ public:
             deck_hold_ = 0;
             on_boat_ = boat_going_ = false;
         }
+        if (free_sea) free_sail(f, boat_on, boat_rb, sea_chart, sea_in, player_touch, touching, tx, ty);
+        else if (free_map_ >= 0) helm_.release(), launch_.cancel(), way_.clear(), free_map_ = -1, free_resume_ = 0, free_auto_ = false;
         ntr::Touch stick_touch;
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
@@ -2064,6 +2104,96 @@ private:
         s_.say(boxed ? "That state is from the dev sandbox: turn the sandbox on first"
                      : "That state is from your own save: leave the dev sandbox first", 4000);
         return false;
+    }
+
+    // Free sailing for one frame at sea (ph_sailing.hpp, ph_sea_chart.hpp): the helm, setting off, the autopilot and
+    // sailing on into the next sea. `touching`, `tx`, `ty`: the touch screen, where nothing else has it.
+    void free_sail(uint64_t f, bool deck, const ph::boat::Readback& rb, bool chart, const ntr::VehicleIntent& in,
+                   bool player, bool& touching, int& tx, int& ty) {
+        const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
+        const auto poke = [this](uint32_t a, uint32_t v) { return rt_->poke32(a, v); };
+        const ph::sailing::Addresses& at = ph::sailing::release_addresses();
+        const ph::sailing::Point ship =
+            ph::sailing::to_chart(int32_t(peek(at.player_pos)), int32_t(peek(at.player_pos + 8)));
+        const int sea = std::clamp(ph::warp::current_map(), 0, 3);
+        const bool lever = deck && rb.valid && rb.lever;
+        const uint32_t cam = ph::freecam::active_camera(peek);
+        const bool cam_ok = cam && peek(cam + 0x160) == kSeaCamera;
+        const float view = cam_ok ? ph::sailing::camera_heading(cam, peek) : helm_.course();
+
+        // Another sea: the game puts the ship at its edge with the chart up, for a new route. Steered, it sails on.
+        if (sea != free_map_) {
+            if (free_map_ >= 0 && helm_.engaged()) free_resume_ = kFreeResume;
+            way_.clear(), launch_.cancel();
+            free_map_ = sea;
+        }
+        if (lever) free_resume_ = 0;
+        else if (free_resume_ > 0) {
+            free_resume_--;
+            if (chart && !launch_.busy()) launch_.ask(), free_resume_ = 0;
+        }
+        // The trip ends with the route (its end, or another one begun on the chart) - not with the lever, which goes for
+        // a while when an enemy hits the ship, or while the chart is looked at.
+        const ph::sailing::Route route = ph::sailing::read_route(at, peek);
+        if ((!route.ok || route.next < 0) && !launch_.busy() && !free_resume_) helm_.release(), free_auto_ = false;
+
+        const auto water = [this, sea](int x, int y) {
+            const ph::seachart::Water& w = sea_water(sea);
+            return !w.known() || w.open(x, y);
+        };
+        // Setting off: Go with no route, on the deck (the way the view looks) or the chart.
+        const bool rt = vraw_.rt >= 0.5f, rt_down = rt && !free_rt_;
+        free_rt_ = rt;
+        if (!lever && !launch_.busy() && ((deck && rb.valid && in.gear_step > 0) || (chart && rt_down))) {
+            way_.clear();
+            helm_.set_course(view);
+            launch_.ask();
+        }
+        // The autopilot: a harbour picked on the chart.
+        const int pick = chart_click_.step(sea, chart && player && !launch_.busy(), tx, ty);
+        if (pick >= 0 && chart) {
+            const ph::seachart::Harbour& h = ph::seachart::harbours()[size_t(pick)];
+            way_ = sea_water(sea).way(ship, {float(h.x), float(h.y)});
+            if (way_.empty()) {
+                s_.say(std::string("No way to ") + h.name + " from here");
+            } else {
+                s_.say(std::string("Sailing to ") + h.name);
+                helm_.release();
+                helm_.set_course(std::atan2(way_[1].x - ship.x, way_[1].y - ship.y));
+                launch_.ask();
+            }
+        }
+        const bool was = launch_.busy();
+        const ntr::TouchPoint pen =
+            launch_.step({deck, chart, lever, ship, helm_.course(), player && !seq_.busy(), water});
+        if (pen.on && !touching) touching = true, tx = pen.x, ty = pen.y;
+        if (was && !launch_.busy() && ph::padhooks::debug())
+            std::fprintf(stderr, "sail: set off %s (lever %d chart %d deck %d, frame %llu)\n", lever ? "yes" : "no",
+                         int(lever), int(chart), int(deck), (unsigned long long)f);
+        if (launch_.started()) {
+            if (way_.empty()) helm_.engage();
+            else free_auto_ = ph::sailing::write_route(route, way_.data(), int(way_.size()), poke);
+            way_.clear();
+        }
+
+        const ph::sailing::Helm::Out out = helm_.step(
+            {lever && route.ok, in.steer_x, in.steer_y, ship, view, in.cam_dx != 0 || in.cam_dy != 0, free_auto_});
+        if (helm_.engaged()) free_auto_ = false;
+        if (out.steer) ph::sailing::write_route(route, out.route, ph::sailing::Helm::kPoints, poke);
+        if (out.turn_view && cam_ok) ph::sailing::turn_camera(cam, out.view, peek, poke);
+        if (ph::padhooks::debug() && f % 15 == 0)
+            std::fprintf(stderr, "sail: sea %d ship %.1f,%.1f course %.0f view %.0f helm %d lever %d/%d chart %d launch %d "
+                         "route %d/%d stick %.1f,%.1f (frame %llu)\n", sea, double(ship.x), double(ship.y),
+                         double(helm_.course()) * 57.29578, double(view) * 57.29578, int(helm_.engaged()), int(lever),
+                         int(rb.going), int(chart), int(launch_.busy()), route.next, route.last, double(in.steer_x),
+                         double(in.steer_y), (unsigned long long)f);
+    }
+    const ph::seachart::Water& sea_water(int sea) {
+        ph::seachart::Water& w = water_[size_t(sea)];
+        const ph::adventure::Art& art = s_.adventure_art;
+        const ph::adventure::Art::Piece& p = art.piece(ph::adventure::kPicChart0 + sea);
+        if (!w.known() && p.w == 256 && p.h == 192) w.build(art.pixels().data() + p.y * art.width() + p.x, art.width());
+        return w;
     }
 
     void start_load(int slot) {
@@ -3168,6 +3298,17 @@ private:
     bool script_cam_ = false;  // a script's camera step turned the free camera on (a test starts from the defaults)
     uint32_t rub_keys_ = 0;         // A and B as held last frame
     ph::boat::Boat boat_;           // the ship's controls (ph_boat.hpp)
+    ph::sailing::Helm helm_;        // free sailing (ph_sailing.hpp)
+    ph::sailing::Launch launch_;
+    ph::seachart::Water water_[4];  // each sea's open water (ph_sea_chart.hpp), made when first asked for
+    ph::seachart::Click chart_click_;
+    std::vector<ph::sailing::Point> way_;  // the autopilot's route, for when the ship has set off
+    static constexpr uint32_t kSeaCamera = 8;   // the camera's controller at sea (ph_freecam.hpp +0x160)
+    static constexpr int kFreeResume = 900;
+    int free_map_ = -1;     // the sea the ship is on
+    int free_resume_ = 0;   // frames left to sail on after changing seas
+    bool free_rt_ = false;  // RT was down (the chart: set off)
+    bool free_auto_ = false;  // the autopilot's route is under way
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
     bool cannon_shown_ = false;
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
@@ -4468,7 +4609,7 @@ int main(int argc, char** argv) {
     // ---- the game, on its own thread with a large stack (the recompiled code nests deeply) ----
     const bool is_europe = std::strcmp(known->game_code, "AZEP") == 0;
     ph::boat::set_release(known->game_code, known->revision);
-    ph::sailing::set_release(known->game_code, known->revision);
+    ph::sailing::set_release(known->game_code);
     // A patched ROM: Button actions take over from the patch's own code where every place it changes has a hook
     // (ph_pad_hooks.hpp, patch_takes_over: the USA D-pad patch). Another patched dump plays Link with its own code:
     // then no Button actions here (the menu says why). For testing them on such a dump anyway, PC and phone:

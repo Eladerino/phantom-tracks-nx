@@ -239,7 +239,7 @@ add_executable(test_boat test_boat.cpp ${NTR_GAME_DIR}/frontend/src/ph_boat.cpp 
 target_include_directories(test_boat PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME boat COMMAND test_boat)
 
-# Free sailing (ph_sailing.hpp/.cpp) and Sea Chart one-click autopilot (ph_sea_chart.hpp/.cpp).
+# Free sailing (frontend/src/ph_sailing.hpp) and the sea chart's autopilot (ph_sea_chart.hpp).
 add_executable(test_sailing test_sailing.cpp ${NTR_GAME_DIR}/frontend/src/ph_sailing.cpp
                             ${NTR_GAME_DIR}/frontend/src/ph_sea_chart.cpp)
 target_include_directories(test_sailing PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
