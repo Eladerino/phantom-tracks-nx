@@ -19,12 +19,16 @@ bool g_out = false;
 float g_ax = -1, g_ay = -1;
 }  // namespace
 
+int equipped(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t pm = peek32(kPlayerManager);
+    const uint32_t im = guest(pm) ? peek32(pm + kItemManager) : 0;
+    return guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
+}
+
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free,
                     const uint32_t* loaded, int count) {
     ntr::AimCtx c;
-    const uint32_t pm = peek32(kPlayerManager);
-    const uint32_t im = guest(pm) ? peek32(pm + kItemManager) : 0;
-    c.item = guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
+    c.item = equipped(peek32);
     g_overlay = 0;
     if (const uint32_t ov = overlay_of(c.item))
         for (int i = 0; i < count; i++)
@@ -41,7 +45,8 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     if (!c.item_out) return c;
     c.profile = profile_of(c.item);
     switch (c.item) {
-        case kWhirlwind: c.radius_px = 32, c.needs_mic = true; break;
+        // (Link turns to the pen slowly when it is near him)
+        case kWhirlwind: c.radius_px = 64, c.needs_mic = true; break;
         case kBow: c.radius_px = 48, c.range_px = 96; break;
         case kBombs: c.radius_px = 24, c.range_px = 72, c.throws = true; break;
         case kBoomerang: c.range_px = 128; break;

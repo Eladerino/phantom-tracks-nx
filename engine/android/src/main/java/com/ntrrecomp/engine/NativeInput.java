@@ -31,6 +31,9 @@ public final class NativeInput {
     /** The minimap's rectangle in the window, in pixels (w 0: no minimap): the screen not shown is drawn there. */
     public static native void nativeSetMap(int x, int y, int w, int h);
 
+    /** How far in from the left the pad's buttons at the upper left reach, in pixels (0: none shown). */
+    public static native void nativeSetLeftClear(int x);
+
     /** The game shows no HUD now (a cutscene): the minimap is not drawn, nor its frame. */
     public static native boolean nativeMapHidden();
 
@@ -79,6 +82,7 @@ public final class NativeInput {
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
     public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetVirtualStylus(int v); // 0 Off, 1 Fallback, 2 Always
     public static native void nativeSetChoiceSelect(boolean on);
     /** The game waits between frames while set (the menu open, Pause in this menu on). */
     public static native void nativeSetMenuHold(boolean on);
@@ -127,12 +131,20 @@ public final class NativeInput {
     public static native void nativeSetFrameRate(int rateIndex);
     public static native void nativeSetSmoothCuts(boolean on);
 
+    /** Screen post-processing filter (0 None..10 DS Colour) and effect strength (0..100%). */
+    public static native void nativeSetScreenFilter(int filter, int strength);
+
+    /** Host master audio volume (0..100%). */
+    public static native void nativeSetMasterVolume(int percent);
+
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
 
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFishingAssist(boolean on);
+    public static native void nativeSetFreeSailing(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */
     public static native void nativeSetAdventureMenu(boolean on);

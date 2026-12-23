@@ -12,6 +12,7 @@
 #include <vector>
 
 #include "NDS.h"
+#include "audio_gain.hpp"
 #include "fiber.hpp"
 #include "gl_between.hpp"
 #include "gl_cinema.hpp"
@@ -19,6 +20,7 @@
 #include "layer_jobs.hpp"
 #include "vblank_count.hpp"
 #include "gx_stream.hpp"
+#include "interp_census.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
 
@@ -86,12 +88,45 @@ struct GuestFiber {
     // Interrupted by an IRQ taken as OS_Halt woke up (the idle thread): its PC was OS_Halt's return address, so it
     // can be described by guest data too (its OSContext, written by the IRQ's thread switch, with this PC).
     u32 irq_pc = 0;
+    // ARM7: the interrupts open on this thread, outermost first: where each came (bit 0 = Thumb), and the word of its
+    // frame on the IRQ stack that holds the thread's token.
+    struct IrqFrame { u32 pc, slot; };
+    std::vector<IrqFrame> irqs;
 };
 
 [[noreturn]] void fatal(const char* fmt, ...);
 void log(const char* fmt, ...);
 
-class RuntimeImpl final : public Runtime {
+class RuntimeImpl;
+class Arm7Core;
+
+// Services common to the ARM9 runtime and the recompiled ARM7 core (ntr_* C entry points dispatch through here).
+class GuestCore {
+public:
+    virtual ~GuestCore() = default;
+    virtual u32 bus_read32(u32 a) = 0;
+    virtual u32 bus_read16(u32 a) = 0;
+    virtual u32 bus_read8(u32 a) = 0;
+    virtual void bus_write32(u32 a, u32 v) = 0;
+    virtual void bus_write16(u32 a, u32 v) = 0;
+    virtual void bus_write8(u32 a, u32 v) = 0;
+    virtual void call(u32 target) = 0;
+    virtual void jump(u32 target, u32 from, u32 entry_lr) = 0;
+    virtual void swi(u32 number, u32 pc) = 0;
+    virtual void poll() = 0;
+    virtual u32* spsr_slot() = 0;
+    virtual void set_cpsr(u32 value, u32 mask) = 0;
+    virtual void exception_return(u32 target) = 0;
+    virtual u32 user_reg(u32 r) = 0;
+    virtual void set_user_reg(u32 r, u32 v) = 0;
+    virtual u32 mrc(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2) = 0;
+    virtual void mcr(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2, u32 v) = 0;
+    virtual void trace_enter(NtrCpu* c, u32 addr) = 0;
+    // Recompiled code cannot go on at `pc`. Does not return if this core can go on in another way.
+    virtual void stuck(const char* what, u32 pc, u32 detail) { (void)what, (void)pc, (void)detail; }
+};
+
+class RuntimeImpl final : public Runtime, public GuestCore {
 public:
     RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& host, RuntimeOptions options);
     ~RuntimeImpl() override;
@@ -106,6 +141,9 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
+    void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) override {
+        audio_gain_.set_gains(master_percent, music_percent, sfx_percent);
+    }
     unsigned render_between(double x) override;
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
@@ -125,14 +163,14 @@ public:
     bool loading_state = false;                // melonDS's writes of the save memory are not the game's
 
     // ---- services for recompiled code ----
-    u32 bus_read32(u32 a);
-    u32 bus_read16(u32 a);
-    u32 bus_read8(u32 a);
-    void bus_write32(u32 a, u32 v);
-    void bus_write16(u32 a, u32 v);
-    void bus_write8(u32 a, u32 v);
-    void call(u32 target);
-    void jump(u32 target, u32 from, u32 entry_lr);
+    u32 bus_read32(u32 a) override;
+    u32 bus_read16(u32 a) override;
+    u32 bus_read8(u32 a) override;
+    void bus_write32(u32 a, u32 v) override;
+    void bus_write16(u32 a, u32 v) override;
+    void bus_write8(u32 a, u32 v) override;
+    void call(u32 target) override;
+    void jump(u32 target, u32 from, u32 entry_lr) override;
     // Runs guest code without a recompiled function on the melonDS interpreter until it reaches `stop`.
     bool can_interpret(u32 target) const;
     void interpret(u32 target, u32 stop);
@@ -149,22 +187,25 @@ public:
         profile_last_ = &p;
         profile_last_cycles_ = cpu.cycles;
     }
-    void poll();
+    void trace_enter(NtrCpu* c, u32 addr) override;
+    void poll() override;
     // CP15 wait for interrupt (OS_Halt) or the BIOS's Halt; `from_os_halt`: the mcr in OS_Halt, after which the IRQ
     // that wakes the CPU is taken at once, at a PC known to be OS_Halt's return.
     void halt(bool from_os_halt = false);
     u32 os_halt_return_pc();
-    void swi(u32 number, u32 pc);
-    u32 mrc(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2);
-    void mcr(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2, u32 v);
+    void swi(u32 number, u32 pc) override;
+    u32 mrc(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2) override;
+    void mcr(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2, u32 v) override;
 
     // CPU modes and banked registers.
     u32 cpsr() const { return ntr_get_cpsr(const_cast<NtrCpu*>(&cpu)); }
-    void set_cpsr(u32 value, u32 mask);
-    u32* spsr_slot();
-    u32 user_reg(u32 r);
-    void set_user_reg(u32 r, u32 v);
-    void exception_return(u32 target);
+    void set_cpsr(u32 value, u32 mask) override;
+    u32* spsr_slot() override;
+    u32 user_reg(u32 r) override;
+    void set_user_reg(u32 r, u32 v) override;
+    void exception_return(u32 target) override;
+
+    static void cleanup_dead_fibers(std::vector<GuestFiber>& fibers);
 
     // Calls guest code at `target` and returns when it returns (LR = kHleCallReturn).
     void call_guest(u32 target);
@@ -229,6 +270,9 @@ private:
 
     std::vector<uint8_t*> read_pages_, write_pages_;
     std::unordered_map<u32, std::vector<const NtrFuncEntry*>> functions_;
+    std::unordered_map<u32, std::vector<const NtrFuncEntry*>> functions7_;
+    std::unique_ptr<Arm7Core> arm7_;
+    bool arm7_recomp_ = false;
     std::vector<const NtrOverlayInfo*> overlays_by_id_;
     std::vector<const NtrOverlayInfo*> interpreted_;
     std::unordered_map<u32, const NtrFuncEntry*> call_cache_;
@@ -263,6 +307,7 @@ private:
     int frames_unread_ = 0;
     int touch_x_ = -1, touch_y_ = -1;
     std::vector<int16_t> audio_buf_;
+    AudioGainController audio_gain_;
     uint64_t frames_ = 0;
     uint64_t interp_calls_ = 0, interp_steps_ = 0;
     struct InterpStat { u64 calls = 0, steps = 0; };
@@ -296,6 +341,8 @@ private:
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp)  // frames between emulated frames (display_rate)
     double perf_host_s_ = 0, perf_max_s_ = 0;
     u64 perf_steps_mark_ = 0, perf_calls_mark_ = 0;
+    std::unique_ptr<InterpCensus> interp_census_;
+    std::string interp_census_path_;
 
     // Track 2 opt-in native subsystems (destroyed before `nds`).
     std::string sched_mode_ = "melonds";
@@ -306,6 +353,7 @@ private:
     std::unique_ptr<SpiNative> spi_native_;
 };
 
-inline RuntimeImpl& rt(NtrCpu* c) { return *static_cast<RuntimeImpl*>(c->runtime); }
+inline GuestCore& core(NtrCpu* c) { return *static_cast<GuestCore*>(c->runtime); }
+inline RuntimeImpl& rt(NtrCpu* c) { return static_cast<RuntimeImpl&>(core(c)); }
 
 }  // namespace ntr

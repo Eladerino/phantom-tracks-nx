@@ -107,6 +107,12 @@ public class NtrGameActivity extends SDLActivity {
         final int texFilter = ScopedPrefs.getTexFilter(prefs);
         args.add("--textures");
         args.add(ScopedPrefs.TEX_FILTER_ARGS[texFilter]);
+        args.add("--screen-filter");
+        args.add(ScopedPrefs.SCREEN_FILTER_ARGS[ScopedPrefs.getScreenFilter(prefs)]);
+        args.add("--filter-strength");
+        args.add(String.valueOf(ScopedPrefs.getFilterStrength(prefs)));
+        args.add("--volume");
+        args.add(String.valueOf(ScopedPrefs.getMasterVolume(prefs)));
         args.add("--fixes");
         args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
@@ -236,6 +242,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetVirtualStylus(prefs.getInt("virtual_stylus", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
         {
             final String lang = prefs.getString("language", "auto");
@@ -262,12 +269,16 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
+        NativeInput.nativeSetScreenFilter(ScopedPrefs.getScreenFilter(prefs), ScopedPrefs.getFilterStrength(prefs));
+        NativeInput.nativeSetMasterVolume(ScopedPrefs.getMasterVolume(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
         NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
+            NativeInput.nativeSetFishingAssist(prefs.getBoolean("fishing_assist", false));
+            NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
             NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }

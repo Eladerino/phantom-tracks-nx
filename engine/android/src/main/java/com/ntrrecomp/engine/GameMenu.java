@@ -1056,6 +1056,13 @@ final class GameMenu {
             });
         }
 
+        choiceRow(list, "game.master_volume", null, ScopedPrefs.PERCENT_NAMES, ScopedPrefs.masterVolumeIndex(prefs),
+                null, i -> {
+                    final int pct = i * 10;
+                    prefs.edit().putInt("master_volume", pct).apply();
+                    NativeInput.nativeSetMasterVolume(pct);
+                });
+
         if (ph) {
             toggleRow(list, "ship.controls", null, prefs.getBoolean("ship_controls", true), on -> {
                 prefs.edit().putBoolean("ship_controls", on).apply();
@@ -1074,6 +1081,19 @@ final class GameMenu {
                         prefs.edit().putBoolean("sea_cam_invert", i == 1).apply();
                         NativeInput.nativeSetSeaCamInvert(i == 1);
                     });
+            toggleRow(list, "ship.fishing_assist", null, prefs.getBoolean("fishing_assist", false), on -> {
+                prefs.edit().putBoolean("fishing_assist", on).apply();
+                NativeInput.nativeSetFishingAssist(on);
+            });
+            final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
+                    !eur && prefs.getBoolean("free_sailing", true), on -> {
+                        prefs.edit().putBoolean("free_sailing", on).apply();
+                        NativeInput.nativeSetFreeSailing(on);
+                    });
+            if (eur) {
+                freeSailRow.enabled = false;
+                freeSailRow.help("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.");
+            }
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {
@@ -1310,6 +1330,26 @@ final class GameMenu {
                     NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), i);
                 });
         if (!opengl) dofItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.cinema_dof").help);
+
+        final int sf = ScopedPrefs.getScreenFilter(prefs);
+        choiceRow(list, "graphics.screen_filter", null, ScopedPrefs.SCREEN_FILTER_NAMES, sf, null, i -> {
+            prefs.edit().putInt("screen_filter", i).apply();
+            NativeInput.nativeSetScreenFilter(i, ScopedPrefs.getFilterStrength(prefs));
+            rebuild("graphics.screen_filter");
+        });
+        final boolean sfHasStrength = sf >= 2;
+        final Item fsItem = choiceRow(list, "graphics.filter_strength", null, ScopedPrefs.PERCENT_NAMES,
+                sfHasStrength ? ScopedPrefs.filterStrengthIndex(prefs) : 0, null, i -> {
+                    if (!sfHasStrength) return;
+                    final int pct = i * 10;
+                    prefs.edit().putInt("filter_strength", pct).apply();
+                    NativeInput.nativeSetScreenFilter(ScopedPrefs.getScreenFilter(prefs), pct);
+                });
+        if (!sfHasStrength) {
+            fsItem.disable((sf == 0 ? "Pick a screen filter other than None first. "
+                                    : "Sharp pixels has no strength adjustment. ")
+                    + MenuRows.get("graphics.filter_strength").help);
+        }
     }
 
     // ---- CONTROLS ---------------------------------------------------------------------------------------------------
@@ -1340,6 +1380,11 @@ final class GameMenu {
                 prefs.getInt("pointer_speed", 1), null, i -> {
                     prefs.edit().putInt("pointer_speed", i).apply();
                     NativeInput.nativeSetPointerSpeed(i);
+                });
+        choiceRow(list, "controls.virtual_stylus", null, new String[] {"Off", "Fallback", "Always"},
+                prefs.getInt("virtual_stylus", 1), null, i -> {
+                    prefs.edit().putInt("virtual_stylus", i).apply();
+                    NativeInput.nativeSetVirtualStylus(i);
                 });
         toggleRow(list, "controls.choice_select", null, prefs.getBoolean("choice_select", true), on -> {
             prefs.edit().putBoolean("choice_select", on).apply();
@@ -1412,9 +1457,11 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         final String help = set == VehicleMap.TRAIN
                 ? "While the train runs these buttons are its own, whatever they are on foot; the rest work as on "
-                + "foot. The triggers move the lever, the right stick looks around."
+                + "foot. The triggers move the lever, the left stick moves the cannon's crosshair, the right stick looks "
+                + "around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop, the right stick looks around, the pointer and A fire where it points.";
+                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around. With "
+                + "Free sailing on, the left stick steers, the right stick aims, and holding Stop backs up.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))

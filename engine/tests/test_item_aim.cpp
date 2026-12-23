@@ -201,6 +201,34 @@ void test_radial_whirlwind_blows() {
     for (const AimOut& o : f) CHECK(!o.blow || o.touch.on);
 }
 
+// Link turns to the pen over some frames: the gust waits until he faces the aim (turn_frames at most), and the direction
+// keys keep the pen down while they aim.
+void test_radial_whirlwind_turns_first() {
+    for (const int turned : {10, 1000}) {
+        Rig r;
+        r.ctx = radial_ctx();
+        r.ctx.needs_mic = true;
+        r.ctx.facing_x = 0, r.ctx.facing_y = -1;
+        AimRaw raw;
+        raw.kx = 1;
+        CHECK(r.run(raw, 60).back().touch.on);
+        raw.kx = 0;
+        CHECK(!r.run(raw, 10).back().touch.on);
+        raw.rt = 1.0f;
+        r.run(raw, 5);
+        raw.rt = 0.0f;
+        int first = -1, blows = 0;
+        for (int i = 0; i < 120; i++) {
+            if (i == turned) r.ctx.facing_x = 1, r.ctx.facing_y = 0;
+            const AimOut o = r.run(raw, 1).back();
+            CHECK(!o.blow || o.touch.on);
+            if (o.blow && first < 0) first = i;
+            blows += o.blow;
+        }
+        CHECK(first == std::min(turned, r.tune.turn_frames) && blows == r.tune.blow_frames);
+    }
+}
+
 void test_radial_bombs_throw_and_drop() {
     Rig r;
     r.ctx = radial_ctx();
@@ -239,6 +267,15 @@ void test_radial_b_cancels() {
     r.run(raw, 3);
     raw.rt = 1.0f;
     CHECK(r.run(raw).touch.on);
+}
+
+// Phantom Hourglass's bow: Link stands while it is out, whoever aims (the game shoots on a walk).
+void test_radial_stands() {
+    Rig r;
+    r.ctx = radial_ctx();
+    CHECK(!r.run(AimRaw{}).suppress_move);
+    r.ctx.stand = true;
+    CHECK(r.run(AimRaw{}).suppress_move);
 }
 
 AimCtx path_ctx() {
@@ -717,6 +754,73 @@ void test_item_hold_toggle() {
     CHECK(!h.latched() && held == 0);
 }
 
+// The keyboard's direction keys aim every kind of item, the pen up or down, and do not walk Link while they do.
+void test_keys_aim() {
+    for (const auto& ctx : {radial_ctx(), path_ctx(), reticle_ctx(), brush_ctx()}) {
+        Rig r;
+        r.ctx = ctx;
+        AimOut o = r.run(AimRaw{});
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        AimRaw raw;
+        raw.kx = 1.0f;
+        o = r.run(raw);
+        CHECK(r.aim.by_keys() && o.suppress_move && !o.touch.on);
+        raw.a_held = true;
+        o = r.run(raw, 30).back();
+        CHECK(o.touch.on && o.touch.x > int(ctx.anchor_x) + 10);
+        raw.kx = 0;  // (a key let go for a moment: still aiming, Link still stands)
+        o = r.run(raw);
+        CHECK(r.aim.by_keys() && o.suppress_move);
+        raw.a_held = false, raw.lx = 1.0f;  // (the left stick walks Link again)
+        o = r.run(raw, 40).back();
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        raw.lx = 0, raw.ky = 1.0f;
+        r.run(raw);
+        raw.ky = 0, raw.mouse_valid = true, raw.mouse_x = 60, raw.mouse_y = 60;
+        o = r.run(raw);  // (the mouse takes it, and the keys walk again)
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        r.aim.reset();
+        CHECK(!r.aim.by_keys());
+    }
+    // Radial: the keys turn the aim a little a frame, so an angle between the eight directions can be had.
+    Rig r;
+    r.ctx = radial_ctx();
+    r.ctx.facing_x = 0, r.ctx.facing_y = -1;
+    AimRaw raw;
+    raw.kx = 1.0f;
+    AimOut o = r.run(raw, 5).back();
+    const float a5 = std::atan2(o.hud.x - r.ctx.origin_x, r.ctx.origin_y - o.hud.y);
+    CHECK(std::fabs(a5 - 5 * r.tune.key_turn) < 0.02f);
+    raw.kx = 0;
+    o = r.run(raw, 10).back();  // (kept where it was left)
+    CHECK(std::fabs(std::atan2(o.hud.x - r.ctx.origin_x, r.ctx.origin_y - o.hud.y) - a5) < 0.02f);
+    raw.kx = 1.0f;
+    o = r.run(raw, 40).back();  // (and no further than the key's own way)
+    CHECK(std::fabs(o.hud.y - r.ctx.origin_y) < 0.5f && o.hud.x > r.ctx.origin_x);
+    raw.kx = -1.0f;
+    o = r.run(raw, 60).back();  // (straight behind: it gets there)
+    CHECK(std::fabs(o.hud.y - r.ctx.origin_y) < 0.5f && o.hud.x < r.ctx.origin_x);
+}
+
+// Who aims: the keys, unless the mouse is in use.
+void test_keys_or_mouse() {
+    ntr::KeyAim k;
+    k.step(false, 1, 0, false, 10);
+    CHECK(k.x() == 0);  // (no item out: they walk)
+    k.step(true, 1, 0, false, 20);
+    CHECK(k.x() == 1);  // (the mouse never touched)
+    k.step(true, 0, 0, false, 30), k.step(true, 0, -1, false, 40);
+    CHECK(k.x() == 0 && k.y() == -1);
+    k.step(true, 0, -1, true, 50);
+    CHECK(k.y() == 0);  // (the mouse moved: it aims, they walk)
+    k.step(true, 0, -1, false, 60);
+    CHECK(k.y() == 0);
+    k.step(false, 0, 0, false, 70), k.step(true, 1, 0, false, 1000);
+    CHECK(k.x() == 0);  // (a new hold, the mouse used a moment ago: still its)
+    k.step(true, 1, 0, false, 50 + ntr::KeyAim::kMouseRestMs);
+    CHECK(k.x() == 1);  // (at rest long enough)
+}
+
 }  // namespace
 
 int main() {
@@ -727,8 +831,10 @@ int main() {
     test_radial_stick_turns_and_is_kept();
     test_radial_mouse_and_a();
     test_radial_whirlwind_blows();
+    test_radial_whirlwind_turns_first();
     test_radial_bombs_throw_and_drop();
     test_radial_b_cancels();
+    test_radial_stands();
     test_path_draws_from_link();
     test_path_use_flicker_survives();
     test_path_seed_pen_up_until_drawn();
@@ -744,6 +850,8 @@ int main() {
     test_brush_paints_and_lifts();
     test_brush_self_lift_and_b();
     test_item_hold_toggle();
+    test_keys_aim();
+    test_keys_or_mouse();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

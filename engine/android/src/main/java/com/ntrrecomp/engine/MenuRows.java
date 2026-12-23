@@ -98,18 +98,28 @@ final class MenuRows {
         add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
                 "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
                         + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");
+        add("game.master_volume", GAME, "SOUND", "Master volume", CHOICE,
+                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
-                        + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
+                        + "and open the sea chart; the triggers go and stop too, the left stick moves the crosshair, the "
+                        + "right stick looks around. On the "
                         + "touch screen the ship is the game's own. On foot nothing changes.", false, PH, "");
         add("ship.sail_speed", GAME, MAIN, "", "Sailing speed", CHOICE,
                 "How fast the ship sails: 1.5 or 2 times its own speed (USA release; normal speed on a Europe ROM).",
                 false, PH, "");
         add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
                 "");
+        add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
+                "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
+                        + "You set the hook.", false, PH, "");
+        add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
+                "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
+                        + "release; classic route mode on a Europe ROM).", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
-                        + "rail switch and pull the whistle; the triggers change gear too, the right stick looks around.",
+                        + "rail switch, pull the whistle, fire the cannon and open the rail map; the triggers change gear "
+                        + "too, the left stick moves the crosshair, the right stick looks around.",
                 false, ST, "");
         add("train.detent", GAME, MAIN, "", "Stop before reverse", TOGGLE,
                 "Pulling the lever back stops the train at Stop first; one more press a moment later goes into "
@@ -193,6 +203,12 @@ final class MenuRows {
         add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
                 "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                 false, BOTH_GAMES, "");
+        add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
+                "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
+                        + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "
+                        + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
+        add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
+                "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,
@@ -210,6 +226,10 @@ final class MenuRows {
                         + "circle pad). D-pad: the stick is the D-pad.");
         add("controls.pointer_speed", CONTROLS, "", "Pointer speed", CHOICE,
                 "How fast the right stick and the D-pad move the controller's pointer.");
+        add("controls.virtual_stylus", CONTROLS, "", "Virtual stylus", CHOICE,
+                "When a controller brings up its pointer on the touch screen. Fallback: only where the buttons cannot do "
+                        + "it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: never. Touch "
+                        + "and mouse stay the stylus.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
         add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,

@@ -1,5 +1,6 @@
 // "Report a bug" on the PC (bug_report.hpp).
 #include "bug_report.hpp"
+#include "ntr/log_redaction.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -67,10 +68,20 @@ std::string scrub(std::string s) {
 #else
     const char* home = std::getenv("HOME");
 #endif
-    if (!home || std::strlen(home) < 4) return s;
-    for (const std::string& h : {std::string(home), fs::path(home).generic_string()})
-        for (size_t at = s.find(h); at != std::string::npos; at = s.find(h, at + 1)) s.replace(at, h.size(), "~");
-    return s;
+    if (home && std::strlen(home) >= 4) {
+        for (const std::string& h : {std::string(home), fs::path(home).generic_string()})
+            for (size_t at = s.find(h); at != std::string::npos; at = s.find(h, at + 1)) s.replace(at, h.size(), "~");
+    }
+    std::string out;
+    out.reserve(s.size());
+    size_t pos = 0;
+    while (pos < s.size()) {
+        const size_t nl = s.find('\n', pos);
+        const size_t end = nl == std::string::npos ? s.size() : nl + 1;
+        out += ntr::redact_log_line(s.substr(pos, end - pos));
+        pos = end;
+    }
+    return out;
 }
 
 std::string first_line(const std::string& s) { return s.substr(0, s.find_first_of("\r\n")); }
