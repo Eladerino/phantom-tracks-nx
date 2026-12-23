@@ -1,7 +1,8 @@
 #pragma once
 // The RUB! prompt of a sword clash (Bellum's on the Ghost Ship's deck, Jolene's on her ship's): the stylus rubbed left
 // and right before the time is up wins it. With a controller or the keyboard, mashing A or B rubs. When one is on:
-// ph_pad_hooks.hpp, rub_clash().
+// ph_pad_hooks.hpp, rub_clash(). The same sweep answers Link frozen (LinkStateDamage rubbing to get free, USA),
+// whose state takes the stylus's movement angle the same way: ph_pad_hooks.hpp, frozen().
 #include "touch_seq.hpp"
 
 namespace ph::rub {

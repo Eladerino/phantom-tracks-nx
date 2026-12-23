@@ -96,6 +96,7 @@ uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not
 int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
 uint64_t g_goron_frame = 0;      // ... and the frame it was given on
 uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
+uint64_t g_frozen_frame = 0;     // the last frame LinkStateDamage's frozen branch took the stylus's angle (USA)
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 uint64_t g_lever_frame = 0;      // the last frame Link held a pull lever (holding_lever())
 bool g_lever_grip = false;       // the last lever pull was the buttons': Link keeps hold after the step
@@ -296,6 +297,7 @@ bool link_facing(float& x, float& y) {
 }
 
 bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
+bool frozen() { return g_frozen_frame != 0 && g_frame - g_frozen_frame <= 4; }  // (the same tick)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 bool holding_lever() { return g_lever_frame != 0 && g_frame - g_lever_frame <= 2; }
 
@@ -335,6 +337,18 @@ using namespace ph::padhooks;
 
 // A RUB! clash's own state, before each tick of it (rub_clash()). Only looks.
 extern "C" void ph_rub_clash(NtrCpu*) { g_rub_frame = g_frame; }
+
+// Link frozen (LinkStateDamage::vfunc_1c's frozen branch, USA): the game takes the stylus's movement
+// angle there to count the rubbing that gets free, the very read the free camera's screen-angle hook
+// adjusted at this site. This hook is that read's own now: it notes the frame for frozen() and makes
+// the free camera's adjustment exactly as ph_freecam_screen_angle does, so the camera's turn is in
+// the angle either way. Europe has no such site in its hooks (the frozen read is not recorded there),
+// so this is USA only. Only looks, and adjusts the angle.
+extern "C" int ph_rub_frozen(NtrCpu* c) {
+    g_frozen_frame = g_frame;
+    c->r[0] += uint32_t(ph::freecam::game_angle(ph::freecam::applied_yaw()));
+    return 0;
+}
 
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
 // the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how

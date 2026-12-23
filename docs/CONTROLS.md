@@ -90,7 +90,7 @@ D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arro
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
 Phantom Hourglass only: L in the Temple of the Ocean King lobby cycles the checkpoint floor.
-Mash A or B during a RUB! sword clash. Free camera (off by default, USA only) puts the camera
+Mash A or B during a RUB! sword clash, or while Link is frozen (USA), to rub. Free camera (off by default, USA only) puts the camera
 on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
 other rooms built for the DS's own view.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
