@@ -230,6 +230,10 @@ The salvage arm slider is on either stick on the USA release, and a mouse drag e
 | "LET GO!" | Let go of both | Let go of both | Let go |
 | Leave | B | B's key | The back arrow |
 
+The quick wheel, the D-pad quick-cycle and the Adventure menu stay closed while Link fishes, and in the other mini-games
+where the game has no Menu button up: the Cannon Game, salvage and the Shooting Range, and in Spirit Tracks the Goron
+Target Range, the Whip Race and the Pirate Hideout.
+
 **Fishing assist** (Game settings, off by default): set the hook, then only hold A. It reels, eases the line before it
 breaks and lets go when told. The sea and the deck are one picture that fills the window or the phone's screen, whatever the Screen setting but Both.
 

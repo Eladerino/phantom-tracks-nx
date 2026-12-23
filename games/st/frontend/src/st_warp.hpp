@@ -39,6 +39,10 @@ int parse_course(const std::string& text);
 void frame(const std::function<uint32_t(uint32_t)>& peek32);
 int current_course();  // -1: none (title, file select)
 int current_map();     // the room
+// A mini-game's own scene: during its round the game has no Menu button up, and the quick wheel and the Adventure menu stay
+// closed too.
+// The Goron Target Range (t_minigame), the Whip Race (f_forest3) and the Pirate Hideout (f_ajito2).
+constexpr bool minigame(int course) { return course == 14 || course == 56 || course == 59; }
 
 // "scene 41 f_htown  room 0", or "scene: none".
 std::string where_text();
