@@ -167,12 +167,16 @@ public:
         if (!bar_up) seq.tap(menu_button(left).x, menu_button(left).y, 3);
         seq.wait(kPatience);
         id_ = id, rest_ = 0;
+        active_ = true;
     }
     bool pending() const { return id_ >= 0; }
+    // The sequence is this press's, to the end of its tap: not a driving gesture, which an open bar or map ends.
+    bool active() const { return active_; }
 
     enum class Did { Nothing, Tapped, NoButton, NoBar };
     // Once a frame, with the bar read that frame. NoButton: the bar is open without it (greyed, or not found yet).
     Did step(ntr::TouchSeq& seq, const ntr::MenuMatch& bar) {
+        if (!seq.busy()) active_ = false;
         if (id_ < 0) return Did::Nothing;
         if (!seq.busy()) return id_ = -1, Did::NoBar;
         if (!bar.panel) return rest_ = 0, Did::Nothing;
@@ -180,7 +184,7 @@ public:
         const ntr::MenuTarget* t = find_button(bar, id_);
         id_ = -1;
         seq.cancel();
-        if (!t) return Did::NoButton;
+        if (!t) return active_ = false, Did::NoButton;
         seq.tap(int(t->box.cx()), int(t->box.cy()), 3);
         seq.wait(kLift);
         return Did::Tapped;
@@ -188,6 +192,7 @@ public:
 
 private:
     int id_ = -1, rest_ = 0;
+    bool active_ = false;
 };
 
 }  // namespace st::menus

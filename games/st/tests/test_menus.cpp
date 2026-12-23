@@ -208,7 +208,7 @@ void bar_pressed() {
         int x, y;
     };
     // Plays the press as the main loop does (the sequence first, then the bar read): the taps the game saw.
-    const auto play = [](const std::vector<Btn>& list, int id, bool up, bool left, int slides, Did& did) {
+    const auto play = [](bool land, const std::vector<Btn>& list, int id, bool up, bool left, int slides, Did& did) {
         ntr::TouchSeq seq;
         BarPress press;
         press.ask(seq, id, up, left);
@@ -223,9 +223,10 @@ void bar_pressed() {
             was = t.on;
             if (t.on && opens < 0 && slides >= 0) opens = f + slides;
             MenuMatch bar;
-            read_bar(ram(true, list), opens >= 0 && f >= opens ? 6 : -1, -1, bar);
+            read_bar(ram(land, list), opens >= 0 && f >= opens ? 6 : -1, -1, bar);
             if (press.pending()) CHECK(seq.busy() || f > BarPress::kPatience);
             const Did now = press.step(seq, bar);
+            CHECK(press.active() == seq.busy());  // (its own to the end: the train cancels only driving gestures)
             if (now == Did::Nothing) continue;
             CHECK(did == Did::Nothing);  // (once)
             did = now;
@@ -233,26 +234,30 @@ void bar_pressed() {
         CHECK(!press.pending() && !seq.busy() && !was);
         return taps;
     };
-    for (const bool left : {false, true}) {
-        const std::vector<Btn>& list = left ? kLandLeft : kLandRight;
+    const struct {
+        bool land, left;
+        const std::vector<Btn>& list;
+    } bars[] = {{true, false, kLandRight}, {true, true, kLandLeft}, {false, false, kTrainRight}, {false, true, kTrainLeft}};
+    for (const auto& [land, left, list] : bars) {
         for (const int id : {int(kSave), int(kMap), int(kRailMap), int(kFlute)}) {
+            if (id == kFlute && !land) continue;  // (the train's bar has none)
             const Btn* b = nullptr;
             for (const Btn& i : list)
                 if (i.id == id) b = &i;
             const auto inside = [&](const Tap& t) { return t.x >= b->x && t.x < b->x + b->w && t.y >= b->y && t.y < b->y + b->h; };
             Did did;
             for (const int slides : {10, 40, 100}) {  // (however long it takes to come in)
-                const std::vector<Tap> t = play(list, id, false, left, slides, did);
+                const std::vector<Tap> t = play(land, list, id, false, left, slides, did);
                 CHECK(did == Did::Tapped && t.size() == 2 && on_menu_button(t[0].x, t[0].y, left) && inside(t[1]));
             }
-            const std::vector<Tap> t = play(list, id, true, left, 0, did);  // (opened from the bar)
+            const std::vector<Tap> t = play(land, list, id, true, left, 0, did);  // (opened from the bar)
             CHECK(did == Did::Tapped && t.size() == 1 && inside(t[0]));
         }
         Did did;
-        CHECK(play(list, kSave, false, left, -1, did).size() == 1 && did == Did::NoBar);
+        CHECK(play(land, list, kSave, false, left, -1, did).size() == 1 && did == Did::NoBar);
         std::vector<Btn> g = list;
         for (Btn& b : g) b.enabled = b.id != kMap;
-        CHECK(play(g, kMap, false, left, 20, did).size() == 1 && did == Did::NoButton);
+        CHECK(play(land, g, kMap, false, left, 20, did).size() == 1 && did == Did::NoButton);
     }
     // The sequence cancelled (a state loaded): the press goes with it, though a bar is open.
     ntr::TouchSeq seq;
@@ -261,7 +266,7 @@ void bar_pressed() {
     read_bar(ram(true, kLandLeft), 6, -1, bar);
     press.ask(seq, kSave, true, true);
     seq.cancel();
-    CHECK(press.step(seq, bar) == Did::NoBar && !press.pending() && !seq.busy());
+    CHECK(press.step(seq, bar) == Did::NoBar && !press.pending() && !press.active() && !seq.busy());
     CHECK(press.step(seq, bar) == Did::Nothing);
     // After the tap the stylus stays up a while, whatever the player still holds: the game sees a tap, not a long touch.
     press.ask(seq, kSave, true, true);

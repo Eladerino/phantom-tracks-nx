@@ -1562,7 +1562,7 @@ public:
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
         if (train_on && !train_driving) {
-            if (seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+            if (seq_.busy() && !bar_press_.active()) seq_.cancel();  // (no driving gesture plays into a map)
             cannon_aim_.reset();
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
@@ -1749,7 +1749,7 @@ public:
                                  (adv_key_down || (pad_up_down && !(held & ntr::KeySelect) && !zelda_up && (train || !pointing) && !choice_.active &&
                                                   !menu_.active && !last_block_));
         const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || showcase_bar)) || showcase_up;
-        if (showcase_bar) showcase_from_bar_ = true;
+        if (showcase_bar || (showcase_want && game_bar)) showcase_from_bar_ = true;  // (the train's bar up, too)
         if (showcase_asked && !showcase_want)  // (why not: the log)
             std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
                          "seq %d shop %d map %d) (frame %llu)\n", int(link_free), int(train), int(cutscene),
@@ -1900,7 +1900,7 @@ public:
                 in.tap_x = f.to_canvas_x(s_.adventure_tap_x.load());
                 in.tap_y = f.to_canvas_y(s_.adventure_tap_y.load());
             }
-            const sc::Menu::Out out = showcase_.step(in, showcase_inv_, on_train);
+            const sc::Menu::Out out = showcase_.step(in, showcase_inv_);
             if (out.action == sc::Action::Equip) {
                 int n = 0;
                 const auto writes = sc::equip_writes(showcase_inv_, out.item, n);
@@ -1932,21 +1932,21 @@ public:
         ntr::pad::overlay_open = false;
         next_ = {}, perf_end_ = {};
         showcase_touch_eaten_ = true;  // (a touch still down is not the game's until let go)
-        // As in Phantom Hourglass, the game's own screen asked for, by a touch sequence on the land Menu bar (its
+        // As in Phantom Hourglass, the game's own screen asked for, by a touch sequence on its Menu bar (the
         // Menu button first unless the bar is up already: the panel was opened from it): Save, Map, Rail Map, or the
         // Spirit Flute in its item row, whose song the queued one then plays (PendingSong). Each is tapped where the
-        // game has it, right- or left-handed (BarPress). On the train the song waits for the flute, the rest stays
-        // closed.
+        // game has it, right- or left-handed (BarPress), on land and on the train; but the train's bar has no flute: there
+        // the song waits for it.
         int button = -1;
         switch (done) {
             case sc::Action::OpenSave: button = st::menus::kSave; break;
             case sc::Action::OpenMap: button = st::menus::kMap; break;
             case sc::Action::OpenRailMap: button = st::menus::kRailMap; break;
-            case sc::Action::PlaySong: button = st::menus::kFlute; break;
+            case sc::Action::PlaySong: button = on_train ? -1 : int(st::menus::kFlute); break;
             default: break;
         }
-        if (button >= 0 && !on_train) bar_press_.ask(seq_, button, showcase_from_bar_, s_.left_handed.load());
-        std::fprintf(stderr, "showcase: closed%s\n", button >= 0 && !on_train ? ", opening the game's screen" : "");
+        if (button >= 0) bar_press_.ask(seq_, button, showcase_from_bar_, s_.left_handed.load());
+        std::fprintf(stderr, "showcase: closed%s\n", button >= 0 ? ", opening the game's screen" : "");
         showcase_from_bar_ = false;
     }
 
