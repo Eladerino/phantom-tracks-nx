@@ -14,6 +14,7 @@
 #include "NDSCart.h"
 #include "Savestate.h"
 #include "arm7core.hpp"
+#include "context_search.hpp"
 #include "ntr/nitro.h"
 #include "runtime_internal.hpp"
 #include "sched_owner.hpp"
@@ -27,7 +28,7 @@ namespace {
 constexpr u32 kStateMagic = 0x5354524Eu;  // "NTRS"
 constexpr u32 kStateVersion = 2;         // 2: melonDS's part packed (1: as it is)
 constexpr u32 kStateVersionMarked = 3;   // 3: as 2, then a word of marks (kStateSandbox...); only for a state with marks
-constexpr u32 kCtxPcPlus4 = 0x40;         // OSContext: the PC + 4 (nitro.cpp)
+constexpr u32 kCtxPcPlus4 = kOsContextPcPlus4;  // OSContext: the PC + 4 (nitro.cpp)
 constexpr int kSaveGiveUpFrames = 300;     // about five seconds without a moment to take the state
 
 struct Writer {
@@ -130,19 +131,9 @@ void RuntimeImpl::request_load_state(std::vector<uint8_t> state) {
     load_requested_ = true;
 }
 
-// The OSContext whose PC slot holds `token` (+ 4): the one word in main RAM with that value, else 0 (none, or more
-// than one: not sure which).
+// The OSContext whose PC slot holds `token` (+ 4), else 0 (none, or more than one: not sure which).
 u32 RuntimeImpl::find_token_context(u32 token) {
-    const u32 want = token + 4;
-    const u32* ram = reinterpret_cast<const u32*>(nds->MainRAM);
-    const size_t words = (size_t(nds->MainRAMMask) + 1) / 4;
-    u32 found = 0;
-    for (size_t i = 0; i < words; i++) {
-        if (ram[i] != want) continue;
-        if (found) return 0;
-        found = 0x02000000u + u32(i * 4) - kCtxPcPlus4;
-    }
-    return found;
+    return find_os_context(reinterpret_cast<const u32*>(nds->MainRAM), (size_t(nds->MainRAMMask) + 1) / 4, token + 4);
 }
 
 // OS_SaveContext: the thread's state is all in its OSContext, the real PC being `lr`.

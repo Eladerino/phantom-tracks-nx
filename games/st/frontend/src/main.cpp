@@ -823,6 +823,7 @@ struct Shared {
     std::atomic<bool> paused{false};  // the app is in the background (Android): the game waits
     std::atomic<bool> resume_done{false};  // the resume state asked for at quit / going to the background is written (or failed)
     std::atomic<bool> background_event{false}, foreground_event{false};
+    std::atomic<bool> window_lost{false};  // Android took the window's surface away; the game thread takes the new one
 
     // The last finished frame from the software renderer, both screens stacked (top, then bottom).
     std::mutex frame_mutex;
@@ -918,6 +919,7 @@ bool SDLCALL watch_android_lifecycle(void* userdata, SDL_Event* event) {
         case SDL_EVENT_WILL_ENTER_BACKGROUND:
         case SDL_EVENT_DID_ENTER_BACKGROUND:
             if (!shared.paused.exchange(true)) shared.resume_done = false;
+            shared.window_lost = true;
             shared.background_event = true;
             std::fprintf(stderr, "android: lifecycle background event %u\n", unsigned(event->type));
             break;
@@ -958,6 +960,26 @@ public:
         zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
     }
 
+    // Android, back from the background: the window has a new surface, and the presenter takes it (its old one is gone:
+    // a context still bound to it shows nothing more).
+    void retake_window() {
+        s_.window_lost = false;
+        showcase_uploaded_ = false;  // (the presenter's pictures went with its context)
+        if (!gl_) return;
+        ntr::second::release();
+        gl_->release();
+        if (gl_->acquire()) return;
+        std::string error;
+        if (gl_->recover(error)) {
+            std::fprintf(stderr, "video: Android GL context recovered; using software renderer for this run\n");
+            rt_->set_video(ntr::VideoSettings{});
+            s_.gpu_failed = true;
+        } else {
+            std::fprintf(stderr, "video: could not recover Android GL context: %s\n", error.c_str());
+            s_.quit = true;
+        }
+    }
+
     bool on_frame(const ntr::Frame& frame) override {
         const uint64_t f = ++frames_;
         last_ = frame;
@@ -968,6 +990,9 @@ public:
             std::memcpy(s_.frame.data() + kW * kH, frame.bottom, sizeof(uint32_t) * kW * kH);
             s_.frame_new = true;
         }
+        // Back from the background before the resume state was written: the wait below never came, and the window has a
+        // new surface all the same.
+        if (s_.window_lost.load() && !s_.paused.load()) retake_window();
         // The frame timing log (perf_log.hpp): the game's part and melonDS's rendering, then the picture and its swap.
         perf_.game = std::max(0.0, frame.emu_ms - frame.render_ms), perf_.render = frame.render_ms;
         perf_.draw = perf_.swap = 0;
@@ -1730,18 +1755,7 @@ public:
                 gl_->release();
             }
             while (s_.paused.load() && !s_.quit.load()) SDL_Delay(50);
-            showcase_uploaded_ = false;  // (the presenter's pictures went with its context)
-            if (gl_ && !gl_->acquire()) {
-                std::string error;
-                if (gl_->recover(error)) {
-                    std::fprintf(stderr, "video: Android GL context recovered; using software renderer for this run\n");
-                    rt_->set_video(ntr::VideoSettings{});
-                    s_.gpu_failed = true;
-                } else {
-                    std::fprintf(stderr, "video: could not recover Android GL context: %s\n", error.c_str());
-                    s_.quit = true;
-                }
-            }
+            retake_window();
         }
         if ((showcase_want || bar_open || button_open) && have_last_)
             showcase_run(bar_open ? st::showcase::Tab::Collection : showcase_open_tab, train);

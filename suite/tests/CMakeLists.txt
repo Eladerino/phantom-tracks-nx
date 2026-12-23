@@ -40,6 +40,10 @@ add_executable(test_sched ${NTR_ENGINE_DIR}/tests/test_sched.cpp ${NTR_ENGINE_DI
 target_include_directories(test_sched PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME sched COMMAND test_sched)
 
+add_executable(test_context_search ${NTR_ENGINE_DIR}/tests/test_context_search.cpp)
+target_include_directories(test_context_search PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME context_search COMMAND test_context_search)
+
 # Pure C++ SPI bus and devices (runtime/src/spi.{hpp,cpp}) matching melonDS SPIHost/PowerMan/FirmwareMem/TSC.
 add_executable(test_spi ${NTR_ENGINE_DIR}/tests/test_spi.cpp ${NTR_ENGINE_DIR}/runtime/src/spi.cpp)
 target_include_directories(test_spi PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
