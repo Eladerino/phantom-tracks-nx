@@ -5572,9 +5572,9 @@ int main(int argc, char** argv) {
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
         // On the train (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the train's.
-        // (not while the adventure menu or the game's menu bar is up: they are the menu's)
+        // (not while the adventure menu, its Save question or the game's menu bar is up: they are the menu's)
         const bool on_train = vehicle_own.update(ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Train),
-                                                shared.adventure_open.load() || shared.menu_bar_open.load(),
+                                                shared.adventure_open.load() || shared.save_dialog.load() || shared.menu_bar_open.load(),
                                                 shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
