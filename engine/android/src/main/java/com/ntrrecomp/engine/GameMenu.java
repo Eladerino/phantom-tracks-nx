@@ -1085,6 +1085,15 @@ final class GameMenu {
                 prefs.edit().putBoolean("fishing_assist", on).apply();
                 NativeInput.nativeSetFishingAssist(on);
             });
+            final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
+                    !eur && prefs.getBoolean("free_sailing", true), on -> {
+                        prefs.edit().putBoolean("free_sailing", on).apply();
+                        NativeInput.nativeSetFreeSailing(on);
+                    });
+            if (eur) {
+                freeSailRow.enabled = false;
+                freeSailRow.help("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.");
+            }
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {
@@ -1446,7 +1455,8 @@ final class GameMenu {
                 + "foot. The triggers move the lever, the left stick moves the cannon's crosshair, the right stick looks "
                 + "around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around.";
+                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around. With "
+                + "Free sailing on, the left stick steers, the right stick aims, and holding Stop backs up.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
