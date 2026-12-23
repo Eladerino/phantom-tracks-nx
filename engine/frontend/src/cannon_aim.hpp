@@ -5,6 +5,9 @@
 
 #include <cstdint>
 
+#include "layout.hpp"
+#include "vehicle_input.hpp"
+
 namespace ntr {
 
 enum class CannonSource : uint8_t {
@@ -43,7 +46,7 @@ struct CannonOut {
     bool active = false;            // cannon aim is active this frame
     bool shown = false;             // draw_cannon_reticle should draw the crosshair
     bool aim_valid = false;         // tap_x/tap_y hold a valid shot point
-    bool fire_pressed = false;      // shot edge this frame (stick/keyboard/mouse-left/touch)
+    bool fire_pressed = false;      // a shot this frame (a press or a tap; held, again every kRepeat frames)
     bool fire_held = false;         // fire held this frame
     bool mouse_right_drag = false;  // right mouse button held for camera orbit
     float look_dx = 0, look_dy = 0; // camera motion from mouse right-drag (window pixels)
@@ -54,6 +57,7 @@ class CannonAim {
 public:
     static constexpr float kDeadZone = 0.20f;
     static constexpr float kMouseMoveEps = 0.25f;
+    static constexpr int kRepeat = 15;  // frames between shots while Fire is held (the ship's cannon takes taps this far apart)
 
     CannonOut step(const CannonRaw& raw);
     void reset();
@@ -71,6 +75,36 @@ private:
     float last_mouse_x_ = 0.0f, last_mouse_y_ = 0.0f;
     bool last_mouse_left_ = false;
     bool last_fire_held_ = false;
+    bool mouse_firing_ = false;  // the mouse's press began as a shot, and is still held
+    int held_frames_ = 0;        // frames since the last shot, Fire still held
+};
+
+// One frame of a vehicle's cannon, the same for both games: `raw`'s sticks, Fire, camera drag and touch tap come from
+// `v` (the frame's input, the touch zones taken), and a shot is put back in it for VehicleInput::blend - Fire, and the
+// point the game is tapped at. A crosshair on a HUD cluster moved out for widescreen (`moves`: layout.hpp) taps it
+// where the game has it; a finger's tap is a DS pixel already and is not moved again.
+CannonOut cannon_frame(CannonAim& aim, CannonRaw raw, VehicleRaw& v, const HudMove* moves, int move_count);
+
+// Whose a press of the mouse's left button is while a vehicle's cannon may be aimed with the mouse, decided where it
+// begins and kept until it is let go: the cannon's on the view; the stylus's on the game's own controls (the lever,
+// the cord, Route, Menu), which are dragged or tapped as on the DS. So a click on Route does not draw on the chart it
+// opens, and a line being drawn as the chart closes is not a shot.
+class CannonMouse {
+public:
+    // left: the button held; cannon: the cannon is aimed now; over: the mouse is on the touch screen;
+    // control: on one of the game's controls (or a hint, the small screen) there.
+    void update(bool left, bool cannon, bool over, bool control) {
+        if (!left) owner_ = Owner::None;
+        else if (owner_ == Owner::None) owner_ = cannon && over && !control ? Owner::Cannon : Owner::Stylus;
+        aims_ = cannon && over && !control && owner_ != Owner::Stylus;
+    }
+    bool fires() const { return owner_ == Owner::Cannon; }  // (then it is not the stylus)
+    bool aims() const { return aims_; }                     // the crosshair follows the mouse
+
+private:
+    enum class Owner : uint8_t { None, Stylus, Cannon };
+    Owner owner_ = Owner::None;
+    bool aims_ = false;
 };
 
 }  // namespace ntr

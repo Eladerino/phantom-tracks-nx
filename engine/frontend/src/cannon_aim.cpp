@@ -18,6 +18,8 @@ void CannonAim::reset() {
     last_mouse_y_ = 0.0f;
     last_mouse_left_ = false;
     last_fire_held_ = false;
+    mouse_firing_ = false;
+    held_frames_ = 0;
 }
 
 CannonOut CannonAim::step(const CannonRaw& raw) {
@@ -69,7 +71,9 @@ CannonOut CannonAim::step(const CannonRaw& raw) {
         y_ = raw.mouse_y;
         source_ = CannonSource::Mouse;
         out.fire_pressed = true;
+        mouse_firing_ = true;
     }
+    if (!raw.mouse_left) mouse_firing_ = false;
 
     // 3. Gamepad stick: L-stick on ST train and PH route mode, R-stick when PH Free Sailing sets use_right_stick.
     float sx = raw.use_right_stick ? raw.rx : raw.lx;
@@ -105,7 +109,10 @@ CannonOut CannonAim::step(const CannonRaw& raw) {
     clamp_pos(x_, y_);
 
     if (fire_btn_edge) out.fire_pressed = true;
-    out.fire_held = raw.fire_held || (raw.mouse_left && raw.mouse_valid && !raw.mouse_right);
+    out.fire_held = raw.fire_held || (mouse_firing_ && !raw.mouse_right);
+    // (held: again and again, as the ship's Fire key always did)
+    held_frames_ = out.fire_held && !out.fire_pressed ? held_frames_ + 1 : 0;
+    if (held_frames_ >= kRepeat) held_frames_ = 0, out.fire_pressed = true;
 
     out.active = true;
     out.x = x_;
@@ -123,6 +130,25 @@ CannonOut CannonAim::step(const CannonRaw& raw) {
     }
     last_mouse_left_ = raw.mouse_left;
     last_fire_held_ = raw.fire_held;
+    return out;
+}
+
+CannonOut cannon_frame(CannonAim& aim, CannonRaw raw, VehicleRaw& v, const HudMove* moves, int move_count) {
+    raw.lx = v.lx, raw.ly = v.ly, raw.rx = v.rx, raw.ry = v.ry;
+    raw.mouse_right = v.mouse_right, raw.mouse_dx = v.mouse_dx, raw.mouse_dy = v.mouse_dy;
+    raw.touch_tap = v.aim_valid && (v.touch_pressed & kVbFire);
+    raw.touch_x = v.aim_x, raw.touch_y = v.aim_y;
+    raw.fire_held = raw.fire_held || (v.buttons & kVbFire) != 0;
+    const CannonOut out = aim.step(raw);
+    if (!out.active || !(out.fire_pressed || out.fire_held)) return out;
+    int tx = out.tap_x, ty = out.tap_y;
+    if (!raw.touch_tap) {
+        const int sx = int(std::lround(out.x)), sy = int(std::lround(out.y));
+        if (const int px = unmove_hud_x(sx, sy, moves, move_count); px != sx) tx = std::clamp(px, 0, 255), ty = sy;
+    }
+    v.buttons |= kVbFire;
+    if (out.fire_pressed) v.touch_pressed |= kVbFire;
+    v.aim_valid = true, v.aim_x = float(tx), v.aim_y = float(ty);
     return out;
 }
 

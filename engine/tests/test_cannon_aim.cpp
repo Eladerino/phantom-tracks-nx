@@ -179,7 +179,93 @@ static void test_handoff_keyboard_and_touch() {
     CHECK(!o.active && !o.shown && !aim.active() && aim.source() == CannonSource::None);
 }
 
+// Fire held (the button, the key, the mouse): a shot every kRepeat frames, from any of them alike; let go: none.
+static void test_repeat() {
+    for (const bool mouse : {false, true}) {
+        CannonAim aim;
+        CannonRaw r;
+        r.active = true;
+        if (mouse) r.mouse_valid = r.mouse_left = true, r.mouse_x = 90, r.mouse_y = 60;
+        else r.fire_held = true;
+        int shots = 0;
+        for (int i = 0; i < 2 * CannonAim::kRepeat + 1; i++) shots += aim.step(r).fire_pressed;
+        CHECK(shots == 3);
+        r.fire_held = r.mouse_left = false;
+        for (int i = 0; i < 2 * CannonAim::kRepeat; i++) CHECK(!aim.step(r).fire_pressed);
+    }
+}
+
+// The glue both games use: the shot put back in the vehicle's input, HUD clusters moved out for widescreen, touch taps.
+static void test_frame() {
+    const HudMove moved{216, 64, 256, 160, 20};  // (a lever moved out 20 pixels: drawn at 236..275)
+    {
+        CannonAim aim;
+        CannonRaw r;
+        r.active = true, r.wide_extra = 26, r.mouse_valid = r.mouse_left = true, r.mouse_x = 270, r.mouse_y = 100;
+        VehicleRaw v;
+        cannon_frame(aim, r, v, &moved, 1);
+        CHECK(v.aim_valid && (v.buttons & kVbFire) && (v.touch_pressed & kVbFire));
+        CHECK(near(v.aim_x, 250) && near(v.aim_y, 100));  // (on the cluster: its own place, not the edge-safe one)
+        v = {};
+        cannon_frame(aim, r, v, &moved, 1);  // (still held: no new shot yet)
+        CHECK((v.buttons & kVbFire) && !(v.touch_pressed & kVbFire));
+    }
+    {  // a finger's tap is a DS pixel already: not taken off the cluster a second time
+        CannonAim aim;
+        CannonRaw r;
+        r.active = true, r.wide_extra = 26, r.origin_x = 128, r.origin_y = 100;
+        VehicleRaw v;
+        v.touch_buttons = v.touch_pressed = kVbFire;
+        v.aim_valid = true, v.aim_x = 237, v.aim_y = 100;
+        cannon_frame(aim, r, v, &moved, 1);
+        CHECK(near(v.aim_x, 237) && near(v.aim_y, 100));
+    }
+    {  // no cannon now: the input is left as it was
+        CannonAim aim;
+        VehicleRaw v;
+        v.buttons = kVbFire;
+        CHECK(!cannon_frame(aim, CannonRaw{}, v, nullptr, 0).active && !v.aim_valid && !v.touch_pressed);
+    }
+    {  // the stick and Fire from the vehicle's input
+        CannonAim aim;
+        CannonRaw r;
+        r.active = true;
+        VehicleRaw v;
+        v.lx = 1.0f;
+        for (int i = 0; i < 10; i++) cannon_frame(aim, r, v, nullptr, 0);
+        v.lx = 0, v.buttons = kVbFire;
+        cannon_frame(aim, r, v, nullptr, 0);
+        CHECK(v.aim_valid && near(v.aim_x, 168) && near(v.aim_y, 80));
+    }
+}
+
+// Whose the mouse's press is: decided where it begins, kept until let go.
+static void test_mouse_owner() {
+    CannonMouse m;
+    m.update(false, true, true, false);
+    CHECK(!m.fires() && m.aims());
+    m.update(true, true, true, false);  // pressed on the view: a shot
+    CHECK(m.fires() && m.aims());
+    m.update(true, false, true, false);  // the chart opened under it: still not the stylus
+    CHECK(m.fires() && !m.aims());
+    m.update(false, false, true, false);
+    m.update(true, false, true, false);  // a line drawn on the chart
+    m.update(true, true, true, false);   // the chart closed meanwhile: not a shot, and the crosshair stays
+    CHECK(!m.fires() && !m.aims());
+    m.update(false, true, true, false);
+    m.update(true, true, true, true);    // the lever: dragged as with the stylus, off it too
+    m.update(true, true, true, false);
+    CHECK(!m.fires() && !m.aims());
+    m.update(false, true, true, true);   // over a control: the crosshair is left where it was
+    CHECK(!m.aims());
+    m.update(true, true, false, false);  // off the touch screen
+    CHECK(!m.fires() && !m.aims());
+}
+
 int main() {
+    test_repeat();
+    test_frame();
+    test_mouse_owner();
     test_stick_and_deadzone();
     test_widescreen_and_edge_safe();
     test_mouse_and_right_drag();
