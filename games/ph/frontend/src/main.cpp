@@ -783,6 +783,7 @@ struct Shared {
     // The adventure menu: it could open now (the game thread says, for the main thread's Start); it is open (the main
     // thread's clicks and fingers are its taps then, in window pixels, and the phone's Back closes it).
     std::atomic<bool> adventure_ready{false}, adventure_open{false};
+    std::atomic<bool> menu_bar_open{false};  // the game's menu bar is up: A, B and the D-pad are its own (VehicleOwnButtons)
     std::atomic<uint32_t> pad_dpad{0};          // the directions held on a controller's D-pad alone (not the stick, the keys)
     std::atomic<bool> pad_up{false};            // a controller's D-pad Up is held (it opens the adventure menu)
     std::atomic<bool> adventure_key{false};     // ...and V on the keyboard, which closes it too
@@ -1113,7 +1114,8 @@ public:
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
-        if (boat_on) held &= ~pad_dpad, pressed &= ~pad_dpad;  // (nor do they move the cannon's sight: the stick's)
+        // (nor do they move the cannon's sight: the stick's. With the ship's menu bar open they are its selector's)
+        if (boat_on && !s_.menu_bar_open.load()) held &= ~pad_dpad, pressed &= ~pad_dpad;
         // (the salvage arm: its slider is the stick's - ph_boat.hpp - and no pointer meanwhile)
         const ph::boat::SalvageRead salvage_rd =
             (s_.boat.load() & 1) && ph::warp::current_course() == 0
@@ -1407,7 +1409,18 @@ public:
             mi.held = ntr::MenuSelect::buttons_held(held, held_buttons), mi.pressed = pressed;
             mi.select = (held & ntr::KeySelect) != 0;
             mi.touching = touching;
+            if (live) {
+                mi.mouse_valid = s_.aim_mouse_valid.load();
+                mi.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
+                mi.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
+                if (wide_layer == 1 && wide_extra > 0) {  // (a button moved out for widescreen: where the game has it)
+                    std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                    mi.mouse_x = ntr::unmove_hud_exact(mi.mouse_x, mi.mouse_y, s_.hud.data(), s_.hud_count);
+                }
+                mi.mouse_click = s_.aim_mouse_l.load();
+            }
             menu_ = menu_sel_.step(mi);
+            s_.menu_bar_open = menu_.active;
             held &= ~menu_.keys, pressed &= ~menu_.keys;
             held &= ~ntr::MenuSelect::stick_keys(menu_.active, mi.select);  // (the stick's directions: not the game's)
             // (the debug log: the highlighted button and each tap, so a scripted run can check them)
@@ -5164,9 +5177,10 @@ int main(int argc, char** argv) {
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
         // On the ship (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the ship's.
-        // (not while the adventure menu is up: they are the menu's)
+        // (not while the adventure menu or the game's menu bar is up: they are the menu's)
         const bool on_boat = vehicle_own.update(ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Boat),
-                                                shared.adventure_open.load(), shared.held_buttons.load());
+                                                shared.adventure_open.load() || shared.menu_bar_open.load(),
+                                                shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
