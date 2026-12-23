@@ -217,6 +217,15 @@ void test_floors() {
     CHECK(ph::temple::next_floor(floors, 9, 1) == 2);  // (a floor no longer there: from B1)
     CHECK(ph::temple::next_floor({}, 3, 1) == 3);
 }
+// Where the quick wheel and the Adventure menu stay closed.
+void test_menus_closed() {
+    using ph::minigames::menus_closed;
+    for (int course : {1, 2, 3}) CHECK(menus_closed(course, 0, false));  // (the Cannon Game, fishing, salvage)
+    CHECK(menus_closed(12, 11, true));    // the Shooting Range, its bow lent
+    CHECK(!menus_closed(12, 11, false));  // ...the hut before and after
+    CHECK(!menus_closed(12, 0, true));    // the bow out elsewhere on the island
+    CHECK(!menus_closed(0, 0, false) && !menus_closed(11, 0, true) && !menus_closed(-1, 0, false));  // (at sea, the wheel too)
+}
 }  // namespace
 
 // Which mini-games fill the window, and how: joined, or the touch screen's view alone.
@@ -249,6 +258,7 @@ static void test_range() {
 int main() {
     test_range();
     test_wide_view();
+    test_menus_closed();
     test_floors();
     test_at_wheel();
     test_wheel();

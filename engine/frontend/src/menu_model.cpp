@@ -636,12 +636,12 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
 #ifndef __ANDROID__
     {
         MenuRow m = choice(kRowMouse, "controls.mouse", tr("Mouse edge", "Borde del ratón"),
-                           {tr("Free", "Libre"), tr("While drawing", "Al dibujar"), tr("On screen", "En pantalla")},
+                           {tr("Free", "Libre"), tr("While drawing", "Al dibujar"), tr("Always", "Siempre")},
                            std::clamp(s.mouse, 0, 2),
-                           tr("Keeps the mouse inside the touch screen during play so dragging to an edge acts like the "
-                              "DS's bezel instead of dropping the touch.",
-                              "Mantiene el ratón dentro de la pantalla táctil al jugar, para que arrastrar hasta un borde "
-                              "actúe como el marco de la DS en vez de soltar el toque."));
+                           tr("Whether the mouse is held on the touch screen: never, while drawing on it, or all the time. "
+                              "Free, a drag past the edge still goes on touching at the edge.",
+                              "Si el ratón se queda en la pantalla táctil: nunca, al dibujar o siempre. En Libre, arrastrar "
+                              "más allá del borde sigue tocando en el borde."));
         m.badge = "PC";
         out.push_back(std::move(m));
     }

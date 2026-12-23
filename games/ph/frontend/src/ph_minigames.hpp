@@ -46,6 +46,13 @@ inline void range_touch(float& x, float& y) {
 constexpr float kHutHud = 112;  // the timer and the high score beside its roof (the phone's buttons are in the corners)
 constexpr float kRangeSight = -110.0f;  // the aim's line drawn as far as the targets' back row
 
+// A mini-game is on, and the game has no Menu button up: the quick wheel and the Adventure menu stay closed too. The
+// Cannon Game, fishing, salvage, and the Shooting Range (Molida Island, room 11) once its bow is in Link's hands; the hut
+// is a room like any other until then. Not the ship's wheel, where the game's own Menu is up.
+constexpr bool menus_closed(int course, int map, bool range_bow) {
+    return course == 1 || course == kCourseFishing || course == 3 || (course == 12 && map == 11 && range_bow);
+}
+
 // What the game shows of the fight, from its sprites (ph_text.hpp touch_objs): the tension gauge at the left edge, its
 // marker's height (27 at the top, safe; past 130 it is in the red and the line breaks), and the fish's distance, which
 // goes while "LET GO!" (or "PULL!") is up. The game shows them every other frame.

@@ -48,6 +48,10 @@ inline void joined_touch(float& x, float& y, float link_x, float link_y) {
     if (y >= kTop || link_y <= kTop) return;
     x = link_x + (x - link_x) * (link_y - kTop) / (link_y - y), y = kTop;
 }
+// A mini-game's own scene: during its round the game has no Menu button up, and the quick wheel and the Adventure menu stay
+// closed too.
+// The Goron Target Range (t_minigame), the Whip Race (f_forest3) and the Pirate Hideout (f_ajito2).
+constexpr bool minigame(int course) { return course == 14 || course == 56 || course == 59; }
 
 // "scene 41 f_htown  room 0", or "scene: none".
 std::string where_text();

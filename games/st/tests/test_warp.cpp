@@ -134,6 +134,11 @@ int main() {
     w::joined_touch(x, y, 128, 93);
     CHECK(y == 8 && x > 87 && x < 88);
 
+    // The mini-games' scenes, where the quick wheel and the Adventure menu stay closed.
+    for (const char* name : {"t_minigame", "f_forest3", "f_ajito2"}) CHECK(w::minigame(w::parse_course(name)));
+    for (const char* name : {"t_area0", "f_htown", "f_ajito", "f_rabbit"}) CHECK(!w::minigame(w::parse_course(name)));
+    CHECK(!w::minigame(-1));
+
     if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
     std::printf("st warp: ok\n");
     return 0;

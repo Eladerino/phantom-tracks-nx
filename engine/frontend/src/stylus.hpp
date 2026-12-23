@@ -1,7 +1,7 @@
 // The stylus and its frame. The DS's touch screen has a frame round it: the stylus stops there and goes on touching.
-// A mouse has none -- past the picture's edge the touch ended and Link stopped -- so it is given one: the mouse kept
-// on the touch screen (the system stops it at the edge, as the frame would), and a touch that began on the screen
-// stays on it, at the nearest edge, until it is let go.
+// A mouse has none -- past the picture's edge the touch ended and Link stopped -- so it is given one: a touch that
+// began on the screen stays on it, at the nearest edge, until it is let go. The mouse itself may leave the window; the
+// Mouse edge setting can have the system keep it on the touch screen too.
 // Stylus clamps a press onto the touch screen; mouse_frame() says where the system should keep the mouse.
 // (Ported from Vizpok/phantom-hourglass-recomp pc-improvements.)
 #pragma once

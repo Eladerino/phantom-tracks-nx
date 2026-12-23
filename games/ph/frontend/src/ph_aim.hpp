@@ -38,6 +38,8 @@ bool using_item();
 // The Shooting Range (Molida, course 12, map 11) lends Link a bow and keeps it in his hands, whatever item he has
 // equipped: it is aimed at once, as if L or R were held.
 bool range_bow(int course, int map, const std::function<uint32_t(uint32_t)>& peek32);
+// The bow is out now, his own or one lent to him (the Shooting Range's).
+bool bow_in_hand(const std::function<uint32_t(uint32_t)>& peek32);
 // The last context built: hold the pen up. Its Path seed (the anchor) is older than the hooks' cadence at
 // the item's ready edge and a fresh one is awaited; the wait is bounded (a few frames, then the stale
 // anchor is used, as before). The caller skips the aim step while it holds - the aim is not reset either.
