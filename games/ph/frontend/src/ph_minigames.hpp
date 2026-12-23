@@ -15,6 +15,19 @@
 namespace ph::minigames {
 
 constexpr int kCourseFishing = 2;  // sea_fishing (ph_warp.cpp)
+constexpr int kCourseSalvage = 3;  // sea_salvage: the arm under the sea
+constexpr int kSeaHalf = 142;           // ...the sea it builds reaches this far from the middle (DS pixels)
+constexpr uint32_t kDeepSea = 0xFF081233;  // ...and past it goes toward this, the deep's colour
+constexpr int kCourseMolida = 12, kMapRange = 11;  // the Shooting Range's room
+
+// The mini-games with 3D on both screens, and what fills the window. Joined: one view over the two screens, each drawn
+// wider (fishing, the Shooting Range). Touch: the touch screen's view alone (the salvage dive: the top screen is the
+// ship above, another view).
+enum class WideView { None, Joined, Touch };
+constexpr WideView wide_view(int course, int map) {
+    if (course == kCourseFishing || (course == kCourseMolida && map == kMapRange)) return WideView::Joined;
+    return course == kCourseSalvage ? WideView::Touch : WideView::None;
+}
 
 // What the game shows of the fight, from its sprites (ph_text.hpp touch_objs): the tension gauge at the left edge, its
 // marker's height (27 at the top, safe; past 130 it is in the red and the line breaks), and the fish's distance, which

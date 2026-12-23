@@ -2579,8 +2579,11 @@ private:
             const bool fishing = view.gpu && frame.gl_texture && !two_displays &&
                                  (view.layout == Layout::Single ||
                                   (dual_3d_ && view.layout != Layout::Both)) &&
-                                 ph::warp::current_course() == ph::minigames::kCourseFishing;
+                                 ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) != ph::minigames::WideView::None &&
+                                 (dual_3d_ || ph::warp::current_course() != ph::minigames::kCourseMolida);  // (the range: only once the game is on)
+            const bool dive = fishing && ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) == ph::minigames::WideView::Touch;
             const int want_cam_extra = boss_cam  ? ntr::one_camera_wide_extra(w, h)
+                                       : dive    ? (view.wide ? ntr::touch_wide_extra(w, h) : 0)
                                        : fishing ? ntr::fishing_wide_extra(w, h, view.wide)
                                                  : 0;
             if (want_cam_extra != boss_cam_extra_) {
@@ -2733,6 +2736,9 @@ private:
             if (mode == 2 && dual_3d_ && ph::warp::current_course() == ph::minigames::kCourseFishing)
                 sf.fish_catch = fish_view_.frame((rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0 || in_cutscene(), count_game_frame);
             else fish_view_.reset();
+            // (the salvage dive: the arm's view alone; the ship above it is another view, not more of the same)
+            if (mode == 2 && dual_3d_ && ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) == ph::minigames::WideView::Touch)
+                sf.fish_catch = true;
             one_cam_.want(layer_want_, boss_cam);
             one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
@@ -2899,6 +2905,8 @@ private:
         }
         if (v.bottom_shown && !story && !(single && single_.touch_unseen)) {
             if (!(single && single_.custom)) gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
+            if (single && extra > 0 && single_.scene == ntr::SingleScene::Catch && ph::warp::current_course() == ph::minigames::kCourseSalvage)
+                gl_->continue_sides(frame, 1, v.bottom, layer_held(1), ph::minigames::kSeaHalf, ph::minigames::kDeepSea);
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
             gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
@@ -6604,9 +6612,12 @@ int main(int argc, char** argv) {
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
+            // (one view over both screens, joined: over the top one too, as a point above the touch screen)
+            const bool joined = single_now && wide_layer == 2 && views.top_shown &&
+                                ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
             float ax = 0, ay = 0;
             const bool over = mouse_here && views.bottom_shown && views.bottom.w > 0 &&
-                              views.bottom.contains(hover_x, hover_y);
+                              (views.bottom.contains(hover_x, hover_y) || (joined && views.top.contains(hover_x, hover_y)));
             if (over) {
                 float px = hover_x, py = hover_y;
                 ntr::bend_point(views.bottom, bend, px, py);

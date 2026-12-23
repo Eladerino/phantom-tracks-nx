@@ -39,6 +39,8 @@ int parse_course(const std::string& text);
 void frame(const std::function<uint32_t(uint32_t)>& peek32);
 int current_course();  // -1: none (title, file select)
 int current_map();     // the room
+// The mini-games drawn as one view over both screens: the Whip Race (f_forest3) and the Pirate Hideout.
+constexpr bool joined_minigame(int course) { return course == 56 || course == 59; }
 
 // "scene 41 f_htown  room 0", or "scene: none".
 std::string where_text();

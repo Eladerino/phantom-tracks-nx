@@ -48,6 +48,8 @@ void main() {
 // smoothed; 4: a picture (uImage, RGBA), uColor.a over its own alpha; 5: a layer job's picture (Frame::layer) or a
 // CPU-made one (image()), its alpha kept, times uColor; 6: soft shadow around uRect (x0, y0, x1, y1), reach uRadius;
 // 7: a ROM sprite (uImage, RGBA): in its colours (alpha uBorder), or as a silhouette in uColor (uRadius > 0.5).
+// 8: a wide picture's bare sides (continue_sides): where uTex shows only the backdrop beyond the scene's own edge, that
+// edge's colours carried on, toward uColor. uRect: the edge from the left (0..1), a DS pixel across, a DS pixel down.
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
@@ -96,6 +98,20 @@ void main() {
     else if (uMode == 7) {
         vec4 t = texture(uImage, vUV);
         oColor = uRadius > 0.5 ? vec4(uColor.rgb, uColor.a * t.a) : vec4(t.rgb, t.a * uBorder);
+    }
+    else if (uMode == 8) {
+        vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
+        bool left = vUV.x < 0.5;
+        float out_by = uRect.x - (left ? vUV.x : 1.0 - vUV.x);  // (how far beyond the edge)
+        // The backdrop: the outermost pixels, on either side (something may be passing one of them).
+        vec3 a = texture(uTex, vec3(0.5 * uRect.y, 0.4, uLayer)).rgb;
+        vec3 b = texture(uTex, vec3(1.0 - 0.5 * uRect.y, 0.4, uLayer)).rgb;
+        float near = out_by < 4.0 * uRect.y ? 0.6 : 0.04;  // (at the edge itself its smoothing mixes the two)
+        if (out_by <= 0.0 || min(distance(c, a), distance(c, b)) > near) discard;
+        float x = left ? uRect.x + 2.0 * uRect.y : 1.0 - uRect.x - 2.0 * uRect.y;
+        vec3 sum = vec3(0.0);
+        for (int i = -4; i <= 4; i++) sum += texture(uTex, vec3(x, clamp(vUV.y + float(i) * 3.0 * uRect.z, 0.0, 1.0), uLayer)).rgb;
+        oColor = vec4(mix(sum / 9.0, uColor.rgb, clamp(out_by / uRect.x, 0.0, 1.0) * 0.7), 1.0);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
     oColor.a *= uFade;
@@ -570,6 +586,23 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     quad(where, u0, v0, u1, v1);
     glEnable(GL_BLEND);
     glUniform1i(u_swap_, 0);
+}
+
+void GlPresenter::continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep) {
+    const int extra = frame.wide_extra, edge = 128 + extra - half;
+    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    if (edge <= 0 || (!from_held && !frame.gl_texture)) return;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, from_held ? held_tex_[layer] : frame.gl_texture);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const float total = 256.0f + 2.0f * float(extra), in = float(edge) / total;
+    glUniform1i(u_mode_, 8);
+    glUniform1f(u_layer_, from_held ? 0.0f : float(layer));
+    glUniform4f(u_rect_, in, 1.0f / total, 1.0f / 192.0f, 0.0f);
+    set_color(u_color_, deep);
+    quad({where.x, where.y, where.w * in, where.h}, 0, 0, in, 1);
+    quad({where.x + where.w * (1 - in), where.y, where.w * in, where.h}, 1 - in, 0, 1, 1);
 }
 
 bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide, float u0,

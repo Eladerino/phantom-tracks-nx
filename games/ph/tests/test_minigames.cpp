@@ -218,7 +218,18 @@ void test_floors() {
 }
 }  // namespace
 
+// Which mini-games fill the window, and how: joined, or the touch screen's view alone.
+static void test_wide_view() {
+    using ph::minigames::WideView;
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseFishing, 0) == WideView::Joined);
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseMolida, ph::minigames::kMapRange) == WideView::Joined);
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseMolida, 0) == WideView::None);  // (the island itself)
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseSalvage, 0) == WideView::Touch);
+    CHECK(ph::minigames::wide_view(0, 0) == WideView::None && ph::minigames::wide_view(-1, 0) == WideView::None);
+}
+
 int main() {
+    test_wide_view();
     test_floors();
     test_at_wheel();
     test_wheel();

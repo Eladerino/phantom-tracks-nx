@@ -2372,6 +2372,17 @@ private:
         if (!ntr::write_png(path, pixels.data(), w, h)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
     }
 
+    // The settings' video, as wide as the scene wants (boss_cam_extra_); a joined mini-game's screens are drawn wider by the
+    // game's own camera, so it is told the width, and their sprites go to the edges.
+    void set_scene_video(const Settings& view) {
+        ntr::VideoSettings vs = video_for(view);
+        const int set_extra = vs.wide_extra;
+        if (boss_cam_extra_ > 0 && view.gpu) vs.wide_extra = boss_cam_extra_;
+        if (joined_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
+        st::set_wide_extra(joined_wide_ ? vs.wide_extra : set_extra);
+        rt_->set_video(vs);
+    }
+
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
         const uint64_t draw_began = SDL_GetTicks();
@@ -2400,9 +2411,7 @@ private:
         }
         if (clock_live_ && view.clock != clock_chosen_) rt_->set_clock(clock_chosen_ = view.clock);
         if (video_dirty) {
-            const ntr::VideoSettings vs = video_for(view);
-            st::set_wide_extra(vs.wide_extra);
-            rt_->set_video(vs);
+            set_scene_video(view);
             video_asked_ = frames_;
         }
         if (!gl_->can_display(frame)) {
@@ -2499,12 +2508,16 @@ private:
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
                                                view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
-            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            // (the Whip Race and the Pirate Hideout are one view over both screens: the two joined, drawn as wide as the
+            // window - ntr::fishing_wide_extra - whatever the Screen setting but Both)
+            const bool joined = view.gpu && dual_3d_ && frame.gl_texture && !two_displays && !boss_cam && playing &&
+                                view.layout != Layout::Both && st::warp::joined_minigame(st::warp::current_course());
+            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h)
+                                       : joined ? ntr::fishing_wide_extra(w, h, view.wide)
+                                                : 0;
             if (want_cam_extra != boss_cam_extra_) {
-                boss_cam_extra_ = want_cam_extra;
-                auto vs = video_for(view);
-                if (want_cam_extra > 0) vs.wide_extra = want_cam_extra;
-                rt_->set_video(vs);
+                boss_cam_extra_ = want_cam_extra, joined_wide_ = joined && want_cam_extra > 0;
+                set_scene_video(view);
                 video_asked_ = frames_;
             }
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
@@ -2571,7 +2584,7 @@ private:
                            !dual_3d_;
             if (flute_single) {
                 v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
-            } else if (view.layout == Layout::Single || boss_cam) {
+            } else if (view.layout == Layout::Single || boss_cam || joined_wide_) {
                 // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design). The scene from the
                 // frame and the game's mode (gGame's GameMode object by its vtable, per release: st_hooks.hpp,
                 // ModeAddresses; zeldaret/st usa, eur, eur1). The train is a field: its touch controls are on the main
@@ -2657,7 +2670,7 @@ private:
                 v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
             }
         }
-        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays && !flute_single;
+        const bool single = (view.layout == Layout::Single || boss_cam || joined_wide_) && !two_displays && !flute_single;
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
@@ -3447,7 +3460,8 @@ private:
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
-    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's window aspect ratio)
+    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
+    bool joined_wide_ = false;       // (it is a mini-game's: the two screens joined)
     int one_cam_why_ = 0;            // (one camera: last logged reason bits)
     uint64_t one_cam_logged_ = 0;    // (and frame of the last 2s union log)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
@@ -6262,7 +6276,7 @@ int main(int argc, char** argv) {
         if (press_from_menu) down = false;
         if (finger_down && !menu_open && !press_from_menu && !map_capture && !zones_on)
             down = true, mx = finger_x, my = finger_y;
-        const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const int wide_extra = settings.wide || shared.single_now.load() ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         const float bend = shared.touch_bend.load();  // (a touch is on what the bent picture shows: screen_bend.hpp)
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
@@ -6339,9 +6353,12 @@ int main(int argc, char** argv) {
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
+            // (one view over both screens, joined: over the top one too, as a point above the touch screen)
+            const bool joined = single_now && wide_layer == 2 && views.top_shown &&
+                                ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
             float ax = 0, ay = 0;
             const bool over = mouse_here && !flute_single && views.bottom_shown && views.bottom.w > 0 &&
-                              views.bottom.contains(hover_x, hover_y);
+                              (views.bottom.contains(hover_x, hover_y) || (joined && views.top.contains(hover_x, hover_y)));
             if (over) {
                 float px = hover_x, py = hover_y;
                 ntr::bend_point(views.bottom, bend, px, py);
