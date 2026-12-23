@@ -16,6 +16,9 @@ add_test(NAME touch_zones COMMAND test_touch_zones)
 add_executable(test_vehicle_binds ${NTR_ENGINE_DIR}/tests/test_vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
 target_include_directories(test_vehicle_binds PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME vehicle_binds COMMAND test_vehicle_binds)
+add_executable(test_cannon_aim ${NTR_ENGINE_DIR}/tests/test_cannon_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/cannon_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_cannon_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME cannon_aim COMMAND test_cannon_aim)
 # Item-aware aiming (frontend/src/stroke.hpp, item_aim.hpp): the pen's timing rules and each profile (no SDL needed).
 add_executable(test_stroke ${NTR_ENGINE_DIR}/tests/test_stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_stroke PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
@@ -146,6 +149,11 @@ add_test(NAME start_hold COMMAND test_start_hold)
 add_executable(test_menu_chord ${NTR_ENGINE_DIR}/tests/test_menu_chord.cpp)
 target_include_directories(test_menu_chord PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME menu_chord COMMAND test_menu_chord)
+
+# Interpreter attribution census (engine/runtime/src/interp_census.{hpp,cpp}).
+add_executable(test_interp_census ${NTR_ENGINE_DIR}/tests/test_interp_census.cpp ${NTR_ENGINE_DIR}/runtime/src/interp_census.cpp)
+target_include_directories(test_interp_census PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME interp_census COMMAND test_interp_census)
 
 add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
 target_link_libraries(test_log_safety PRIVATE ntr_common)
