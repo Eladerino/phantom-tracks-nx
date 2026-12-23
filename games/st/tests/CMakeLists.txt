@@ -129,7 +129,7 @@ target_include_directories(test_menu_select PRIVATE ${NTR_ENGINE_DIR}/frontend/s
 add_test(NAME menu_select COMMAND test_menu_select)
 
 # Spirit Tracks's menu bars (frontend/src/st_menus.hpp) and selector wiring / dormant safety.
-add_executable(test_menus test_menus.cpp)
+add_executable(test_menus test_menus.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_menus PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME menus COMMAND test_menus)
 

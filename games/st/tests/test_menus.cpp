@@ -1,6 +1,7 @@
 // Spirit Tracks's menu bars (frontend/src/st_menus.hpp): the bar read from the game's own list of buttons, against the
 // lists the running game had (USA; land and train, right- and left-handed), memory that is no bar taken for none, and
-// every button reached with the D-pad. And the selector's wiring as the main loop has it (menu_select.hpp,
+// every button reached with the D-pad. The Adventure menu's presses on the bar and the clicks on it and on the Menu
+// button, for either hand. And the selector's wiring as the main loop has it (menu_select.hpp,
 // shop_select.hpp).
 #include <cstdint>
 #include <cstdio>
@@ -11,6 +12,7 @@
 #include "menu_select.hpp"
 #include "shop_select.hpp"
 #include "st_menus.hpp"
+#include "touch_seq.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -198,6 +200,104 @@ void no_bar() {
     CHECK(usable("BKIE", 0) && !usable("BKIP", 0) && !usable("BKIP", 1) && !usable("BKIJ", 0) && !usable("", 0));
 }
 
+// The Adventure menu's Save, Map, Rail Map and songs (BarPress): the Menu button on the hand's side unless the bar is up,
+// then the button where that hand's bar has it, the sequence busy until the tap is over.
+void bar_pressed() {
+    using Did = BarPress::Did;
+    struct Tap {
+        int x, y;
+    };
+    // Plays the press as the main loop does (the sequence first, then the bar read): the taps the game saw.
+    const auto play = [](const std::vector<Btn>& list, int id, bool up, bool left, int slides, Did& did) {
+        ntr::TouchSeq seq;
+        BarPress press;
+        press.ask(seq, id, up, left);
+        CHECK(press.pending());
+        std::vector<Tap> taps;
+        bool was = false;
+        int opens = up ? 0 : -1;  // (the frame the bar is at rest from; -1: nobody has asked for it)
+        did = Did::Nothing;
+        for (int f = 0; f < 400; f++) {
+            const ntr::TouchPoint t = seq.resolve({});
+            if (t.on && !was) taps.push_back({t.x, t.y});
+            was = t.on;
+            if (t.on && opens < 0 && slides >= 0) opens = f + slides;
+            MenuMatch bar;
+            read_bar(ram(true, list), opens >= 0 && f >= opens ? 6 : -1, -1, bar);
+            if (press.pending()) CHECK(seq.busy() || f > BarPress::kPatience);
+            const Did now = press.step(seq, bar);
+            if (now == Did::Nothing) continue;
+            CHECK(did == Did::Nothing);  // (once)
+            did = now;
+        }
+        CHECK(!press.pending() && !seq.busy() && !was);
+        return taps;
+    };
+    for (const bool left : {false, true}) {
+        const std::vector<Btn>& list = left ? kLandLeft : kLandRight;
+        for (const int id : {int(kSave), int(kMap), int(kRailMap), int(kFlute)}) {
+            const Btn* b = nullptr;
+            for (const Btn& i : list)
+                if (i.id == id) b = &i;
+            const auto inside = [&](const Tap& t) { return t.x >= b->x && t.x < b->x + b->w && t.y >= b->y && t.y < b->y + b->h; };
+            Did did;
+            for (const int slides : {10, 40, 100}) {  // (however long it takes to come in)
+                const std::vector<Tap> t = play(list, id, false, left, slides, did);
+                CHECK(did == Did::Tapped && t.size() == 2 && on_menu_button(t[0].x, t[0].y, left) && inside(t[1]));
+            }
+            const std::vector<Tap> t = play(list, id, true, left, 0, did);  // (opened from the bar)
+            CHECK(did == Did::Tapped && t.size() == 1 && inside(t[0]));
+        }
+        Did did;
+        CHECK(play(list, kSave, false, left, -1, did).size() == 1 && did == Did::NoBar);
+        std::vector<Btn> g = list;
+        for (Btn& b : g) b.enabled = b.id != kMap;
+        CHECK(play(g, kMap, false, left, 20, did).size() == 1 && did == Did::NoButton);
+    }
+    // The sequence cancelled (a state loaded): the press goes with it, though a bar is open.
+    ntr::TouchSeq seq;
+    BarPress press;
+    MenuMatch bar;
+    read_bar(ram(true, kLandLeft), 6, -1, bar);
+    press.ask(seq, kSave, true, true);
+    seq.cancel();
+    CHECK(press.step(seq, bar) == Did::NoBar && !press.pending() && !seq.busy());
+    CHECK(press.step(seq, bar) == Did::Nothing);
+    // After the tap the stylus stays up a while, whatever the player still holds: the game sees a tap, not a long touch.
+    press.ask(seq, kSave, true, true);
+    while (press.pending()) seq.resolve({}), press.step(seq, bar);
+    int down = 0, up = 0;
+    while (seq.busy()) (seq.resolve({true, 28, 181}).on ? down : up)++;
+    CHECK(down == 3 && up >= BarPress::kLift);
+}
+
+// Clicks: the open land bar's Collection, and the Menu button, on the hand's side only.
+void bar_clicked() {
+    for (const auto* list : {&kLandRight, &kLandLeft}) {
+        MenuMatch bar;
+        CHECK(read_bar(ram(true, *list), 6, -1, bar));
+        for (const Btn& b : *list)
+            CHECK(on_collection(bar, b.x + b.w / 2, b.y + b.h / 2) == (b.id == kCollection));
+    }
+    MenuMatch bar;
+    CHECK(!on_collection(bar, 87, 176));
+    CHECK(read_bar(ram(false, kTrainRight), 6, -1, bar) && !on_collection(bar, 82, 177));  // (the train's stays the game's)
+    for (const bool left : {false, true}) {
+        const ntr::TouchPoint m = menu_button(left);
+        CHECK(m.on && on_menu_button(m.x, m.y, left) && !on_menu_button(m.x, m.y, !left) && !on_menu_button(m.x, 160, left));
+        // Its picture: wood, with the oval's green in it; bare wood (an open bar's edge), or the other hand's, is not.
+        const auto drawn = [](uint32_t oval, bool at_left) {
+            return [=](int x, int y) -> uint32_t {
+                if (at_left) return x > 54 ? 0x404040u : y >= 176 && ((x >= 7 && x <= 11) || (x >= 20 && x <= 22) || x == 45) ? oval : 0x713018u;
+                return x < 201 ? 0x404040u : (x == 208 && y == 181) || x == 216 || x == 220 ? oval : 0x713018u;
+            };
+        };
+        CHECK(menu_button_shown(drawn(0x92E300, left), left));
+        CHECK(!menu_button_shown(drawn(0x713018, left), left));
+        CHECK(!menu_button_shown(drawn(0x92E300, !left), left));
+    }
+}
+
 // The bar with the selector, a frame at a time as the main loop has it (the frame is the snapshot).
 void bar_played() {
     MenuSelect sel;
@@ -358,6 +458,8 @@ void shop_selector_wiring() {
 int main() {
     bars_read();
     no_bar();
+    bar_pressed();
+    bar_clicked();
     bar_played();
     selector_gating_and_wiring();
     shop_selector_wiring();
