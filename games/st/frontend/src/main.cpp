@@ -1084,6 +1084,19 @@ public:
         const bool seq_busy = seq_.busy() || travelling;
         const ntr::TouchPoint seq_touch = travelling ? ntr::TouchPoint{} : seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
+        // Rubbing to get Link free (st::rub_asked): mashing A or B rubs, and nothing below sees the presses.
+        {
+            const bool prompt = live && st::rub_asked();
+            if (prompt != rub_prompt_ && st::pad_debug())
+                std::fprintf(stderr, "pad: rub prompt %s (frame %llu)\n", prompt ? "up" : "gone", (unsigned long long)f);
+            rub_prompt_ = prompt;
+            constexpr uint32_t kRubKeys = ntr::KeyA | ntr::KeyB;
+            // (a button going down counts too: the phone's controller gives buttons as held only, no press of their own)
+            const uint32_t down = held & kRubKeys;
+            st::set_rub(prompt && ((pressed & kRubKeys) | (down & ~rub_keys_)) != 0);
+            rub_keys_ = down;
+            if (prompt) held &= ~kRubKeys, pressed &= ~kRubKeys;
+        }
         // The vehicle controls' input (vehicle_input.hpp), taken every frame: nothing uses it on foot, but the mouse's
         // motion would pile up.
         vraw_ = {};
@@ -1853,6 +1866,13 @@ public:
         // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
         // USA release only (its addresses). It opens after this frame's input, and the game waits meanwhile (wheel_run()).
+        // Nor in a mini-game (st_warp.hpp), while the game itself has no Menu button up: looked at as one of them is asked for.
+        const bool minigame_scene = st::warp::minigame(st::warp::current_course());
+        if (minigame_scene && (open_key || pad_up_down || adv_key_down || (pad_dpad & ~wheel_last_dpad_) ||
+                               (live && s_.wheel_key.load() && !wheel_last_key_) ||
+                               (touching && !wheel_last_touch_ && st::menus::on_menu_button(tx, ty, left_handed))))
+            minigame_menu_up_ = menu_button_up(left_handed);
+        const bool minigame = minigame_scene && !minigame_menu_up_;
         bool wheel_open = false, wheel_tapped = false;
         {
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
@@ -1860,7 +1880,7 @@ public:
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && walking && !pointing && !seq_busy && !dialogue && !talking &&
+                          !(overlay_held & ntr::KeySelect) && walking && !minigame && !pointing && !seq_busy && !dialogue && !talking &&
                           !question_ && !zelda_stands && !choice_.active && !menu_.active && !shop_.active && !last_block_;
             const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
             if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
@@ -1927,7 +1947,7 @@ public:
         const bool showcase_asked = s_.adventure_usable.load() && !menu_open_now && open_key != 0 &&
                                     !s_.adventure_open.load();
         const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
-                                    !shop_.active && !question_ && !map_open();
+                                    !shop_.active && !question_ && !map_open() && !minigame;
         travel_.set_now({train, !cutscene && !dialogue && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
                                     !save_flow_.active() && !menu_open_now,
                          st::warp::current_course(), have_last_ && game_white(last_)});
@@ -2147,7 +2167,7 @@ public:
                 }
             }
             raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
-            last = raw.held;
+            last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
             draw(last_, false);
@@ -3453,6 +3473,8 @@ private:
     std::chrono::steady_clock::time_point next_{};
     ntr::GlPresenter* gl_ = nullptr;  // (null: the phone's fallback, the main thread draws)
     ntr::VehicleRaw vraw_;  // the vehicle controls' input this frame (on_frame)
+    bool rub_prompt_ = false;  // the game wants the stylus rubbed (st::rub_asked)
+    uint32_t rub_keys_ = 0;    // A and B as held last frame, for it
     ntr::TouchSeq seq_;  // the vehicle controls' taps and drags, first in the touch chain (on_frame)
     st::zelda::Controller zelda_;  // Phantom Zelda's controls (st_zelda.hpp), and what they showed this frame
     st::zelda::TriggerKey zelda_lt_;  // a controller's LT as her key
@@ -3645,6 +3667,7 @@ private:
         std::lock_guard<std::mutex> lock(s_.hud_mutex);
         return ntr::move_hud_x(x, y, s_.hud.data(), s_.hud_count);
     }
+    bool minigame_menu_up_ = false;  // in a mini-game's scene: the Menu button was up as a menu was last asked for (after its round)
     // The Menu button is shown (the touch screen's picture, read back once, on a touch begun there).
     bool menu_button_up(bool left) {
         std::vector<uint32_t> px;
@@ -5590,9 +5613,9 @@ int main(int argc, char** argv) {
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
         // On the train (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the train's.
-        // (not while the adventure menu or the game's menu bar is up: they are the menu's)
+        // (not while the adventure menu, its Save question or the game's menu bar is up: they are the menu's)
         const bool on_train = vehicle_own.update(ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Train),
-                                                shared.adventure_open.load() || shared.menu_bar_open.load(),
+                                                shared.adventure_open.load() || shared.save_dialog.load() || shared.menu_bar_open.load(),
                                                 shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
             switch (e.type) {

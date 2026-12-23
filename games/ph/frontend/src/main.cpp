@@ -1126,11 +1126,13 @@ public:
         const ntr::TouchPoint seq_touch = travelling ? travel_.touch() : seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
         // The RUB! prompt of a sword clash (ph_rub.hpp), and Link frozen, whose rubbing the same sweep answers
-        // (ph::padhooks::frozen, USA): mashing A or B rubs, and the game does not see the presses. It
+        // (ph::padhooks::frozen, USA), or held by an enemy (ph::rub::held_by: a Like Like, Gels, a sandworm): mashing A
+        // or B rubs, and the game does not see the presses. It
         // touches here, where the mouse does, so everything below knows of it. The two gates stay apart
         // everywhere else: the clash's other readers below ask rub_clash() alone.
         {
-            const bool prompt = live && (ph::padhooks::rub_clash() || ph::padhooks::frozen());
+            const bool prompt = live && (ph::padhooks::rub_clash() || ph::padhooks::frozen() ||
+                                         ph::rub::held_by([this](uint32_t a) { return rt_->peek32(a); }));
             if (prompt != rub_prompt_ && ph::padhooks::debug())
                 std::fprintf(stderr, "pad: rub prompt %s (frame %llu)\n", prompt ? "up" : "gone", (unsigned long long)f);
             rub_prompt_ = prompt;
@@ -1884,6 +1886,9 @@ public:
         // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
         // USA release only (its addresses). It opens after this frame's input, and the game waits meanwhile (wheel_run()).
+        // Nor in a mini-game: fishing's D-pad pulls and eases the line, though Link counts as walking there.
+        const bool minigame = ph::minigames::menus_closed(ph::warp::current_course(), ph::warp::current_map(),
+                                                          ph::aim::bow_in_hand([this](uint32_t a) { return rt_->peek32(a); }));
         bool wheel_open = false, wheel_tapped = false;
         {
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
@@ -1891,8 +1896,8 @@ public:
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && walking && !pointing && !seq_busy && !choice_.active &&
-                          !menu_.active && !shop_.active && !ph::padhooks::holding_block() &&
+                          !(overlay_held & ntr::KeySelect) && walking && !minigame && !pointing && !seq_busy &&
+                          !choice_.active && !menu_.active && !shop_.active && !ph::padhooks::holding_block() &&
                           !ph::padhooks::holding_lever() && rt_->peek32(ph::adventure::kGameModeId) == 2;
             const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
             if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
@@ -1963,8 +1968,8 @@ public:
         {
             namespace adv = ph::adventure;
             const bool can = s_.adventure_menu.load() && gl_ && s_.adventure_art.ok() && !s_.europe &&
-                             (link_free || boat_on) && !cutscene && !message && !item && !aiming && !seq_busy &&
-                             !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
+                             (link_free || boat_on) && !minigame && !cutscene && !message && !item && !aiming &&
+                             !seq_busy && !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(adv::kGameModeId) == 2 && ph::warp::current_course() >= 0;
             s_.adventure_ready = can;
             travel_.set_now({boat_on && at_sea,
@@ -2179,7 +2184,7 @@ public:
                 }
             }
             raw.button = (raw.dpad & ntr::KeyDown) || (!scripted && s_.wheel_key.load());
-            last = raw.held;
+            last = raw.held | raw.pressed;  // (a press can be seen before its button reads as held)
             out = quick_wheel_.step(wheel_input_.step(raw, layout, count), quick_wheel_slots_);
             if (!quick_wheel_.is_open()) break;
             draw(last_, false);
@@ -2282,7 +2287,8 @@ public:
         adv_.close();
         s_.adventure_open = false;
         ntr::pad::overlay_open = false;
-        adv_mask_ = s_.held.load();  // (what is held now is not the game's until let go)
+        // (what is held now, or was just pressed, is not the game's until let go)
+        adv_mask_ = s_.held.load() | (last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp));
         adv_touch_eaten_ = true;     // (nor a touch still down)
         next_ = {}, perf_end_ = {};  // (the time open is not a slow frame)
         // The game's own screen: the Menu bar's button for it (ph_menus.hpp).
@@ -5856,9 +5862,9 @@ int main(int argc, char** argv) {
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif
         // On the ship (the game thread says, ntr::pad::vehicle_mode): its own buttons and keys are the ship's.
-        // (not while the adventure menu or the game's menu bar is up: they are the menu's)
+        // (not while the adventure menu, its Save question or the game's menu bar is up: they are the menu's)
         const bool on_boat = vehicle_own.update(ntr::pad::vehicle_mode.load() == int(ntr::VehicleMode::Boat),
-                                                shared.adventure_open.load() || shared.menu_bar_open.load(),
+                                                shared.adventure_open.load() || shared.save_dialog.load() || shared.menu_bar_open.load(),
                                                 shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
             switch (e.type) {

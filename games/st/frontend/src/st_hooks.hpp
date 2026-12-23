@@ -100,6 +100,11 @@ void set_pad_patched(bool on);
 // The player's buttons this frame (DS bits; set_stick's direction is added to them), before Layout takes the face buttons and
 // the D-pad from the game (st_actions.hpp): the hooks read these. pad_held(): held (st_stick.cpp).
 void set_buttons(uint32_t held, uint32_t pressed);
+// The stylus rubbed to get Link free (frozen, something stuck on him, a Like Like, held by an enemy): rub_asked() while the game
+// asks for it (its one test of it, st_pad_action, ran in the last few frames). Each frame, before set_buttons: `press`
+// is A or B going down, and a mashed one answers that the stylus rubs.
+bool rub_asked();
+void set_rub(bool press);
 uint32_t pad_held();
 // Link on the touch screen (DS pixels) as last seen on the field (st_pad_a_tap): where an item's pointer starts.
 bool link_on_screen(int& x, int& y);

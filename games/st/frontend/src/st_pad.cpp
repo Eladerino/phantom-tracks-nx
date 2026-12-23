@@ -50,6 +50,8 @@ constexpr uint32_t kA = 0x001, kB = 0x002, kSelect = 0x004, kRight = 0x010, kLef
 uint32_t g_held = 0;     // held this frame (the stick's direction in it)
 uint64_t g_frame = 0;
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
+uint64_t g_rub_asked = 0, g_rub_press = 0;  // the frames the game last asked for rubbing, and A or B last answered (0: never)
+constexpr uint64_t kRubHold = 20;           // frames a press rubs (a third of a second, as Phantom Hourglass's ph_rub.hpp)
 
 // Each hook takes a press once (a press may land on a frame the game does not look): pressed in the last few frames
 // and not taken by this hook yet. (Phantom Hourglass's ph_pad_hooks.cpp)
@@ -100,6 +102,11 @@ void set_buttons(uint32_t held, uint32_t pressed) {
         if (pressed & (1u << b)) g_pressed_at[b] = g_frame;
 }
 uint32_t pad_held() { return g_held; }
+bool rub_asked() { return g_rub_asked != 0 && g_frame - g_rub_asked <= 4; }  // (the field may update every second frame)
+void set_rub(bool press) {
+    if (!rub_asked()) g_rub_press = 0;
+    else if (press) g_rub_press = g_frame;
+}
 void set_pad_debug(bool on) { g_debug = on; }
 bool pad_debug() { return g_debug; }
 bool link_free_frame() {
@@ -147,7 +154,18 @@ extern "C" int st_pad_move(NtrCpu* c) {
 
 // Overlay 0 0x02088834 (r0 = Link's sword state; 1 when a stylus slash is under way), `instead`. From 0x020888F0
 // (which slash: its r4, -1 for none) the patch's 0x02044CB8 also makes B a slash (2) and B with a direction another (3).
+//
+// Every other caller asks whether the stylus rubs, to get Link free: LinkStateDamage (frozen), LinkStateGrabbed (something
+// stuck to him, a Like Like, held), and what starts those. A or B mashed (st::set_rub) answers yes, Button actions on
+// or off; else the stylus itself is asked, as ever.
 extern "C" int st_pad_action(NtrCpu* c) {
+    constexpr uint32_t kPatchRet = 0x02044CC0;  // (a patched build's own call for a slash: its 0x02044CB8)
+    if (c->r[14] != st::addresses().pad_action_ret && !(g_patched && c->r[14] == kPatchRet)) {
+        g_rub_asked = g_frame;
+        if (g_rub_press == 0 || g_frame - g_rub_press >= kRubHold) return 0;
+        c->r[0] = 1;
+        return 1;
+    }
     if (c->r[14] != st::addresses().pad_action_ret || !g_active) return 0;
     const uint32_t s = c->r[0];
     uint32_t r = 0;  // (the function's own test, a leaf: it is done here)

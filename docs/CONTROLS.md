@@ -90,10 +90,12 @@ sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
+Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
+something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes (frozen: USA only there).
+
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
-Mash A or B during a RUB! sword clash, or while Link is frozen (USA), to rub. Free camera (off by default, USA only) puts the camera
-on the right stick on land: all the way round on the islands, 45 degrees either way in temples and
-other rooms built for the DS's own view.
+Free camera (off by default, USA only) puts the camera on the right stick on land: all the way round on the
+islands, 45 degrees either way in temples and other rooms built for the DS's own view.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
@@ -241,6 +243,10 @@ The salvage arm slider is on either stick on the USA release, and a mouse drag e
 | Reel in | Hold A | Hold A's key | Draw circles |
 | "LET GO!" | Let go of both | Let go of both | Let go |
 | Leave | B | B's key | The back arrow |
+
+The quick wheel, the D-pad quick-cycle and the Adventure menu stay closed while Link fishes, and in the other mini-games
+where the game has no Menu button up: the Cannon Game, salvage and the Shooting Range, and in Spirit Tracks the Goron
+Target Range, the Whip Race and the Pirate Hideout.
 
 **Fishing assist** (Game settings, off by default): set the hook, then only hold A. It reels, eases the line before it
 breaks and lets go when told. The sea and the deck are one picture that fills the window or the phone's screen, whatever the Screen setting but Both.
