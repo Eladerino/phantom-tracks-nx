@@ -119,10 +119,11 @@ inline PointerPolicy pointer_policy(InputMode mode, VirtualStylusMode setting, b
     }
 }
 
-// On foot the buttons do it all only with Button actions on (else Link walks by a held touch), and with the menu bars'
-// selector: Choices with D-pad on, and the game's bars known to it (Spirit Tracks's are not yet: st_menus.hpp).
-inline bool field_needs_stylus(bool button_actions, bool choices_with_dpad, bool bars_known) {
-    return !button_actions || !choices_with_dpad || !bars_known;
+// On foot the buttons do it all only with Button actions on (off, or on a patched ROM, Link's items and the like may
+// need a touch) and Choices with D-pad on, whose selector works Phantom Hourglass's menu bars. (Spirit Tracks's bars
+// hold Link still: Unmapped, the pointer comes by itself.)
+inline bool field_needs_stylus(bool button_actions, bool choices_with_dpad) {
+    return !button_actions || !choices_with_dpad;
 }
 
 // The controller's pointer this frame: Pointer::Input's needed and can_summon (pointer.hpp).

@@ -19,7 +19,7 @@
 //                        [--fullscreen] [--unpaced] [--module M] [--read-only-save] [--renderer software|gpu|compute]
 //                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--wide1610] [--textures off|smooth|xbr2|xbr3|xbr4|hq2|hq3|hq4]
 //                        [--fixes 0-3] [--language auto|en|fr|de|it|es] [--hd-text] [--setup] [--no-launcher]
-//                        [--pad-mode auto|controller|touch] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
+//                        [--pad-mode auto|controller|touch] [--virtual-stylus off|fallback|always] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
 //                        [--dev] [--load-state FILE] [--warp COURSE [MAP [ENTRANCE]]] [--join-screens]
 // --dev (or dev=1 in settings.ini): the developer-only test state library on the menu's Dev category ("Jump to": the
 // *.state files in the data folder's teststates/, each labelled by a .txt beside it or its file name). Never shown
@@ -29,6 +29,7 @@
 // needed. The Dev category's "Warp to" rows do the same (with --dev). The Dev category's rows and the debug overlay are
 // the engine's, shared with Spirit Tracks (dev_menu.hpp); this game's side is ph_dev.cpp.
 // --join-screens (a test, off by default; join_screens=1 in settings.ini): two-screen 3D shown joined (ffcc_join_screens).
+// --virtual-stylus: the Virtual stylus setting for this run (input_mode.hpp).
 // --pad-mode: the Controls setting for this run (a scripted test starts from the defaults, Auto, which uses Button
 // actions' pointer only while a controller is connected; controller: the script's D-pad and A drive the pointer).
 // --interpolate: the 3D at 60 fps, blended between the game's 30 Hz scenes (runtime/src/gx_stream.cpp). The probes
@@ -1343,8 +1344,7 @@ public:
         // ready or a block held, and during a touch sequence; nothing but a measured bar turns it on.
         // (the Virtual stylus setting, input_mode.hpp: may the right stick bring the pointer up on foot?)
         const ntr::VirtualStylusMode vstylus = ntr::virtual_stylus_mode(s_.virtual_stylus.load());
-        const bool field_stylus =
-            ntr::field_needs_stylus(pad_play, s_.choice_select.load(), !ph::menus::all().empty());
+        const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load());
         const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
         {
@@ -1446,10 +1446,11 @@ public:
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
-        // (at sea, CannonAim owns the cannon reticle; pointer_ stays off while boat_rb.valid tells deck from chart. The
-        // title and the file select come before play, mGame's mode 2, on every release)
+        // (at sea, CannonAim owns the cannon reticle; pointer_ stays off while boat_rb.valid tells deck from chart)
         ntr::InputModeSignals msig;
-        msig.main_menu = rt_->peek32(ph::freecam::kGameMode) != 2 && !link_free;
+        const char* course_now = ph::warp::course_name(ph::warp::current_course());
+        msig.main_menu = ph::assist::main_menu(rt_->peek32(ph::assist::kGameMode),
+                                               course_now && std::strcmp(course_now, "demo_title") == 0);
         msig.overlay_menu = s_.adventure_open.load();
         msig.cutscene = cutscene;
         msig.minigame = salvage_rd.on || !ph::temple::picker_text().empty();
@@ -4172,6 +4173,7 @@ int main(int argc, char** argv) {
     fs::path rom_path, save_path, data_dir, script_path, module_path = ntr::default_module_path();
     uint64_t exit_after = 0;
     int pad_mode_arg = -1;  // --pad-mode
+    int virtual_stylus_arg = -1;  // --virtual-stylus
     bool adventure_arg = false;  // --adventure-menu: the Adventure menu setting on (a scripted run's too)
     bool dev_arg = false;
     fs::path load_state_arg;
@@ -4232,6 +4234,14 @@ int main(int argc, char** argv) {
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--adventure-menu") adventure_arg = true;
+        else if (a == "--virtual-stylus" && has) {
+            const std::string m = argv[++i];
+            virtual_stylus_arg = m == "off" ? 0 : m == "fallback" ? 1 : m == "always" ? 2 : -2;
+            if (virtual_stylus_arg == -2) {
+                std::fprintf(stderr, "--virtual-stylus takes off, fallback or always, not %s\n", m.c_str());
+                return 2;
+            }
+        }
         else if (a == "--pad-mode" && has) {
             const std::string m = argv[++i];
             pad_mode_arg = m == "auto" ? 0 : m == "controller" ? 1 : m == "touch" ? 2 : -2;
@@ -4387,6 +4397,7 @@ int main(int argc, char** argv) {
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
+    if (virtual_stylus_arg >= 0) settings.virtual_stylus = virtual_stylus_arg;
     if (adventure_arg) settings.adventure_menu = true;
     if (wide21_arg) settings.wide_mode = 2;
     if (wide1610_arg) settings.wide_mode = 3;

@@ -100,13 +100,12 @@ void test_summon() {
     check(!pointer_want(foot, g, kFallback).can_summon, "Fallback, all on the buttons: the right stick brings nothing");
     check(pointer_want(foot, g, kAlways).can_summon, "Always: the right stick brings it");
     g.field_needs_stylus = true;
-    check(pointer_want(foot, g, kFallback).can_summon, "Fallback, a bar the buttons cannot work: the right stick brings it");
+    check(pointer_want(foot, g, kFallback).can_summon, "Fallback, not all on the buttons: the right stick brings it");
     check(!pointer_want(foot, g, kOff).can_summon, "Off: not even then");
     g.right_stick_taken = true;
     check(!pointer_want(foot, g, kAlways).can_summon, "the right stick is the item's or the camera's");
-    check(!field_needs_stylus(true, true, true), "Button actions, the selectors, known bars: no stylus on foot");
-    check(field_needs_stylus(false, true, true) && field_needs_stylus(true, false, true) && field_needs_stylus(true, true, false),
-          "any of them missing: the stylus is needed");
+    check(!field_needs_stylus(true, true), "Button actions and the selectors: no stylus on foot");
+    check(field_needs_stylus(false, true) && field_needs_stylus(true, false), "either off: the stylus is needed");
     // Through the pointer itself.
     Pointer p;
     Pointer::Input in;

@@ -203,7 +203,14 @@ static void test_map_in_talk() {
     }
 }
 
+static void test_main_menu() {
+    CHECK(main_menu(1, false) && main_menu(2, true) && main_menu(3, false));  // start-up, the title, the file select
+    CHECK(main_menu(3, true));                                                // (the course of the title just left)
+    CHECK(!main_menu(0, false) && !main_menu(2, false) && !main_menu(6, false));  // loading, in the game, a battle
+}
+
 int main() {
+    test_main_menu();
     test_sail();
     test_hurt();
     test_map_in_talk();

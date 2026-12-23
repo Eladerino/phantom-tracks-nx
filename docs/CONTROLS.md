@@ -107,9 +107,9 @@ Where the touch screen has to be played, a pointer appears: sticks or D-pad move
 or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
 
 - **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title and
-  file select, maps and charts, notes and puzzles, the Spirit Flute. On foot the right stick summons it
-  only where something is still out of the buttons' reach: in Spirit Tracks (its menu and items bars), or
-  with Button actions or Choices with D-pad off.
+  file select, maps and charts, notes and puzzles, the Spirit Flute, Spirit Tracks's menu bar. On foot
+  the right stick summons it only with Button actions off (or a patched ROM, which turns them off) or
+  Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
 - **Off:** never. Screens without a button scheme then need touch or the mouse.
