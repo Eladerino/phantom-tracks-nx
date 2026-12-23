@@ -115,6 +115,10 @@ add_test(NAME hd_layout COMMAND test_hd_layout)
 add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
 target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME single_layers COMMAND test_single_layers)
+# The buffers those renders are read back through (runtime/src/read_ring.hpp, header only): never a wait for the GPU.
+add_executable(test_read_ring ${NTR_ENGINE_DIR}/tests/test_read_ring.cpp)
+target_include_directories(test_read_ring PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME read_ring COMMAND test_read_ring)
 # The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
 # move to the one wide view, which 3D renders are made, touches on the one picture.
 add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)

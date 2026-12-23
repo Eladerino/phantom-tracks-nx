@@ -96,7 +96,7 @@ struct LayerJob {
     uint8_t layers = ALL;        // BG0-BG3 and OBJ; BG0 is the 3D on engine A while its 3D is on
     bool backdrop = false;       // keep the backdrop colour (else alpha 0 where only it shows)
     bool no_bitmap = false;      // leave out bitmap backgrounds and bitmap sprites (display capture's pictures)
-    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame older), for analysis
+    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame or more older), for analysis
     bool operator==(const LayerJob& o) const {
         return engine == o.engine && layers == o.layers && backdrop == o.backdrop && no_bitmap == o.no_bitmap &&
                cpu == o.cpu;
@@ -129,14 +129,22 @@ struct Frame {
     // The layer jobs asked for (Runtime::set_layer_jobs), in the same order, as this frame drew them (GL renderers;
     // none with the software one). gl_texture: a one-layer GL_TEXTURE_2D_ARRAY, `width` x 192 DS pixels at `scale`
     // (engine A's is as wide as its widescreen picture, the DS's 256 in the middle; engine B's 256), 0 if the frame did
-    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before
-    // (null until there is one); valid until the next frame.
+    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before, or
+    // an older one while the GPU is behind (the game does not wait for it); null until there is one; valid until the
+    // next frame. All jobs' pixels that are `pixels_new` in a frame are of one and the same frame, `from`.
+    struct LayerFrom {  // the frame `pixels` were drawn in
+        int wide_layer = 0;
+        int hud_moves = 0;
+        HudMove hud_move[32]{};
+    };
     struct LayerPicture {
         LayerJob job;
         unsigned gl_texture = 0;
         int width = 0;
         const uint32_t* pixels = nullptr;
         int pixels_width = 0;  // (the width of `pixels`, which may be an older picture's)
+        bool pixels_new = false;  // (came with this frame; else the same as in the frame before)
+        const LayerFrom* from = nullptr;  // (with `pixels`)
     };
     int layer_count = 0;
     LayerPicture layer[kMaxLayerJobs]{};
