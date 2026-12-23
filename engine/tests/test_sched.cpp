@@ -1,5 +1,5 @@
 // Unit tests for ntr::Sched: every behavioral requirement (a)-(h) of the melonDS scheduler
-// contract, reset preservation of registered bodies, and custom max_iteration_cycles.
+// contract, sleep (i), reset preservation of registered bodies, and custom max_iteration_cycles.
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -203,6 +203,83 @@ void test_save_load_and_reset_h() {
     CHECK(!pass.next(d));
 }
 
+// The RTC's body: it schedules its next tick, on phase, from inside the pass.
+struct Clock {
+    ntr::Sched* s;
+    int ticks = 0;
+};
+void body_tick(void* that, uint32_t) {
+    auto* c = static_cast<Clock*>(that);
+    c->ticks++;
+    CHECK(c->s->schedule(ntr::Sched::kEventRtc, true, 1000, 0, 0, 0, 0, 0).armed);
+}
+
+int run_asleep(ntr::Sched& s, uint64_t from, uint64_t to) {
+    int ran = 0;
+    ntr::Sched::Dispatch d;
+    auto pass = s.begin_sleep_pass(from, to);
+    while (pass.next(d)) {
+        ran++;
+        CHECK_EQ(d.id, ntr::Sched::kEventRtc);
+        CHECK(s.invoke(d));
+    }
+    return ran;
+}
+
+void test_sleep_i() {
+    constexpr uint32_t kSpu = ntr::Sched::kEventSpu, kRtc = ntr::Sched::kEventRtc;
+    ntr::Sched s;
+    CHECK_EQ(s.next_target_sleep(), uint64_t(UINT64_MAX));
+
+    Clock c{&s};
+    Harness h;  // the other events' bodies: none may run
+    const ntr::Sched::EventFn tick[] = {&body_tick};
+    const ntr::Sched::EventFn other[] = {&body_record0};
+    s.register_funcs(kRtc, &c, tick, 1);
+    for (uint32_t id : {0u, kSpu, 6u}) s.register_funcs(id, &h, other, 1);
+
+    s.schedule(0, false, 300, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target_sleep(), uint64_t(UINT64_MAX));  // the LCD does not wake the scheduler
+    s.schedule(kRtc, false, 1000, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target_sleep(), 1000ull);
+    s.schedule(kSpu, false, 700, 0, 0, 1, 0, 0);
+    s.schedule(6, false, 5000, 0, 0, 1, 0, 0);
+    CHECK_EQ(s.next_target_sleep(), 700ull);  // not clamped to the iteration cap
+
+    // 200 -> 700: the LCD (300) and the SPU (700) are due. They move on by the 500 slept, still armed.
+    const uint32_t mask = s.mask();
+    CHECK_EQ(run_asleep(s, 200, 700), 0);
+    CHECK_EQ(s.deadline(0), 800ull);
+    CHECK_EQ(s.deadline(kSpu), 1200ull);
+    CHECK_EQ(s.deadline(6), 5000ull);  // not due: left alone
+    CHECK_EQ(s.mask(), mask);
+
+    // The RTC ticks and re-arms itself, and is not run twice in the pass.
+    CHECK_EQ(s.next_target_sleep(), 1000ull);
+    CHECK_EQ(run_asleep(s, 700, 1000), 1);
+    CHECK_EQ(s.deadline(kRtc), 2000ull);
+    CHECK_EQ(s.mask(), mask);
+
+    // It keeps ticking through a long sleep, and after waking.
+    uint64_t now = 1000;
+    while (now < 100000) {
+        const uint64_t target = s.next_target_sleep();
+        CHECK(target > now);
+        if (target <= now) return;
+        run_asleep(s, now, target);
+        now = target;
+    }
+    CHECK_EQ(c.ticks, 100);
+    CHECK_EQ(s.mask(), mask);
+    CHECK(h.log.empty());
+
+    auto pass = s.begin_pass(101000);
+    ntr::Sched::Dispatch d;
+    while (pass.next(d)) CHECK(s.invoke(d));
+    CHECK_EQ(c.ticks, 101);
+    CHECK(!h.log.empty());  // awake, the events that waited run again
+}
+
 }  // namespace
 
 int main() {
@@ -212,6 +289,7 @@ int main() {
     test_dispatch_order_and_snapshot_ef();
     test_next_target_margin_g();
     test_save_load_and_reset_h();
+    test_sleep_i();
     if (g_fails) {
         std::fprintf(stderr, "test_sched: %d FAILURES\n", g_fails);
         return 1;
