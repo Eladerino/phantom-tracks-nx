@@ -252,7 +252,7 @@ void old_rows_kept() {
     }
     CHECK(has_key(m, "ph", "ship.controls"));  // Ship: controller controls
     CHECK(!has_key(m, "st", "ship.controls"));
-    for (const char* k : {"train.controls", "train.detent", "train.queue", "train.demon_avoid", "flute.duet", "flute.blow", "flute.song"}) {
+    for (const char* k : {"train.controls", "train.detent", "train.queue", "flute.duet", "flute.blow", "flute.song"}) {
         CHECK(has_key(m, "st", k));  // Train: button controls, stop before reverse, choose switch ahead; the flute
         CHECK(!has_key(m, "ph", k));
     }
@@ -360,20 +360,15 @@ void choices() {
         CHECK(r && !r->usable() && r->chosen == 0);
     }
 
-    // The train's options only with its controls on.
+    // The train's two options only with its controls on.
     s.game = MenuGame::SpiritTracks;
     s.train = 7;
-    CHECK(choose_row(kRowTrainDemon, 1, s) == MenuResult::Changed && s.train == 15);
-    CHECK(choose_row(kRowTrainDemon, 0, s) == MenuResult::Changed && s.train == 7);
     CHECK(choose_row(kRowTrainDetent, 0, s) == MenuResult::Changed && s.train == 5);
     CHECK(choose_row(kRowTrain, 0, s) == MenuResult::Changed && s.train == 4);
     CHECK(choose_row(kRowTrainQueue, 0, s) == MenuResult::None && s.train == 4);
-    CHECK(choose_row(kRowTrainDemon, 1, s) == MenuResult::None && s.train == 4);
     {
         const MenuRow* r = find(s, kRowTrainQueue);
         CHECK(r && !r->usable());
-        const MenuRow* rd = find(s, kRowTrainDemon);
-        CHECK(rd && !rd->usable());
     }
     // The flute: Left / Right pick a song (round), A plays it.
     s.flute_song = 0;

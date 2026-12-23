@@ -1095,10 +1095,6 @@ final class GameMenu {
                 prefs.edit().putBoolean("queued_switches", on).apply();
                 sendTrainOptions(prefs);
             });
-            toggleRow(list, "train.demon_avoid", null, prefs.getBoolean("demon_avoidance", false), on -> {
-                prefs.edit().putBoolean("demon_avoidance", on).apply();
-                sendTrainOptions(prefs);
-            });
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
             toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             final String[] songs = DsPad.SONG_LABELS;
@@ -1443,9 +1439,10 @@ final class GameMenu {
         final VehicleMap vm = VehicleMap.parse(set, prefs.getString(VehicleMap.pref(set), null));
         final String help = set == VehicleMap.TRAIN
                 ? "While the train runs these buttons are its own, whatever they are on foot; the rest work as on "
-                + "foot. The triggers move the lever, the right stick looks around."
+                + "foot. The triggers move the lever, the left stick moves the cannon's crosshair, the right stick looks "
+                + "around."
                 : "While the ship sails these buttons are its own, whatever they are on foot; the rest work as on foot. "
-                + "The triggers go and stop, the right stick looks around, the pointer and A fire where it points.";
+                + "The triggers go and stop, the left stick moves the cannon's crosshair, the right stick looks around.";
         for (int i = 0; i < vm.count(); i++) {
             final int action = i;
             captureRow(list, "bind.vehicle", vm.label(i), vm.padText(i), () -> captureVehicle(vm, action))
@@ -1585,8 +1582,7 @@ final class GameMenu {
     static void sendTrainOptions(SharedPreferences prefs) {
         NativeInput.nativeSetTrainOptions((prefs.getBoolean("train_controls", true) ? 1 : 0)
                 | (prefs.getBoolean("reverse_detent", true) ? 2 : 0)
-                | (prefs.getBoolean("queued_switches", true) ? 4 : 0)
-                | (prefs.getBoolean("demon_avoidance", false) ? 8 : 0));
+                | (prefs.getBoolean("queued_switches", true) ? 4 : 0));
     }
 
     // ---- STATES -----------------------------------------------------------------------------------------------------

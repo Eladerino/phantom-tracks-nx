@@ -98,7 +98,7 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadPlay)(JNI
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions)(JNIEnv*, jclass, jint bits) {
-    ntr::pad::train_opts.store(bits & 15);
+    ntr::pad::train_opts.store(bits & 7);
 }
 
 extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JNIEnv*, jclass) {

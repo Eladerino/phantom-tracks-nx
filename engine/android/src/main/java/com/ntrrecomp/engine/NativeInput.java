@@ -64,7 +64,7 @@ public final class NativeInput {
 
     /** Button actions: controller and on-screen buttons. */
     public static native void nativeSetPadPlay(boolean on);
-    /** Spirit Tracks' train controls, bits: 1 on, 2 stop before reverse, 4 choose the switch ahead, 8 demon train avoidance (GameMenu). */
+    /** Spirit Tracks' train controls, bits: 1 on, 2 stop before reverse, 4 choose the switch ahead (GameMenu). */
     public static native void nativeSetTrainOptions(int bits);
     /** The vehicle the game is in (0 none; else ntr::VehicleMode): DsPad steps aside while its touch controls are on. */
     public static native int nativeVehicleMode();

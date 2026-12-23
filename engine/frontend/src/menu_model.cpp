@@ -221,7 +221,7 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
                            (s.boat & 1) != 0,
                            tr("At sea, the ship on buttons, keys and the mouse: go and stop, jump, fire the cannon at the "
-                              "sight, the chart and the view. On foot nothing changes.",
+                              "crosshair, the chart and the view. On foot nothing changes.",
                               "En el mar, el barco con botones, teclas y ratón: avanzar y frenar, saltar, disparar "
                               "el cañón a la mira, la carta y la cámara. A pie nada cambia."));
         r.section = tr("SHIP", "BARCO");
@@ -243,8 +243,10 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
-                           tr("The train on buttons: the triggers work the lever, the D-pad the switch and X the whistle.",
-                              "El tren con botones: los gatillos manejan la palanca, la cruceta el desvío y X el silbato."));
+                           tr("The train on buttons, keys and the mouse: the triggers work the lever, the D-pad the switch, X the "
+                              "whistle, A fires the cannon at the crosshair and Y opens the rail map.",
+                              "El tren con botones, teclas y ratón: los gatillos manejan la palanca, la cruceta el desvío, X el "
+                              "silbato, A dispara el cañón a la mira e Y abre el mapa de vías."));
         r.section = tr("TRAIN", "TREN");
         out.push_back(std::move(r));
         r = toggle(kRowTrainDetent, "train.detent", tr("Stop before reverse", "Parar antes de retroceder"),
@@ -257,12 +259,6 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    (s.train & 4) != 0,
                    tr("Set the next track switch before you reach it: the train takes it when it gets there.",
                       "Prepara el siguiente desvío antes de llegar: el tren lo toma al pasar."));
-        if (!on) r.reason = tr("Needs Train button controls.", "Requiere Controles del tren con botones.");
-        out.push_back(std::move(r));
-        r = toggle(kRowTrainDemon, "train.demon_avoid", tr("Demon Train avoidance", "Evitar Tren Diabólico"),
-                   (s.train & 8) != 0,
-                   tr("When auto-routing, avoid segments occupied by a Demon Train and prompt to re-route.",
-                      "Al trazar ruta automática, evita tramos con un Tren Diabólico y sugiere recalcular."));
         if (!on) r.reason = tr("Needs Train button controls.", "Requiere Controles del tren con botones.");
         out.push_back(std::move(r));
         r = toggle(kRowAutoDuet, "flute.duet", tr("Auto Duet", "Dueto automático"), s.auto_duet,
@@ -1018,10 +1014,6 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowTrainQueue:
             if (!(s.train & 1)) return MenuResult::None;
             s.train = (s.train & ~4) | (c == 1 ? 4 : 0);
-            break;
-        case kRowTrainDemon:
-            if (!(s.train & 1)) return MenuResult::None;
-            s.train = (s.train & ~8) | (c == 1 ? 8 : 0);
             break;
         case kRowAutoDuet: s.auto_duet = c == 1; break;
         case kRowAutoBlow: s.auto_blow = c == 1; break;

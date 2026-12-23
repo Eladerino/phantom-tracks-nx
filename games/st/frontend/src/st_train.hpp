@@ -15,7 +15,6 @@
 #include <string>
 
 #include "obj_rect.hpp"
-#include "st_track_graph.hpp"
 #include "touch_seq.hpp"
 #include "vehicle_input.hpp"
 
@@ -51,7 +50,6 @@ constexpr int kMenuX = 236, kMenuY = 182;     // and its Menu button (a gamepad'
 constexpr int kDragFrames = 10, kHoldFrames = 6;  // a drag of the lever or the switch, then held at its end
 constexpr int kDetentFrames = 20;                  // at Stop this long before a step down enters Reverse
 constexpr int kDetentCueFrames = 120;              // the HUD's "Down: reverse" after a step down stopped at Stop
-constexpr float kPreQueueProgress = 0.65f;         // progress along an edge to pre-queue the upcoming junction switch
 
 // The game's train, read from its memory (zero `train_ptr`: not verified for the release, nothing is read). Main RAM
 // only: the frontend's reads of DTCM came back wrong in a test run, so the DTCM pointers to it are not used.
@@ -72,36 +70,24 @@ struct Readback {
     int gear = -1;              // Gear
     bool switch_shown = false;  // the rail switch's handle is up (a fork ahead)
     bool whistling = false;
-    // Auto-router readback (optional; populated when available for the release).
-    int realm = -1;             // st::track::Realm index (0..4), -1 unknown
-    int segment = -1;           // current graph edge id, -1 unknown
-    float progress = 0.0f;      // 0..1 progress along `segment`
-    int heading = 0;            // +1 node_a -> node_b, -1 node_b -> node_a, 0 unknown
-    std::vector<int> demon_edges;  // edges occupied by a Demon Train (when avoidance enabled)
 };
 // Reads it through `peek` (a 32-bit read of the game's memory).
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 struct Options {
-    bool left_handed = false;      // the save's own setting: lever, cord and Menu on the left, Route on the right
-    bool reverse_detent = true;    // a step down stops at Stop first (kDetentFrames), so braking cannot slip into Reverse
-    bool queued_switches = true;   // a switch asked for before the fork is slid when its handle comes up
-    bool demon_avoidance = false;  // avoid Demon Train segments when auto-routing (default OFF)
-};
-
-// Compact HUD banner state for active auto-routing.
-struct RouteHud {
-    bool active = false;
-    std::string destination;     // target Station name
-    int dest_station = -1;       // target Station node id
-    int next_turn = 0;           // -1 Left, +1 Right, 0 straight / none
-    bool reroute_prompt = false; // Demon Train entered active route (or manual reroute suggested)
-    bool off_route = false;      // manual override diverged with no valid route
+    bool left_handed = false;  // the save's own setting: lever, cord and Menu on the left, Route on the right
+    bool reverse_detent = true;   // a step down stops at Stop first (kDetentFrames), so braking cannot slip into Reverse
+    bool queued_switches = true;  // a switch asked for before the fork is slid when its handle comes up
 };
 
 // Which side the game's own train controls are on, from the touch screen's sprites: -1 left, +1 right, 0 not clear.
 // The lever box is the tall sprite cluster in its band at one edge; the switch is central and the timer is above it.
 int controls_side(const std::vector<ntr::ObjRect>& objs);
+
+// Whether (x, y) (DS pixels) is on one of the train's own touch controls: the lever, the whistle's cord, Route and Menu,
+// and the rail switch's handle while it is up. The mouse works those as the stylus does; anywhere else it is the
+// cannon's (cannon_aim.hpp).
+bool control_at(int x, int y, bool left_handed, bool switch_shown);
 
 // The train's controls, one frame at a time (pure: tests/test_train.cpp).
 class Train {
@@ -116,21 +102,8 @@ public:
     int queued_switch() const { return queued_; }
     Options& options() { return options_; }
 
-    // Auto-router API (optional; pure logic driving `queued_`).
-    bool set_route(const st::track::TrackGraph* graph, const st::track::TrackUnlockMask& unlocked, int start_edge,
-                   int heading, int dest_station, const std::vector<int>& blocked_edges = {});
-    void clear_route();
-    bool reroute();  // recalculate from last readback segment/heading (blocking demon_edges if enabled)
-    bool route_active() const { return route_active_; }
-    const RouteHud& route_hud() const { return route_hud_; }
-    size_t route_steps_remaining() const {
-        return route_step_idx_ < route_.steps.size() ? route_.steps.size() - route_step_idx_ : 0;
-    }
-
 private:
     void start(ntr::TouchSeq& seq);  // a new gesture: lifted first if the view's touch was down
-    void update_route_state(const ntr::VehicleIntent& in, const Readback& rb);
-    void refresh_route_hud();
 
     Options options_;
     int gear_ = kStop;       // the gear as last known
@@ -146,17 +119,6 @@ private:
     bool touch_down_ = false;       // a real touch was down this frame (lift before grabbing)
     bool looking_ = false;   // the view's touch was down last frame
     bool readback_ = false;  // the last frame's state was read back
-
-    // Auto-router state.
-    const st::track::TrackGraph* route_graph_ = nullptr;
-    st::track::TrackUnlockMask route_unlocked_{};
-    st::track::RouteResult route_{};
-    bool route_active_ = false;
-    size_t route_step_idx_ = 0;
-    int last_segment_ = -1;
-    int last_heading_ = 0;
-    std::vector<int> last_demon_edges_;
-    RouteHud route_hud_{};
 };
 
 }  // namespace st::train

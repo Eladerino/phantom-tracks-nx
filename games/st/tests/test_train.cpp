@@ -380,79 +380,62 @@ static void test_left_handed() {
     CHECK(p.first.x==kSwitchLeftX && p.last.x==kSwitchRightX);
 }
 
-// Auto-router: auto-inject planned switch_dir, manual override recalculation/cancel, Demon Train prompt & reroute, HUD state.
-static void test_auto_router() {
-    const auto& g = st::track::world_graph();
-    const auto all = st::track::TrackUnlockMask::all_unlocked();
-
+static void test_route_and_fire_latch() {
+    // Route (map_pressed) pressed during a gear drag is latched and fires once the lever finishes.
     Train t;
     ntr::TouchSeq seq;
     ntr::TouchPoint look;
-
-    // Route Aboda(0) -> Forest Temple(5) starting on edge 0 (+1).
-    CHECK(t.set_route(&g, all, /*start_edge=*/0, /*heading=*/+1, /*dest=*/5));
-    CHECK(t.route_active());
-    CHECK(t.route_hud().active && t.route_hud().destination == "Forest Temple");
-    CHECK(t.route_hud().next_turn == -1);
-    CHECK(!t.route_hud().reroute_prompt);
-
-    // Before pre-queue progress: no auto-injected switch yet.
-    Readback rb;
-    rb.valid = true, rb.gear = kSlow, rb.segment = 0, rb.heading = +1, rb.progress = 0.2f;
-    t.step(none(), rb, seq, look);
-    CHECK(t.queued_switch() == 0);
-
-    // Crossing pre-queue progress injects the planned switch (-1 Left) into queued_.
-    rb.progress = kPreQueueProgress + 0.05f;
-    t.step(none(), rb, seq, look);
-    CHECK(t.queued_switch() == -1);
-
-    // When the fork handle comes up, the queued switch slides automatically.
-    rb.switch_shown = true;
+    const Readback rb;
+    t.step(gear(+1), rb, seq, look);
+    ntr::VehicleIntent r;
+    r.map_pressed = true;
+    t.step(r, rb, seq, look);
+    while (seq.busy()) { int x, y; seq.step(x, y); }
     t.step(none(), rb, seq, look);
     CHECK(seq.busy());
     Played p = play(seq);
-    CHECK(p.first.x == kSwitchRightX && p.last.x == kSwitchLeftX);
+    CHECK(p.first.x == kRouteX && p.first.y == kRouteY);
 
-    // Advancing onto exit edge 1 moves route to the next step (junction 11).
-    rb.switch_shown = false, rb.segment = 1, rb.progress = 0.1f;
-    t.step(none(), rb, seq, look);
-    CHECK(t.route_active() && t.route_steps_remaining() == 1);
+    // Route pressed while whistle is held preempts the whistle and taps Route.
+    ntr::VehicleIntent w;
+    w.whistle = w.whistle_pressed = true;
+    t.step(w, rb, seq, look);
+    w.whistle_pressed = false;
+    for (int i = 0; i < 15; i++) { int x, y; seq.step(x, y); t.step(w, rb, seq, look); }
+    ntr::VehicleIntent wr = w;
+    wr.map_pressed = true;
+    t.step(wr, rb, seq, look);
+    bool route_tapped = false;
+    for (int i = 0; i < 30; i++) {
+        int x, y;
+        if (seq.step(x, y) && x == kRouteX && y == kRouteY) route_tapped = true;
+        t.step(none(), rb, seq, look);
+    }
+    CHECK(route_tapped);
 
-    // Demon Train avoidance: default OFF -> no prompt even if Demon Train is on route edge 6.
-    rb.demon_edges = {6};
-    t.step(none(), rb, seq, look);
-    CHECK(!t.route_hud().reroute_prompt);
+    // Fire (fire_pressed + aim_valid) fires directly at the CannonAim point without pointer_.
+    ntr::VehicleIntent f;
+    f.fire_pressed = f.fire = f.aim_valid = true;
+    f.aim_x = 128, f.aim_y = 80;
+    t.step(f, rb, seq, look);
+    p = play(seq);
+    CHECK(p.first.x == 128 && p.first.y == 80 && p.frames == 3);
+}
 
-    // Enable Demon Train avoidance -> flags reroute_prompt.
-    t.options().demon_avoidance = true;
-    t.step(none(), rb, seq, look);
-    CHECK(t.route_hud().reroute_prompt);
-
-    // Dark Realm detour test with reroute().
-    Train dt;
-    dt.options().demon_avoidance = true;
-    CHECK(dt.set_route(&g, all, 400, +1, 401));
-    CHECK(dt.route_hud().next_turn == -1);
-    Readback drb;
-    drb.valid = true, drb.gear = kSlow, drb.segment = 400, drb.heading = +1, drb.progress = 0.2f;
-    drb.demon_edges = {401};
-    dt.step(none(), drb, seq, look);
-    CHECK(dt.route_hud().reroute_prompt);
-    CHECK(dt.reroute());
-    CHECK(!dt.route_hud().reroute_prompt);
-    CHECK(dt.route_hud().next_turn == +1);  // detours via Dark Shrine (edge 402)
-
-    // Manual override on a dead-end branch cancels cleanly when no alternate route exists.
-    Train mo;
-    CHECK(mo.set_route(&g, all, 0, +1, 5));
-    Readback mrb;
-    mrb.valid = true, mrb.gear = kSlow, mrb.segment = 0, mrb.heading = +1, mrb.progress = 0.2f;
-    mo.step(sw(+1), mrb, seq, look);  // overrides onto Rabbitland dead-end branch
-    CHECK(!mo.route_active());
+// The mouse on the game's own controls is the stylus: every point the module itself taps is on one, both ways round.
+static void test_control_at() {
+    for (const bool left : {false, true}) {
+        const auto at = [&](int x, int y, bool sw = false) { return control_at(left ? 255 - x : x, y, left, sw); };
+        for (int y : kNotchY) CHECK(at(kLeverX, y) && at(209, y) && at(253, y));  // (all of the lever the game takes)
+        CHECK(at(kCordX, kCordTopY) && at(kCordX, kCordPulledY) && at(kRouteX, kRouteY) && at(kMenuX, kMenuY));
+        CHECK(at(kSwitchLeftX, kSwitchY, true) && at(kSwitchRightX, kSwitchY, true) && !at(kSwitchLeftX, kSwitchY));
+        CHECK(!at(128, 80) && !at(20, 100) && !at(20, 40));  // (the view, the other side's too)
+    }
+    CHECK(!control_at(270, 100, false, true) && !control_at(-20, 180, false, true));  // (the widescreen margins)
 }
 
 int main() {
+    test_control_at();
     test_gear_steps();
     test_gear_quick_presses();
     test_reverse_detent();
@@ -465,7 +448,7 @@ int main() {
     test_read();
     test_overhaul();
     test_left_handed();
-    test_auto_router();
+    test_route_and_fire_latch();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
