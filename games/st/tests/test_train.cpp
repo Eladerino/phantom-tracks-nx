@@ -380,6 +380,48 @@ static void test_left_handed() {
     CHECK(p.first.x==kSwitchLeftX && p.last.x==kSwitchRightX);
 }
 
+static void test_route_and_fire_latch() {
+    // Route (map_pressed) pressed during a gear drag is latched and fires once the lever finishes.
+    Train t;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    const Readback rb;
+    t.step(gear(+1), rb, seq, look);
+    ntr::VehicleIntent r;
+    r.map_pressed = true;
+    t.step(r, rb, seq, look);
+    while (seq.busy()) { int x, y; seq.step(x, y); }
+    t.step(none(), rb, seq, look);
+    CHECK(seq.busy());
+    Played p = play(seq);
+    CHECK(p.first.x == kRouteX && p.first.y == kRouteY);
+
+    // Route pressed while whistle is held preempts the whistle and taps Route.
+    ntr::VehicleIntent w;
+    w.whistle = w.whistle_pressed = true;
+    t.step(w, rb, seq, look);
+    w.whistle_pressed = false;
+    for (int i = 0; i < 15; i++) { int x, y; seq.step(x, y); t.step(w, rb, seq, look); }
+    ntr::VehicleIntent wr = w;
+    wr.map_pressed = true;
+    t.step(wr, rb, seq, look);
+    bool route_tapped = false;
+    for (int i = 0; i < 30; i++) {
+        int x, y;
+        if (seq.step(x, y) && x == kRouteX && y == kRouteY) route_tapped = true;
+        t.step(none(), rb, seq, look);
+    }
+    CHECK(route_tapped);
+
+    // Fire (fire_pressed + aim_valid) fires directly at the CannonAim point without pointer_.
+    ntr::VehicleIntent f;
+    f.fire_pressed = f.fire = f.aim_valid = true;
+    f.aim_x = 128, f.aim_y = 80;
+    t.step(f, rb, seq, look);
+    p = play(seq);
+    CHECK(p.first.x == 128 && p.first.y == 80 && p.frames == 3);
+}
+
 int main() {
     test_gear_steps();
     test_gear_quick_presses();
@@ -393,6 +435,7 @@ int main() {
     test_read();
     test_overhaul();
     test_left_handed();
+    test_route_and_fire_latch();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

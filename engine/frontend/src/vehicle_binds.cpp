@@ -13,14 +13,16 @@ namespace {
 // SDL scancodes (USB HID usage ids).
 constexpr int kKeyF = 9, kKeyR = 21, kKeySpace = 44, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82;
 
-// The train (st_train.hpp): the lever's notches, the next junction, the whistle. (On a controller the triggers move the lever:
-// the D-pad is for menus. The right stick looks around, the pointer and A tap: fixed, not here.)
+// The train (st_train.hpp): the lever's notches, the next junction, the whistle, the cannon, the rail map.
+// (On a controller the triggers move the lever: the D-pad is for menus. The right stick looks around: fixed, not here.)
 const VehicleAction kTrain[] = {
     {kVbGearUp, "Speed up", "Fast", kPadNone, kKeyUp},
     {kVbGearDown, "Slow down / reverse", "Slow", kPadNone, kKeyDown},
     {kVbSwitchLeft, "Switch track left", "Sw<", kPadLeft, kKeyLeft},
     {kVbSwitchRight, "Switch track right", "Sw>", kPadRight, kKeyRight},
     {kVbWhistle, "Whistle", "Toot", kPadWest, kKeySpace},
+    {kVbFire, "Fire the cannon", "Fire", kPadSouth, kKeyF},
+    {kVbMap, "Rail map (route)", "Route", kPadNorth, kKeyR},
 };
 // The ship (ph_boat.hpp): go, stop, jump, the cannon, the sea chart. (On a controller the triggers go and stop, the right stick
 // looks around, the left stick moves the cannon's sight: fixed, not here.) Fire is A, the bottom face button: it
@@ -124,7 +126,9 @@ void parse_vehicle_binds(const std::string& s, VehicleSet set, VehicleBinds& b) 
     VehicleBinds parsed = b;
     std::stringstream in(s);
     std::string item;
+    int parsed_count = 0;
     for (int i = 0; i < vehicle_action_count(set) && std::getline(in, item, ','); i++) {
+        parsed_count = i + 1;
         while (!item.empty() && (item.back() == ' ' || item.back() == '\r')) item.pop_back();
         while (!item.empty() && item.front() == ' ') item.erase(0, 1);
         const size_t colon = item.find(':');
@@ -138,6 +142,16 @@ void parse_vehicle_binds(const std::string& s, VehicleSet set, VehicleBinds& b) 
     }
     // (the D-pad's Up and Down, the first defaults of the lever: the triggers' now)
     if (parsed.pad[0] == kPadUp && parsed.pad[1] == kPadDown) parsed.pad[0] = parsed.pad[1] = kPadNone;
+    // Backward compatibility with shorter configs (e.g. legacy 5-entry train_map): if a newly added trailing action's
+    // default collides with an explicitly saved older binding, clear the new default instead of wiping the user's map.
+    for (int i = 0; i < parsed_count; i++) {
+        for (int j = parsed_count; j < vehicle_action_count(set); j++) {
+            if (parsed.pad[size_t(j)] >= 0 && parsed.pad[size_t(j)] == parsed.pad[size_t(i)])
+                parsed.pad[size_t(j)] = kPadNone;
+            if (parsed.key[size_t(j)] > 0 && parsed.key[size_t(j)] == parsed.key[size_t(i)])
+                parsed.key[size_t(j)] = 0;
+        }
+    }
     // (one button or key on two actions: the file was edited by hand; keep the default)
     for (int i = 0; i < vehicle_action_count(set); i++)
         for (int j = i + 1; j < vehicle_action_count(set); j++)

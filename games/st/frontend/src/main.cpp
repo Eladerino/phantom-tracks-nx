@@ -114,6 +114,7 @@
 #include "button_map.hpp"
 #include "vehicle_binds.hpp"
 #include "aim_hud.hpp"
+#include "cannon_aim.hpp"
 #include "touch_seq.hpp"
 #include "touch_zones.hpp"
 #include "ui_text.hpp"
@@ -779,6 +780,7 @@ struct Shared {
     // The item-aware aiming (item_aim.hpp) is on: the mouse aims and its buttons are the item's (not the stylus; a
     // finger still is). Where it is over the touch screen (DS pixels x16, widescreen margins included) and its buttons.
     std::atomic<bool> aim_active{false};
+    std::atomic<bool> cannon_active{false};  // vehicle cannon aiming active (mouse aims/fires, never stylus drag)
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
     std::atomic<bool> flute_active{false};
@@ -1443,7 +1445,7 @@ public:
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
-        pin.needed = pointer_on && !scene && ((!link_free && settled) || (item && !aiming));
+        pin.needed = pointer_on && !scene && ((!link_free && !train_driving && settled) || (item && !aiming));
         pin.can_summon = pointer_on && live && !train && !aiming;  // (aiming: the right stick is the item's)
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
@@ -1496,7 +1498,12 @@ public:
             }
             touching = true, tx = std::clamp(px, 0, 255), ty = py;
         }
-        if (train_on && !train_driving && seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+        if (train_on && !train_driving) {
+            if (seq_.busy()) seq_.cancel();  // (no driving gesture plays into a map)
+            cannon_aim_.reset();
+            cannon_shown_ = false;
+            s_.cannon_active = false;
+        }
         if (train_driving) {
             train_gone_ = 0;
             vraw_.buttons |= train_buttons;
@@ -1504,11 +1511,45 @@ public:
             vraw_.mouse_look_hold = true;
             vraw_.touch_down = touching;
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: latched edges, the rail, the buttons)
-            if (vraw_.aim_valid) {  // (a synthesized tap gets the pointer's edge-safe treatment; fingers never do)
-                int lx = 128, ly = 120, px = 0, py = 0;
-                st::link_on_screen(lx, ly);
-                ntr::edge_safe_touch(float(lx), float(ly), vraw_.aim_x, vraw_.aim_y, px, py);
-                vraw_.aim_x = float(px), vraw_.aim_y = float(py);
+            const bool touch_tap = vraw_.aim_valid && (vraw_.touch_pressed & ntr::kVbFire);
+            int lx = 128, ly = 120;
+            st::link_on_screen(lx, ly);
+            ntr::CannonRaw craw;
+            craw.active = true;
+            craw.use_right_stick = false;
+            craw.show_idle = pointer_on;
+            craw.lx = vraw_.lx, craw.ly = vraw_.ly, craw.rx = vraw_.rx, craw.ry = vraw_.ry;
+            craw.fire_held = (vraw_.buttons & ntr::kVbFire) != 0;
+            craw.mouse_valid = live && s_.aim_mouse_valid.load();
+            craw.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
+            craw.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
+            craw.mouse_left = live && s_.aim_mouse_l.load();
+            craw.mouse_right = live && vraw_.mouse_right;
+            craw.mouse_dx = vraw_.mouse_dx, craw.mouse_dy = vraw_.mouse_dy;
+            craw.touch_tap = touch_tap;
+            craw.touch_x = vraw_.aim_x, craw.touch_y = vraw_.aim_y;
+            craw.origin_x = float(lx), craw.origin_y = float(ly);
+            craw.ahead_x = 128.0f, craw.ahead_y = 80.0f;
+            craw.wide_extra = bot_extra;
+            craw.aim_speed = s_.aim_speed.load();
+            const ntr::CannonOut cout = cannon_aim_.step(craw);
+            cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
+            s_.cannon_active = cout.active;
+            s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
+            if (cout.fire_pressed || cout.fire_held) {
+                const int sx = int(std::lround(cout.x)), sy = int(std::lround(cout.y));
+                int px = sx, py = sy;
+                if (wide_layer == 1 && wide_extra > 0) {
+                    std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                    px = ntr::unmove_hud_x(sx, py, s_.hud.data(), s_.hud_count);
+                }
+                if (px == sx) px = cout.tap_x, py = cout.tap_y;
+                vraw_.buttons |= ntr::kVbFire;
+                if (cout.fire_pressed) vraw_.touch_pressed |= ntr::kVbFire;
+                vraw_.aim_valid = true, vraw_.aim_x = float(std::clamp(px, 0, kW - 1)), vraw_.aim_y = float(py);
+                if (st::pad_debug() && cout.fire_pressed)
+                    std::fprintf(stderr, "pad: train fires at cannon aim %d,%d -> tap %d,%d (src %d, frame %llu)\n",
+                                 sx, sy, px, py, int(cout.source), (unsigned long long)f);
             }
             if (st::pad_debug() && (vraw_.touch_pressed || vraw_.throttle >= 0 || vraw_.aim_valid))
                 std::fprintf(stderr, "pad: train touch take pressed %x held %x throttle %d aim %d (frame %llu)\n",
@@ -1549,6 +1590,9 @@ public:
         } else if (on_train_ && !train_on && ++train_gone_ > 30) {
             // Off the train for good (a one-frame flicker, a map or a conversation keeps gear and queue).
             train_.reset();
+            cannon_aim_.reset();
+            cannon_shown_ = false;
+            s_.cannon_active = false;
             vehicle_.reset();
             seq_.cancel();
             on_train_ = train_readback_ = false;
@@ -2033,6 +2077,7 @@ private:
             return true;
         }
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_), true;  // (the item-aware aiming's marks)
+        if (cannon_shown_) return ntr::draw_cannon_reticle(*gl_, bottom, extra, cannon_x_, cannon_y_), true;
         if (!s_.pointer_shown.load()) return false;
         ntr::draw_reticle(*gl_, bottom, extra, pointer_.x(), pointer_.y());
         return true;
@@ -2985,6 +3030,9 @@ private:
     int last_zelda_steering_ = -1;
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     st::train::Train train_;        // the train's controls (st_train.hpp)
+    ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
+    bool cannon_shown_ = false;
+    float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
     ntr::VehicleHud train_hud_;     // ...what they show (the touch rail lights the gear)
     bool on_train_ = false;         // the train's controls ran last frame
     int train_gone_ = 0;            // frames off the train (a flicker does not reset it)
@@ -5306,7 +5354,7 @@ int main(int argc, char** argv) {
                     } else if (!menu.open && e.button.button == SDL_BUTTON_RIGHT &&
                                settings.layout == Layout::Auto &&
                                shared.auto_mode.load() == int(ntr::AutoView::BigSmall) &&
-                               !shared.aim_active.load()) {
+                               !shared.aim_active.load() && !shared.cannon_active.load()) {
                         shared.auto_swapped = !shared.auto_swapped.load();
                     }
                     break;
@@ -6078,7 +6126,8 @@ int main(int argc, char** argv) {
         float mx = 0, my = 0;
         const SDL_MouseButtonFlags mouse_buttons = SDL_GetMouseState(&mx, &my);
         const bool mouse_here = !menu_open && !map_capture && !single_map_capture && SDL_GetMouseFocus() == window;
-        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load();
+        bool down = mouse_here && (mouse_buttons & SDL_BUTTON_LMASK) && !shared.aim_active.load() &&
+                    !shared.cannon_active.load();
         mx *= density, my *= density;  // (window coordinates to pixels)
         const float hover_x = mx, hover_y = my;
         {
@@ -6219,7 +6268,8 @@ int main(int argc, char** argv) {
         {
             const ntr::PointRect want = ntr::mouse_frame(
                 ntr::mouse_mode(ntr::MouseFrame(settings.mouse), false), views, density,
-                !menu_open && !map_capture && SDL_GetMouseFocus() == window && !shared.aim_active.load(),
+                !menu_open && !map_capture && SDL_GetMouseFocus() == window && !shared.aim_active.load() &&
+                    !shared.cannon_active.load(),
                 stylus.dragging());
             if (want != last_mouse_rect) {
                 last_mouse_rect = want;

@@ -145,9 +145,9 @@ There is no free steering. The ship follows the route you draw on the sea chart.
 | Go | RT | Up |
 | Stop | LT | Down |
 | Jump | Left face button | Space |
-| Fire the cannon | Bottom face button, at the sight | F, or click the sea |
-| Move the sight | Left stick | Click where you want to fire |
-| Sea chart | Top face button | R, or click Route |
+| Fire the cannon | Bottom face button (A), at the crosshair | F, or left-click the sea |
+| Move the crosshair | Left stick | Move the mouse |
+| Sea chart | Top face button (Y) | R, or click Route |
 | Camera | Right stick | Hold the right mouse button and move |
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
@@ -162,10 +162,11 @@ Fishing and the Ghost Ship wheel are stylus screens: mouse or pointer, no specia
 | Slow down, reverse | LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
 | Whistle | Hold the left face button | Hold Space |
-| Cannon | Left stick aims, A fires | Click |
+| Fire the cannon | Bottom face button (A), at the crosshair | F, or left-click |
+| Move the crosshair | Left stick | Move the mouse |
 | Camera | Right stick | Hold the right mouse button and move |
 | Boost | Hold L or R, both for more | Hold Q or W, both for more |
-| Route map | Pointer to Route, A | Click Route, draw with the mouse |
+| Route map | Top face button (Y) | R, or click Route |
 
 Braking stops at Stop before Reverse (press again after a short pause), and on the USA release
 a track switch can be chosen before the fork; pressing the same direction again cancels it.
@@ -252,7 +253,7 @@ mouse, without the suite letter shortcuts.
 - **On foot:** the 12 DS buttons, on the gamepad and the keyboard, plus the blow, lid and
   Zelda keys. In game under Controls, or in the suite launcher's Controller mapping. Guide,
   L3 and R3 stay reserved, and sticks and triggers are not DS-bindable.
-- **Train and Boat:** their five actions each (Go, Stop and the lever are always on the triggers too), gamepad and keyboard, in the suite launcher's
+- **Train and Boat:** their actions (seven for the train, five for the ship; Go, Stop and the lever are always on the triggers too), gamepad and keyboard, in the suite launcher's
   Controller mapping only. Sticks, triggers and the mouse camera stay fixed. While you are
   driving, a vehicle button wins over the on-foot map.
 - Binding something already in use swaps the two, so nothing is lost. Reset rows put the
