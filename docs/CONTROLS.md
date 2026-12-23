@@ -229,6 +229,9 @@ In the fog before the Ghost Ship, and nowhere else, the ship has a wheel to stee
 | Boost | Hold L or R, both for more | Hold Q or W, both for more |
 | Route map | Top face button (Y) | R, or click Route |
 
+Catching a rabbit: either stick or the arrow keys move the crosshair and A (X on the keyboard) or F throws the net; with
+the mouse, click where it should land. The train's other controls do nothing until the rabbit is caught or gone.
+
 The mouse still works the lever, the whistle's cord, the rail switch, Menu and Route as the stylus does: a press that
 starts on one of them drags it, anywhere else it fires.
 
