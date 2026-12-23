@@ -449,11 +449,8 @@ void RuntimeImpl::sleep_frame() {
     melonDS::NDS& n = *nds;
     // A frame asleep counts as halted (the busy probe), and ends like any frame: the frontend stays live, the lid's
     // state is applied (open: the lid-open IRQ wakes the DS), a quit or a state load is taken.
-    if (sched_owner_) sched_owner_->push_mirror();
     const u64 before = n.ARM9Timestamp;
     const bool whole = nds->run_sleep_frame();
-    if (sched_owner_) sched_owner_->pull_mirror();
-    if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
     halted_cycles_ += n.ARM9Timestamp - before;
     if (whole) {
         end_frame();
