@@ -16,9 +16,11 @@
 #pragma once
 
 #include <cstdint>
+#include <cstdlib>
 #include <string>
 
 #include "menu_select.hpp"
+#include "touch_seq.hpp"
 
 namespace st::menus {
 
@@ -110,5 +112,82 @@ bool read_bar(const Peek& peek32, int ui, int equipped, ntr::MenuMatch& out, con
     out = m;
     return true;
 }
+
+// The Menu button while no bar is open, in the bottom corner on the hand's side (DS pixels; the same on land and on the
+// train, st::left_handed()): where the stylus taps it, and whether a touch is on it.
+inline ntr::TouchPoint menu_button(bool left) { return {true, left ? 28 : 227, 181}; }
+inline bool on_menu_button(int x, int y, bool left) { return y >= 170 && (left ? x < 55 : x >= 201); }
+
+// It is shown: its wood frame and green oval, in places where an open bar has other colours. `at`: the touch screen's
+// picture at a DS pixel, 0xRRGGBB. (The left one is not the right one mirrored.)
+template <typename At>
+bool menu_button_shown(const At& at, bool left) {
+    struct P {
+        int x, y;
+    };
+    static constexpr P kFrame[2][6] = {{{204, 174}, {204, 181}, {204, 188}, {208, 174}, {250, 174}, {250, 181}},
+                                       {{4, 176}, {4, 182}, {4, 188}, {10, 174}, {50, 180}, {50, 184}}};
+    static constexpr P kOval[2][5] = {{{216, 174}, {220, 174}, {208, 181}, {216, 188}, {220, 188}},
+                                      {{9, 181}, {9, 184}, {45, 183}, {22, 176}, {20, 190}}};
+    const auto near = [&](P p, int r, int g, int b) {
+        const uint32_t c = at(p.x, p.y);
+        return std::abs(int(c >> 16 & 255) - r) < 28 && std::abs(int(c >> 8 & 255) - g) < 28 && std::abs(int(c & 255) - b) < 28;
+    };
+    int frame = 0, oval = 0;
+    for (const P& p : kFrame[left]) frame += int(near(p, 112, 48, 24) || near(p, 120, 72, 40));
+    for (const P& p : kOval[left]) oval += int(near(p, 144, 224, 0) || near(p, 120, 200, 0) || near(p, 176, 232, 0));
+    return frame >= 5 && oval >= 4;
+}
+
+inline const ntr::MenuTarget* find_button(const ntr::MenuMatch& bar, int id) {
+    for (const ntr::MenuTarget& t : bar.targets)
+        if (t.id == id) return &t;
+    return nullptr;
+}
+// A touch on the open land bar's Collection (as drawn: a little wider than the box the game tests).
+inline bool on_collection(const ntr::MenuMatch& bar, int x, int y) {
+    const ntr::MenuTarget* t = bar.panel == &land_panel() ? find_button(bar, kCollection) : nullptr;
+    const float px = float(x), py = float(y);
+    return t && px >= t->box.x0 - 8 && px < t->box.x1 + 8 && py >= t->box.y0 - 3 && py < t->box.y1 + 3;
+}
+
+// A button of the bar pressed for the player (the Adventure menu's Save, Map, Rail Map and songs): the Menu button
+// first unless the bar is up already, then, once the bar is open and at rest, the button where the game has it. The
+// sequence stays busy all the while, so nothing else touches the screen; cancelled, or with no bar in time, the press
+// is dropped.
+class BarPress {
+public:
+    static constexpr int kRest = 6;       // frames the bar is at rest before the tap
+    static constexpr int kPatience = 120;  // frames the bar has to come in
+    static constexpr int kLift = 6;        // frames up after it: a finger or the mouse still down is no part of the tap
+
+    void ask(ntr::TouchSeq& seq, int id, bool bar_up, bool left) {
+        seq.cancel();
+        seq.wait(6);
+        if (!bar_up) seq.tap(menu_button(left).x, menu_button(left).y, 3);
+        seq.wait(kPatience);
+        id_ = id, rest_ = 0;
+    }
+    bool pending() const { return id_ >= 0; }
+
+    enum class Did { Nothing, Tapped, NoButton, NoBar };
+    // Once a frame, with the bar read that frame. NoButton: the bar is open without it (greyed, or not found yet).
+    Did step(ntr::TouchSeq& seq, const ntr::MenuMatch& bar) {
+        if (id_ < 0) return Did::Nothing;
+        if (!seq.busy()) return id_ = -1, Did::NoBar;
+        if (!bar.panel) return rest_ = 0, Did::Nothing;
+        if (++rest_ < kRest) return Did::Nothing;
+        const ntr::MenuTarget* t = find_button(bar, id_);
+        id_ = -1;
+        seq.cancel();
+        if (!t) return Did::NoButton;
+        seq.tap(int(t->box.cx()), int(t->box.cy()), 3);
+        seq.wait(kLift);
+        return Did::Tapped;
+    }
+
+private:
+    int id_ = -1, rest_ = 0;
+};
 
 }  // namespace st::menus
