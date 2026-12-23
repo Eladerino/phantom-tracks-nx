@@ -1866,6 +1866,15 @@ public:
         // (on its Collection), and the game does not see that touch (nor a touch still down as the menu closed) until
         // it is let go. The bar and its Collection are the game's own (st_menus.hpp), for either hand.
         bool bar_open = false, button_open = false;
+        // In rooms with 3D on both screens the wide picture is one screen's each frame, in turn, and the other's is cut
+        // to 4:3, the Menu button's part beside it with it: a touch begun there waits for the frame that shows it whole.
+        if (touching && !wheel_last_touch_ && !seq_busy && menu_touch_waits_ < 2 && gl_ && have_last_ &&
+            last_.wide_extra > 0 && last_.wide_layer != 1 && st::menus::on_menu_button(tx, ty, left_handed)) {
+            ++menu_touch_waits_;
+            touching = false;
+        } else {
+            menu_touch_waits_ = 0;
+        }
         {
             // A touch held on the game's Menu button opens the quick wheel (the game has no button for the items alone);
             // let go sooner it is that button's tap: the adventure menu, or the game's own.
@@ -3514,6 +3523,7 @@ private:
     bool wheel_free_ = false;               // it can open now
     bool wheel_last_key_ = false, wheel_last_touch_ = false;
     int wheel_touch_x_ = 0, wheel_touch_y_ = 0;
+    int menu_touch_waits_ = 0;              // frames a touch on the Menu button has waited for its picture
     std::string wheel_shot_;                // (a scripted run's picture)
     // (where the picture read back has a DS pixel across: widescreen moves the HUD's clusters out)
     int shown_x(int x, int y) {
