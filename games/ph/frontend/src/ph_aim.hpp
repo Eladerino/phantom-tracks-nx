@@ -35,6 +35,9 @@ constexpr ntr::AimProfile profile_of(int item) {
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free);
 // The last frame given to context(): the game has the item in use (its button on the touch screen too, not only L / R).
 bool using_item();
+// The Shooting Range (Molida, course 12, map 11) lends Link a bow and keeps it in his hands, whatever item he has
+// equipped: it is aimed at once, as if L or R were held.
+bool range_bow(int course, int map, const std::function<uint32_t(uint32_t)>& peek32);
 // The last context built: hold the pen up. Its Path seed (the anchor) is older than the hooks' cadence at
 // the item's ready edge and a fresh one is awaited; the wait is bounded (a few frames, then the stale
 // anchor is used, as before). The caller skips the aim step while it holds - the aim is not reset either.

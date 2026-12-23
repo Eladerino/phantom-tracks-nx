@@ -129,7 +129,9 @@ The optional action prompt (off by default) only labels what A will do. It chang
 
 ## Items
 
-Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once.
+Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once. The Shooting Range in
+Phantom Hourglass, and the Whip Race and the Pirate Hideout in Spirit Tracks, put the item in your hands: there you aim
+and use it straight away, without L or R.
 
 - **Use:** RT, A, or left mouse button
 - **Quick action:** LT or right mouse button
@@ -186,7 +188,9 @@ stylus does. On releases other than USA and Europe the mouse and the pointer sta
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
-The salvage arm slider is on either stick on the USA release, and a mouse drag elsewhere.
+The salvage arm: the left stick, the D-pad or Left and Right move it along, and it stays where you leave it. The right
+stick or Up and Down set its speed (up slower, down faster), as do LT (slower) and RT (faster). B is the Back button, and
+the mouse can drag the lever.
 
 ### Fishing
 

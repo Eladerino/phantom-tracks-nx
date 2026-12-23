@@ -1189,18 +1189,23 @@ public:
         const bool sea_chart = free_sea && !boat_on && rt_->screen_swap() && (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) == 0;
         // (nor do they move the cannon's sight: the stick's. With the ship's menu bar open they are its selector's)
         if (boat_on && !s_.menu_bar_open.load()) held &= ~pad_dpad, pressed &= ~pad_dpad;
-        // (the salvage arm: its slider is the stick's - ph_boat.hpp - and no pointer meanwhile)
-        const ph::boat::SalvageRead salvage_rd =
-            (s_.boat.load() & 1) && ph::warp::current_course() == 0
-                ? ph::boat::read_salvage(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); })
-                : ph::boat::SalvageRead{};
+        // (the salvage arm: its lever is the stick's and the keys' - ph_boat.hpp - and no pointer meanwhile)
+        ph::boat::Crane::In crane_in =
+            (s_.boat.load() & 1) ? ph::boat::read_crane(rt_->peek32(0x027E077Cu), (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0,
+                                                        [this](uint32_t a) { return rt_->peek32(a); })
+                                 : ph::boat::Crane::In{};
+        const uint32_t crane_held = held, crane_pressed = pressed;
+        if (crane_in.active) {  // (its keys: not the pointer's nor the menus')
+            constexpr uint32_t kArmKeys = ntr::KeyLeft | ntr::KeyRight | ntr::KeyUp | ntr::KeyDown | ntr::KeyB;
+            held &= ~kArmKeys, pressed &= ~kArmKeys;
+        }
         if (int(boat_mode) != last_boat_mode_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: ship mode %d -> %d (answers %d, deck %d, hold %d, frame %llu)\n", last_boat_mode_,
                          int(boat_mode), int(boat_answers_), deck, deck_hold_, (unsigned long long)f);
         last_boat_mode_ = int(boat_mode);
-        if (salvage_rd.on != salvage_on_ && ph::padhooks::debug())
-            std::fprintf(stderr, "pad: salvage slider %s (frame %llu)\n", salvage_rd.on ? "on" : "off", (unsigned long long)f);
-        salvage_on_ = salvage_rd.on;
+        if (crane_in.active != salvage_on_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: salvage arm %s (frame %llu)\n", crane_in.active ? "on" : "off", (unsigned long long)f);
+        salvage_on_ = crane_in.active;
         // (widescreen: the lever goes to the edge with the HUD; so do fishing's gauge and back arrow, not a message's box)
         ntr::set_hud_edge_controls(boat_on, ph::warp::current_course() == ph::minigames::kCourseFishing &&
                                                 (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0, gauge_in_);
@@ -1223,7 +1228,10 @@ public:
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link)
         // (never at sea: L or R there would pin the pointer, the cannon's sight, on the ship)
-        const bool item = pad_play && link_free && !boat_on && (held & (ntr::KeyL | ntr::KeyR));
+        // (the Shooting Range's bow: in his hands without them)
+        const bool range_bow = ph::aim::range_bow(ph::warp::current_course(), ph::warp::current_map(),
+                                                  [this](uint32_t a) { return rt_->peek32(a); });
+        const bool item = pad_play && link_free && !boat_on && ((held & (ntr::KeyL | ntr::KeyR)) || range_bow);
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -1232,7 +1240,8 @@ public:
         // Item-aware aiming (item_aim.hpp, ph_aim.hpp): the item held ready used its own way, by the gamepad or the
         // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
         // way of its own (then the pointer, as before).
-        const ntr::AimCtx actx = ph::aim::context([this](uint32_t a) { return rt_->peek32(a); }, held, pad_play && link_free);
+        const ntr::AimCtx actx = ph::aim::context([this](uint32_t a) { return rt_->peek32(a); },
+                                                  held | (range_bow ? uint32_t(ntr::KeyR) : 0u), pad_play && link_free);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         ntr::AimOut aim;
         // (seed_hold: the pen waits a frame or two for a fresh anchor rather than draw from a stale one -
@@ -1290,7 +1299,7 @@ public:
         if (walking != ntr::pad::walking.exchange(walking) && ph::padhooks::debug())
             std::fprintf(stderr, "pad: walking %s (frame %llu)\n", walking ? "on" : "off", (unsigned long long)f);
         // (...and a menu, a map or a conversation, where its buttons may hide: DsPad waits until it has lasted a moment)
-        const bool stylus_only = (message || !link_free) && !item && !salvage_rd.on &&
+        const bool stylus_only = (message || !link_free) && !item && !crane_in.active &&
                              boat_mode == ntr::VehicleMode::None && !ph::aim::using_item() && !ph::padhooks::rub_clash();
         if (stylus_only != ntr::pad::stylus_screen.exchange(stylus_only) && ph::padhooks::debug())
             std::fprintf(stderr, "pad: stylus screen %s (frame %llu)\n", stylus_only ? "on" : "off", (unsigned long long)f);
@@ -1574,7 +1583,7 @@ public:
                                                course_now && std::strcmp(course_now, "demo_title") == 0);
         msig.overlay_menu = s_.adventure_open.load();
         msig.cutscene = cutscene;
-        msig.minigame = salvage_rd.on || !ph::temple::picker_text().empty();
+        msig.minigame = crane_in.active || !ph::temple::picker_text().empty();
         msig.shop = shop_.active;
         msig.dialogue = scene || choice_.active;
         msig.menu_bar = menu_.active;
@@ -1598,7 +1607,7 @@ public:
                          (unsigned long long)f);
         last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
-        if (salvage_rd.on || fish.active || wheel_on) pin.needed = pin.can_summon = false;
+        if (crane_in.active || fish.active || wheel_on) pin.needed = pin.can_summon = false;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
@@ -1654,10 +1663,20 @@ public:
         if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
             touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
         if (live) {
-            const float sx = std::clamp(stick_x + float(s_.right_x.load()) / 1000.0f, -1.0f, 1.0f);
-            const float sy = std::clamp(stick_y + float(s_.right_y.load()) / 1000.0f, -1.0f, 1.0f);
-            const ntr::TouchPoint slide = salvage_.step(salvage_rd, sx, sy);
-            if (slide.on && !touching) touching = true, tx = slide.x, ty = slide.y;  // (DS pixels)
+            // (the left stick or the direction keys move the arm; the right stick, the triggers or up and down set its speed)
+            const auto key = [&](uint32_t less, uint32_t more) { return float((crane_held & more) != 0) - float((crane_held & less) != 0); };
+            const float up_down = std::fabs(vraw_.ry) > std::fabs(stick_y) ? vraw_.ry : stick_y;
+            crane_in.along = std::fabs(stick_x) > crane_in.dead ? stick_x : key(ntr::KeyLeft, ntr::KeyRight);
+            crane_in.speed = std::fabs(up_down) > crane_in.dead ? up_down : vraw_.rt - vraw_.lt + key(ntr::KeyUp, ntr::KeyDown);
+            const ntr::TouchPoint lever = crane_.step(crane_in);
+            if (!crane_in.active) crane_back_ = 0;
+            else if (crane_pressed & ntr::KeyB) crane_back_ = 4;
+            if (crane_back_ > 0) {
+                crane_back_--, crane_.reset();
+                if (!touching) touching = true, tx = ph::boat::Crane::kBackX, ty = ph::boat::Crane::kBackY;
+            } else if (lever.on && !touching) {
+                touching = true, tx = lever.x, ty = lever.y;  // (DS pixels)
+            }
         }
         if (fish_touch.on && !touching) touching = true, tx = fish_touch.x, ty = fish_touch.y;  // (DS pixels)
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
@@ -2127,7 +2146,7 @@ public:
         if (ok) shop_pictures_.reset(), in_shop_.reset();
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset();
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
-            boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), salvage_.reset();
+            boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), crane_.reset();
             cannon_shown_ = false, s_.cannon_active = false;
             on_boat_ = boat_going_ = sea_a_held_ = false;
         }
@@ -3494,7 +3513,8 @@ private:
     bool boat_going_ = false;       // ...the lever as last read (for the debug log)
     uint32_t last_vb_ = 0;     // the ship's buttons last frame (the debug log: one line a Fire press)
     bool sea_a_held_ = false;  // A held last frame (at sea A fires at the sight on going down)
-    ph::boat::Salvage salvage_;     // the salvage arm's slider, on the stick
+    ph::boat::Crane crane_;         // the salvage arm's lever, on the sticks and the keys
+    int crane_back_ = 0;            // (B there: frames left of the tap on the game's Back button)
     bool salvage_on_ = false;
     ph::minigames::Fishing fishing_;  // fishing's strokes, on the stick and A
     bool fishing_on_ = false;

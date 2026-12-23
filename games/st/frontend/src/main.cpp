@@ -1108,7 +1108,11 @@ public:
         }
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
-        const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
+        // (the Whip Race's whip and the Pirate Hideout's bow: in his hands without them)
+        const uint32_t ready = held | (st::aim::game_holds_item(st::warp::current_course(), [this](uint32_t a) { return rt_->peek32(a); })
+                                           ? uint32_t(ntr::KeyR)
+                                           : 0u);
+        const bool item = pad_play && link_free && (ready & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -1120,7 +1124,7 @@ public:
         uint32_t loaded[st::actions::kOverlaySlots];
         for (int i = 0; i < st::actions::kOverlaySlots; i++)
             loaded[i] = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
-        const ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, held,
+        const ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, ready,
                                                   pad_play && link_free, loaded, st::actions::kOverlaySlots);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         if (st::pad_debug()) {
@@ -1154,7 +1158,7 @@ public:
             // step() itself when aiming resumes.)
             // (Only a supported profile counts as a change: the adapter reads the equipped item from
             // the game every frame, and a flicker of that read to no item must not reset either.)
-            const bool put_away = !pad_play || !(held & (ntr::KeyL | ntr::KeyR)) || mode == 2 ||
+            const bool put_away = !pad_play || !(ready & (ntr::KeyL | ntr::KeyR)) || mode == 2 ||
                                   s_.aim_mode.load() != 0;
             const bool changed = actx.item_out && ntr::ItemAim::supports(actx.profile) &&
                                  actx.profile != aim_.profile();

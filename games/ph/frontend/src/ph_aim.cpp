@@ -11,6 +11,7 @@ namespace {
 constexpr uint32_t kItemManager = 0x027E0FB4;    // gItemManager (DTCM): ItemManager*
 constexpr uint32_t kPlayerControl = 0x027E0FB8;  // gPlayerControl (DTCM): PlayerControl*
 constexpr uint32_t kEquippedItem = 0x00;         // ItemManager::mEquippedItem (ItemFlag)
+constexpr uint32_t kItemInHand = 0x08;           // ItemManager: the item out now, equipped or lent (-1: none)
 constexpr uint32_t kUsingEquipItem = 0x79;       // PlayerControl::mUsingEquipItem (bool)
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
@@ -30,6 +31,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     ntr::AimCtx c;
     const uint32_t im = peek32(kItemManager);
     c.item = guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
+    if (guest(im) && peek32(im + kItemInHand) == uint32_t(kBow)) c.item = kBow;  // (lent: the Shooting Range)
     const uint32_t pc = peek32(kPlayerControl);
     g_using = guest(pc) ? int((peek32(pc + (kUsingEquipItem & ~3u)) >> (8 * (kUsingEquipItem & 3))) & 0xFF) : -1;
     c.item_out = link_free && (held & (ntr::KeyL | ntr::KeyR));
@@ -86,6 +88,12 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
 }
 
 bool using_item() { return g_using > 0; }
+
+bool range_bow(int course, int map, const std::function<uint32_t(uint32_t)>& peek32) {
+    if (course != 12 || map != 11 || !peek32) return false;
+    const uint32_t im = peek32(kItemManager);
+    return guest(im) && peek32(im + kItemInHand) == uint32_t(kBow);
+}
 
 bool seed_hold() { return g_seed_hold; }
 
