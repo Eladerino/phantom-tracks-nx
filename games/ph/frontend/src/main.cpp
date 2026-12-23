@@ -1533,7 +1533,11 @@ public:
         float wheel_x = 0.0f;
         if (wheel_on) {
             constexpr uint32_t kTurnKeys = ntr::KeyLeft | ntr::KeyRight;
-            wheel_x = stick_x + float(!!(held & ntr::KeyRight)) - float(!!(held & ntr::KeyLeft));
+            // (Left and Right are also the ship's own steering keys, free sailing's: vehicle_binds.cpp)
+            const uint32_t steer = live ? s_.boat_buttons.load() : 0u;
+            const bool right = (held & ntr::KeyRight) || (steer & ntr::kVbSteerRight);
+            const bool left = (held & ntr::KeyLeft) || (steer & ntr::kVbSteerLeft);
+            wheel_x = std::clamp(stick_x + float(right) - float(left), -1.0f, 1.0f);
             held &= ~kTurnKeys, pressed &= ~kTurnKeys;
         }
         ntr::Pointer::Input pin;

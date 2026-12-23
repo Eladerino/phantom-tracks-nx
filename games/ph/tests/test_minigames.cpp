@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "ph_minigames.hpp"
+#include "ph_temple.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -205,9 +206,20 @@ void test_wheel() {
     in.mouse_x = 330.0f;
     CHECK(Wheel::step(in).x == 210);
 }
+// The temple hall's floor picker (ph_temple.hpp): L goes on, R goes back, both round at the ends.
+void test_floors() {
+    const std::vector<int> floors{-1, 2, 3, 5};
+    CHECK(ph::temple::next_floor(floors, -1, 1) == 2);
+    CHECK(ph::temple::next_floor(floors, 5, 1) == -1);
+    CHECK(ph::temple::next_floor(floors, 3, -1) == 2);
+    CHECK(ph::temple::next_floor(floors, -1, -1) == 5);
+    CHECK(ph::temple::next_floor(floors, 9, 1) == 2);  // (a floor no longer there: from B1)
+    CHECK(ph::temple::next_floor({}, 3, 1) == 3);
+}
 }  // namespace
 
 int main() {
+    test_floors();
     test_at_wheel();
     test_wheel();
     test_idle();
