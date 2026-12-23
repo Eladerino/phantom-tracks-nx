@@ -115,11 +115,12 @@ if(ST_ROM)
     list(APPEND ST_GEN_SOURCES ${ST_GEN_DIR}/funcs_${n}.c)
   endforeach()
 
+  file(GLOB ST_ARM7_SEEDS CONFIGURE_DEPENDS ${ST_CONFIG}/arm7.txt)  # (optional: a release may have none yet)
   add_custom_command(
     OUTPUT ${ST_GEN_SOURCES} ${ST_GEN_DIR}/funcs.h
     COMMAND ntr-recomp --rom "${ST_ROM}" --config "${ST_CONFIG}" --out "${ST_GEN_DIR}"
             --report "${CMAKE_BINARY_DIR}/recomp_report.txt"
-    DEPENDS ntr-recomp ${ST_CONFIG}/functions.txt ${ST_CONFIG}/hooks.txt ${ST_CONFIG}/regions.txt "${ST_ROM}"
+    DEPENDS ntr-recomp ${ST_CONFIG}/functions.txt ${ST_CONFIG}/hooks.txt ${ST_CONFIG}/regions.txt ${ST_ARM7_SEEDS} "${ST_ROM}"
     COMMENT "Recompiling the game's code from your ROM"
     VERBATIM)
   # Only the C (what the Android build needs): cmake --build --preset release --target st_generate
