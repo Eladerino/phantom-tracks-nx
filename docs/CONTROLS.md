@@ -186,7 +186,8 @@ Both behaviours have settings. Other releases keep their own gear count and swit
 On the Rail Map (USA release) the D-pad goes from station to station and A draws the route there along the open rails;
 then Left and Right choose GO! or CANCEL, A answers, and B cancels. The edges of the map, where the rails go on into the
 next realm, are stops too. Only stations the map already shows are offered. The left stick still moves the pointer
-freely, to draw by hand with A held. With no controller the arrow keys, or the phone's own D-pad or stick, do the same.
+freely, to draw by hand with A held. With no controller the arrow keys do the same. By finger or mouse, tap or click a
+station and its route is drawn; drawing by hand works as always.
 
 ### Spirit Flute
 

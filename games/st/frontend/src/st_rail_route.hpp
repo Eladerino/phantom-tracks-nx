@@ -65,6 +65,9 @@ int next(const Map& m, const std::vector<Stop>& stops, float x, float y, int dx,
 
 // The game's question once a route is drawn: its two boxes are up. The same places in every language.
 bool asking(const std::vector<ntr::ObjRect>& objs);
+// The stop a tap at (x, y) means: the nearest within a fingertip; -1 if none, or if the tap is the back arrow's or
+// the train's (where a line drawn by hand begins).
+int tapped(const Map& m, const std::vector<Stop>& stops, float x, float y);
 constexpr int kGoX = 82, kGoY = 125, kCancelX = 168, kCancelY = 125;
 
 // The map's buttons, one frame at a time (pure: tests/test_rail_route.cpp).
@@ -74,6 +77,8 @@ public:
         uint32_t held = 0, pressed = 0;
         bool up = true;      // the pointer is up (else the first direction goes from the train)
         float x = 0, y = 0;  // the pointer (DS pixels)
+        bool touch = false;  // the player's own finger or mouse is down, at (touch_x, touch_y) (DS pixels)
+        float touch_x = 0, touch_y = 0;
         const std::vector<ntr::ObjRect>* objs = nullptr;
     };
     struct Out {
@@ -89,6 +94,10 @@ public:
     void reset() { *this = Picker(); }
 
 private:
+    bool draw_to(const Map& m, const Stop& s, ntr::TouchSeq& seq, Out& o);
+
+    int tap_ = 0;              // frames the finger has been down in one place (0: up; -1: not a tap)
+    float tap_x_ = 0, tap_y_ = 0;
     bool open_ = false;       // the map was up last frame
     bool playing_ = false;    // touches of its own are queued
     bool drawing_ = false;    // the line is being drawn

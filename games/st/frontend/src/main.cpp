@@ -1521,8 +1521,9 @@ public:
         // The Rail Map with buttons (st_rail_route.hpp): the D-pad goes from station to station, A draws the route there.
         // The stick still moves the pointer freely, and A anywhere else is its touch. With no controller (the keys, the
         // phone's own pad) the pointer comes up at the first direction, whose stick then goes a station a push, and
-        // it leaves again at a touch. (The Controls setting Touch: never, as for the pointer.)
-        if (train_map && s_.rail_ok.load() && mode != 2 && !scene && !bar_press_.active()) {
+        // it leaves again at a touch. (The Controls setting Touch: no buttons, as for the pointer.) A tap on a station,
+        // by finger or mouse, draws the route there too, whatever the setting.
+        if (train_map && s_.rail_ok.load() && !scene && !bar_press_.active()) {
             if (touching && !seq_busy) rail_pointer_ = false;
             std::vector<ntr::ObjRect> objs;
             uint32_t oseq = 0;
@@ -1531,10 +1532,13 @@ public:
             st::rail::Picker::Input ri;
             ri.held = pin.held, ri.pressed = pin.pressed, ri.x = pointer_.x(), ri.y = pointer_.y(), ri.objs = &objs;
             ri.up = pointer_on || rail_pointer_;
+            ri.touch = touching && !seq_busy, ri.touch_x = float(tx), ri.touch_y = float(ty);
             const float push = std::hypot(stick_x, stick_y);
             // (a stick pushed may also read as the D-pad: with a controller it moves the pointer, not to a station)
             if (push > ntr::Pointer::kDead) ri.pressed &= ~ntr::Pointer::kDpad;
-            if (!pointer_on) {
+            if (mode == 2) {
+                ri.held = ri.pressed = 0;
+            } else if (!pointer_on) {
                 if (push > 0.6f && !rail_push_) {
                     ri.pressed |= std::abs(stick_x) > std::abs(stick_y) ? (stick_x < 0 ? ntr::KeyLeft : ntr::KeyRight)
                                                                         : (stick_y < 0 ? ntr::KeyUp : ntr::KeyDown);

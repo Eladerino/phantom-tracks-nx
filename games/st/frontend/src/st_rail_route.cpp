@@ -16,6 +16,10 @@ constexpr uint32_t kGrid = 0x10;            // the open rails in the rails' obje
 constexpr int kFirstRealm = 4;              // t_area0 .. t_area3 (st_scenes.hpp)
 constexpr int kFramesATile = 3;             // (the game takes a line drawn at one frame a tile: measured)
 constexpr int kAnswerFrames = 40;           // the question comes well within this
+constexpr int kTapFrames = 30;              // a finger down longer than this is no tap,
+constexpr float kTapMove = 5.0f;            // nor one that moves farther (a line drawn by hand)
+constexpr float kTapReach = 14.0f;          // a fingertip: a tile is 12 pixels, a station's picture a little more
+constexpr float kArrowX = 32.0f, kArrowY = 160.0f;  // the back arrow, in the bottom left corner
 
 constexpr uint32_t kDpad = ntr::KeyUp | ntr::KeyDown | ntr::KeyLeft | ntr::KeyRight;
 constexpr uint32_t kKeys = kDpad | ntr::KeyA | ntr::KeyB;
@@ -170,6 +174,18 @@ int next(const Map& m, const std::vector<Stop>& stops, float x, float y, int dx,
     return best;
 }
 
+int tapped(const Map& m, const std::vector<Stop>& stops, float x, float y) {
+    if (x < kArrowX && y >= kArrowY) return -1;
+    const Tile t = m.train();
+    float best = std::min(kTapReach, std::hypot(float(m.px(t)) - x, float(m.py(t)) - y));
+    int found = -1;
+    for (size_t i = 0; i < stops.size(); i++) {
+        const float d = std::hypot(float(m.px(stops[i].at)) - x, float(m.py(stops[i].at)) - y);
+        if (d < best) best = d, found = int(i);
+    }
+    return found;
+}
+
 bool asking(const std::vector<ntr::ObjRect>& objs) {
     // (each box is four 32x16 sprites: a corner of GO! and one of CANCEL)
     const auto has = [&](float x, float y) {
@@ -178,6 +194,17 @@ bool asking(const std::vector<ntr::ObjRect>& objs) {
         });
     };
     return has(50, 109) && has(82, 125) && has(136, 109) && has(168, 125);
+}
+
+bool Picker::draw_to(const Map& m, const Stop& s, ntr::TouchSeq& seq, Out& o) {
+    // (the shortest way, whichever end of the train it leaves from; a moving train's is refused if it is behind)
+    std::vector<Tile> way = route(m, s.at, false), ahead = route(m, s.at, true);
+    if (way.size() < 2) return false;
+    drawing_ = draw(m, way, seq);
+    other_ = ahead.size() > 1 && !(ahead[1] == way[1]) ? std::move(ahead) : std::vector<Tile>();
+    scene_ = s.scene;
+    o.log = drawing_ ? "drawing the route to" : "the route is too long to draw to", o.scene = s.scene;
+    return true;
 }
 
 Picker::Out Picker::step(const Map& m, const Input& in, ntr::TouchSeq& seq) {
@@ -199,6 +226,15 @@ Picker::Out Picker::step(const Map& m, const Input& in, ntr::TouchSeq& seq) {
     const int dy = dx ? 0 : (pressed & ntr::KeyDown) ? 1 : (pressed & ntr::KeyUp) ? -1 : 0;
     if (!open_) open_ = true, go(train_x, train_y), o.log = "the pointer starts at the train";
     if (drawing_ && !seq.busy()) drawing_ = false, answer_ = kAnswerFrames;
+    // A tap, known when the finger lifts: one begun over the question, or while a line is drawn, is not the map's.
+    const bool quiet = !drawing_ && !asks && answer_ == 0 && !seq.busy();
+    bool tap = false;
+    if (in.touch) {
+        if (tap_ == 0) tap_ = quiet ? 1 : -1, tap_x_ = in.touch_x, tap_y_ = in.touch_y;
+        else if (tap_ > 0 && (++tap_ > kTapFrames || std::hypot(in.touch_x - tap_x_, in.touch_y - tap_y_) > kTapMove)) tap_ = -1;
+    } else {
+        tap = tap_ > 0 && quiet, tap_ = 0;
+    }
     if (drawing_) {
         taken_ |= pressed;
     } else if (asks) {
@@ -215,6 +251,9 @@ Picker::Out Picker::step(const Map& m, const Input& in, ntr::TouchSeq& seq) {
             drawing_ = draw(m, way, seq);
             o.log = drawing_ ? "refused that way, drawing the way ahead" : "refused", o.scene = scene_;
         }
+    } else if (tap) {
+        const std::vector<Stop> list = reachable(m, objs);
+        if (const int i = tapped(m, list, tap_x_, tap_y_); i >= 0) draw_to(m, list[size_t(i)], seq, o);
     } else if (dx || dy) {
         const std::vector<Stop> list = reachable(m, objs);
         if (const int i = next(m, list, o.move ? o.x : x, o.move ? o.y : y, dx, dy); i >= 0) {
@@ -225,14 +264,7 @@ Picker::Out Picker::step(const Map& m, const Input& in, ntr::TouchSeq& seq) {
     } else if ((pressed & ntr::KeyA) && !seq.busy()) {
         for (const Stop& s : reachable(m, objs)) {
             if (std::hypot(float(m.px(s.at)) - x, float(m.py(s.at)) - y) > 7.0f) continue;
-            // (the shortest way, whichever end of the train it leaves from; a moving train's is refused if it is behind)
-            std::vector<Tile> way = route(m, s.at, false), ahead = route(m, s.at, true);
-            if (way.size() < 2) break;
-            drawing_ = draw(m, way, seq);
-            other_ = ahead.size() > 1 && !(ahead[1] == way[1]) ? std::move(ahead) : std::vector<Tile>();
-            scene_ = s.scene;
-            o.log = drawing_ ? "drawing the route to" : "the route is too long to draw to", o.scene = s.scene;
-            taken_ |= ntr::KeyA;
+            if (draw_to(m, s, seq, o)) taken_ |= ntr::KeyA;
             break;
         }
     }

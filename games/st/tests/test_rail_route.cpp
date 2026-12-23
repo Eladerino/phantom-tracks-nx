@@ -205,6 +205,47 @@ void test_picker() {
     CHECK(!o.keys && !o.move);
 }
 
+// A finger or the mouse: a tap on a station draws the route there, and nothing else does.
+void test_tap() {
+    const Map m = loop();
+    const std::vector<ntr::ObjRect> objs{platform(m, {4, 9})}, asks = question();
+    const float sx = float(m.px({4, 9})), sy = float(m.py({4, 9}));
+    Picker p;
+    ntr::TouchSeq seq;
+    Picker::Input in;
+    in.up = false;
+    const auto touch = [&](const std::vector<ntr::ObjRect>& shown, float x, float y, int frames, float move = 0) {
+        seq.cancel(), p.reset(), in.objs = &shown, in.touch = false;
+        p.step(m, in, seq);
+        for (int i = 0; i < frames; i++) {
+            in.touch = true, in.touch_x = x + move * float(i) / float(frames), in.touch_y = y;
+            p.step(m, in, seq);
+            if (seq.busy()) return true;  // (never while the finger is down)
+        }
+        in.touch = false;
+        p.step(m, in, seq);
+        return seq.busy();
+    };
+    CHECK(touch(objs, sx, sy, 1) && p.drawing() && touch(objs, sx + 8, sy - 8, 6));
+    CHECK(!touch(objs, sx + 30, sy, 6));       // (away from it)
+    CHECK(!touch(objs, sx, sy, 60));           // (held)
+    CHECK(!touch(objs, sx - 10, sy, 10, 20));  // (a line by hand)
+    CHECK(!touch({}, sx, sy, 6));              // (a station not on the map yet)
+    CHECK(!touch(asks, sx, sy, 6));            // (GO! and CANCEL are the game's)
+    CHECK(!touch(objs, float(m.px(m.train())), float(m.py(m.train())), 6));  // (the train: where a line begins)
+    // The answer's own tap, the question gone before the finger lifts: not the map's.
+    in.objs = &asks, in.touch = true, in.touch_x = sx, in.touch_y = sy;
+    p.step(m, in, seq);
+    in.objs = &objs;
+    p.step(m, in, seq);
+    in.touch = false;
+    p.step(m, in, seq);
+    CHECK(!seq.busy());
+    // The back arrow is the game's, a stop under it or not; two stops near: the nearer.
+    CHECK(tapped(m, {{"d_main_f", {0, 14}}}, 22, 180) == -1);
+    CHECK(tapped(m, {{"a", {10, 5}}, {"b", {11, 5}}}, float(m.px({11, 5}) - 4), float(m.py({11, 5}))) == 1);
+}
+
 void test_read() {
     std::map<uint32_t, uint32_t> ram;
     const auto peek = [&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; };
@@ -234,6 +275,7 @@ int main() {
     test_draw();
     test_stops();
     test_picker();
+    test_tap();
     test_read();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
