@@ -100,6 +100,7 @@ static void test_game_holds_item() {
     CHECK(!st::aim::game_holds_item(56, peek) && !st::aim::game_holds_item(59, peek));  // (put away)
     g_mem[0x027E057C] = 0x304;
     CHECK(st::aim::game_holds_item(56, peek) && st::aim::game_holds_item(59, peek));
+    CHECK(st::aim::reach(56, 2, 64) == 320.0f && st::aim::reach(56, 3, 96) == 96.0f && st::aim::reach(0, 2, 64) == 64.0f);
     CHECK(!st::aim::game_holds_item(74, peek) && !st::aim::game_holds_item(-1, peek));
     g_mem[0x027E057C] = 4;
     CHECK(!st::aim::game_holds_item(56, peek));

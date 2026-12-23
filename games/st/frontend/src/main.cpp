@@ -1125,8 +1125,9 @@ public:
         uint32_t loaded[st::actions::kOverlaySlots];
         for (int i = 0; i < st::actions::kOverlaySlots; i++)
             loaded[i] = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
-        const ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, ready,
+        ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, ready,
                                                   pad_play && link_free, loaded, st::actions::kOverlaySlots);
+        actx.range_px = st::aim::reach(st::warp::current_course(), actx.item, actx.range_px);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         if (st::pad_debug()) {
             const std::string line = st::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
@@ -1146,6 +1147,20 @@ public:
                 ar.kx = float(s_.aim_key_x.load()), ar.ky = float(s_.aim_key_y.load());
             }
             aim = aim_.step(actx, ar, aim_tuning());
+            {  // (widescreen: a HUD piece moved out is pressed where it is drawn, never by aiming where it was)
+                std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                const int mx = int(std::floor(ar.mouse_x)), my = int(std::floor(ar.mouse_y));
+                const int on = ar.mouse_valid && ar.mouse_left ? ntr::unmove_hud_x(mx, my, s_.hud.data(), s_.hud_count) : mx;
+                if (!aim.touch.on) aim_shift_x_ = aim_shift_y_ = 0;
+                else if (!aim_touched_) {
+                    int x = aim.touch.x, y = aim.touch.y;
+                    if (on != mx) x = std::clamp(on, 0, 255), y = std::clamp(my, 0, 191);
+                    else ntr::clear_of_moved_hud(x, y, s_.hud.data(), s_.hud_count);
+                    aim_shift_x_ = x - aim.touch.x, aim_shift_y_ = y - aim.touch.y;
+                }
+                aim_touched_ = aim.touch.on;
+                aim.touch.x = std::clamp(aim.touch.x + aim_shift_x_, 0, 255), aim.touch.y = std::clamp(aim.touch.y + aim_shift_y_, 0, 191);
+            }
             // (the pen's last point, kept for an aiming gap: the touch choice below holds it)
             if (aim.touch.on) aim_hold_x_ = aim.touch.x, aim_hold_y_ = aim.touch.y, aim_dip_ = ntr::ItemAim::kDipFrames;
             else aim_dip_ = 0;
@@ -3318,6 +3333,8 @@ private:
     bool last_shop_page_ = false, last_shop_on_ = false;
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
     ntr::ItemAim aim_;
+    bool aim_touched_ = false;  // (its pen was down last frame; how far this touch went to clear a moved HUD piece)
+    int aim_shift_x_ = 0, aim_shift_y_ = 0;
     ntr::ItemHold hold_;  // (the Item hold setting's Toggle)
     ntr::AimHud aim_hud_;
     bool aim_active_ = false;
