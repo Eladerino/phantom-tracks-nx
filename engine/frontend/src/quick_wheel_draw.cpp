@@ -12,8 +12,6 @@ namespace ntr {
 
 namespace {
 
-constexpr float kTwoPi = 6.28318530717958647692f;
-
 uint32_t argb(uint8_t a, uint8_t r, uint8_t g, uint8_t b) {
     return (uint32_t(a) << 24) | (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
 }
@@ -59,62 +57,25 @@ SaveLayout save_layout(int win_w, int win_h) {
 
 }  // namespace
 
-void draw_quick_wheel(GlPresenter& gl, int win_w, int win_h, const QuickWheel& wheel,
-                      const std::vector<QuickWheelSlot>& slots) {
+void draw_quick_wheel_plain(GlPresenter& gl, int win_w, int win_h, const QuickWheel& wheel,
+                            const std::vector<QuickWheelSlot>& slots) {
     if (!wheel.is_open() || slots.empty() || win_w <= 0 || win_h <= 0) return;
-
-    // Subtle dim behind the wheel.
-    gl.round_rect(Rect{0.0f, 0.0f, float(win_w), float(win_h)}, 0.0f, argb(96, 10, 8, 5), 0.0f);
-
-    const float scale = overlay_scale(win_w, win_h);
-    const float cx = float(win_w) * 0.5f;
-    const float cy = float(win_h) * 0.5f;
-    const float radius_x = 148.0f * scale, radius_y = 114.0f * scale;  // (wider: the badge in the middle is)
-    const float card_w = 92.0f * scale;
-    const float card_h = 42.0f * scale;
-
-    // Center hub badge.
-    const float hub_w = 136.0f * scale;
-    const float hub_h = 36.0f * scale;
-    draw_card(gl, cx - hub_w * 0.5f, cy - hub_h * 0.5f, hub_w, hub_h, 8.0f * scale,
-              argb(232, 36, 28, 20), argb(240, 217, 184, 97), std::max(1.0f, scale));
-
-    const int sel = wheel.selected();
-    if (sel >= 0 && size_t(sel) < slots.size()) {
-        gl.ui_text(cx, cy, 15.0f * scale, slots[size_t(sel)].name, argb(255, 255, 242, 184), 1);
-    } else {
-        gl.ui_text(cx, cy, 13.0f * scale, "QUICK WHEEL", argb(245, 217, 204, 178), 1);
-    }
-
+    gl.fill({0, 0, float(win_w), float(win_h)}, argb(140, 10, 8, 5));
     const int n = int(slots.size());
+    const QuickWheelLayout l = QuickWheelLayout::at(win_w, win_h, n);
     for (int i = 0; i < n; i++) {
         const QuickWheelSlot& s = slots[size_t(i)];
-        const float ang = kTwoPi * (float(i) / float(n));
-        const float sx = cx + std::sin(ang) * radius_x - card_w * 0.5f;
-        const float sy = cy - std::cos(ang) * radius_y - card_h * 0.5f;
-        const bool is_sel = (i == sel);
-
-        if (!s.unlocked) {
-            draw_card(gl, sx, sy, card_w, card_h, 6.0f * scale,
-                      argb(145, 30, 30, 30), argb(165, 90, 90, 90), std::max(1.0f, scale));
-            gl.ui_text(sx + card_w * 0.5f, sy + card_h * 0.5f, 12.0f * scale, "---", argb(200, 128, 128, 128), 1);
-            continue;
-        }
-
-        const uint32_t bg = is_sel ? argb(246, 82, 66, 26)
-                                   : s.is_potion ? argb(222, 62, 30, 30) : argb(222, 42, 36, 26);
-        const uint32_t bd = is_sel ? argb(255, 255, 214, 64)
-                                   : s.equipped ? argb(245, 115, 230, 115) : argb(240, 184, 153, 92);
-        draw_card(gl, sx, sy, card_w, card_h, 6.0f * scale, bg, bd, (is_sel ? 2.5f : 1.2f) * scale);
-
-        const float ty = s.count >= 0 ? (sy + card_h * 0.36f) : (sy + card_h * 0.5f);
-        gl.ui_text(sx + card_w * 0.5f, ty, 12.0f * scale, s.name,
-                   is_sel ? argb(255, 255, 245, 200) : argb(255, 242, 235, 214), 1);
-        if (s.count >= 0) {
-            const std::string cstr = "x" + std::to_string(s.count);
-            gl.ui_text(sx + card_w * 0.5f, sy + card_h * 0.72f, 11.0f * scale, cstr, argb(240, 217, 217, 192), 1);
-        }
+        const bool on = i == wheel.selected();
+        float x, y;
+        l.slot_center(i, n, x, y);
+        draw_card(gl, x - l.icon * 0.5f, y - l.icon * 0.5f, l.icon, l.icon, 6.0f * l.scale, argb(230, 42, 36, 26),
+                  on ? argb(255, 255, 214, 64) : argb(240, 184, 153, 92), (on ? 2.5f : 1.2f) * l.scale);
+        const std::string name = s.name, word = name.substr(0, name.find(' '));
+        gl.ui_text(x, y, 9.0f * l.scale, word, argb(255, 250, 242, 224), 1);
+        if (s.count >= 0) gl.ui_text(x, y + l.icon * 0.32f, 9.0f * l.scale, std::to_string(s.count), argb(255, 209, 235, 255), 1);
     }
+    const int sel = wheel.selected();
+    if (sel >= 0 && sel < n) gl.ui_text(l.cx, l.cy, 15.0f * l.scale, slots[size_t(sel)].name, argb(255, 255, 242, 184), 1);
 }
 
 void draw_save_overlay(GlPresenter& gl, int win_w, int win_h, const SaveFlow& flow) {

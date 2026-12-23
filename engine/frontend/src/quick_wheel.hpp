@@ -1,12 +1,11 @@
-// Shared radial Item/Potion Quick-Wheel (both Phantom Hourglass and Spirit Tracks).
-// Pure logic with no SDL or GL dependencies (tested in engine/tests/test_quick_wheel.cpp).
+// The quick wheel: a ring of the items Link has (the game's own pictures) and his potions, over the waiting game. The
+// chosen one is framed and named in the middle. Pure logic, no SDL or GL (tested in engine/tests/test_quick_wheel.cpp).
+// Each game's adventure menu drawing (draw_wheel()) draws it with the game's own pictures, and its main.cpp fills the
+// slots and runs it.
 //
-// Trigger:
-//   - Hold D-pad Down on a gamepad while on foot (never the stick or the keys that walk).
-//   - The right stick from the center highlights one radial wedge.
-//   - Inside kDeadzone: selection is -1 (release cancels cleanly).
-//   - Releasing equips the highlighted item or drinks the highlighted potion.
-//   - Optional D-pad Left / Right quick-cycle steps through unlocked non-potion items with wrap-around.
+// Two ways to use it, by the same button (D-pad Down, F on the keyboard):
+// - held: choose, and letting go takes the chosen one;
+// - tapped: it stays up, A (or a click or a tap on a picture) takes, B or the button again closes it.
 #pragma once
 
 #include <cstdint>
@@ -19,7 +18,6 @@ struct QuickWheelSlot {
     bool is_potion = false;   // true for potion bottle slots
     int potion_slot = -1;     // 0 or 1 when is_potion is true
     int count = -1;           // optional ammo count (-1: hidden)
-    bool unlocked = false;    // item owned or potion bottle non-empty
     bool equipped = false;    // currently equipped item
     const char* name = "";    // display label (UTF-8 ASCII)
 };
@@ -37,52 +35,97 @@ struct QuickWheelOut {
     int potion_slot = -1; // QuickWheelSlot::potion_slot (0 or 1)
 };
 
+// Where the ring and its pictures are in a (win_w x win_h) window: the drawing and the presses go by the same places.
+struct QuickWheelLayout {
+    float cx = 0, cy = 0, radius = 0;  // the ring
+    float icon = 0;                    // a picture's square side
+    float scale = 1;                   // of the 640 x 360 it is designed at
+
+    static QuickWheelLayout at(int win_w, int win_h, int count);
+    void slot_center(int i, int count, float& x, float& y) const;
+    int slot_at(float x, float y, int count) const;  // the picture at a window pixel, -1 none
+};
+
 class QuickWheel {
 public:
-    static constexpr float kDeadzone = 0.28f;
-    static constexpr int kMaxSlots = 10;
+    static constexpr float kDeadzone = 0.4f;
+    static constexpr uint32_t kTapMs = 250;  // held no longer than this with nothing chosen: a tap, and it stays up
 
     struct In {
-        bool hold = false;         // true while D-pad Down is held
-        bool cancel = false;       // B / Escape / Android Back while open
-        float aim_x = 0.0f;        // normalized stick/mouse vector (-1..1, right+)
-        float aim_y = 0.0f;        // normalized stick/mouse vector (-1..1, down+)
-        bool use_aim = false;      // true when aim_x/aim_y comes from active stick or mouse
+        uint32_t ms = 0;           // since it opened
+        bool hold = false;         // the button that opened it is down
+        bool accept = false;       // A went down
+        bool cancel = false;       // B / Escape / Android Back went down
+        int turn = 0;              // D-pad or arrow keys Left (-1) / Right (+1) went down
+        float aim_x = 0.0f;        // the right stick (-1..1, right+)
+        float aim_y = 0.0f;        // (-1..1, down+)
+        int point = -1;            // the picture the mouse moved onto (-1: none, or it did not move)
+        bool press = false;        // a click or a finger went down...
+        int press_slot = -1;       // ...on this picture (-1: beside them all)
     };
 
-    void open() {
-        open_ = true;
-        selected_ = -1;
-        cancelled_ = false;
-    }
-
-    void close() {
-        open_ = false;
-        selected_ = -1;
-        cancelled_ = false;
-    }
+    // `slots`: only what Link has. The one in hand is framed first. Nothing opens with no slots. `tapped`: opened by a
+    // finger, so it stays up at once.
+    void open(const std::vector<QuickWheelSlot>& slots, bool tapped = false);
+    void close() { open_ = false, selected_ = -1; }
 
     bool is_open() const { return open_; }
-    int selected() const { return selected_; }  // -1 when neutral/deadzone
+    bool staying() const { return staying_; }   // tapped open: it waits for A, a press or B
+    int selected() const { return selected_; }  // always a slot while open
 
-    // Pure wedge-selection helper: angle 0 is straight up (12 o'clock), going clockwise.
-    // Returns index in [0, count), or -1 if count <= 0 or vector magnitude < deadzone.
+    // The sector the stick points into: 0 is straight up (12 o'clock), going clockwise; -1 inside the deadzone.
     static int pick_wedge(float dx, float dy, int count, float deadzone = kDeadzone);
 
-    // Advance one frame.
-    // On hold rising edge: opens the wheel.
-    // While held: updates selected wedge from aim vector (skipping locked/empty slots).
-    // On hold falling edge: emits Equip / DrinkPotion for the selected unlocked slot (or None).
+    // One frame. Closes itself when something is taken or it is left.
     QuickWheelOut step(const In& in, const std::vector<QuickWheelSlot>& slots);
 
-    // Optional D-pad Left (-1) / Right (+1) quick-cycle over unlocked non-potion items.
-    // Returns the item ID to equip, or -1 if no unlocked alternative exists.
+    // D-pad Left (-1) / Right (+1) without the wheel: the item before or after the one in hand (never a potion), or -1
+    // if there is no other.
     static int quick_cycle(const std::vector<QuickWheelSlot>& slots, int current_item_id, int dir);
 
 private:
-    bool open_ = false;
-    bool cancelled_ = false;
+    QuickWheelOut take(const std::vector<QuickWheelSlot>& slots);
+
+    bool open_ = false, staying_ = false, chose_ = false, was_held_ = false;
     int selected_ = -1;
+};
+
+// What the player does, as it comes (buttons held, sticks, the mouse's place), made into the wheel's steps: a button is
+// taken as it goes down, a stick only once it has rested (it may be walking Link as the wheel opens).
+class QuickWheelInput {
+public:
+    struct Raw {
+        uint32_t ms = 0;
+        bool button = false;                // D-pad Down or F: what opens it
+        uint32_t held = 0, pressed = 0;     // DS buttons (Key bits): the arrow keys, A, B
+        uint32_t dpad = 0;                  // a controller's own D-pad
+        float left_x = 0, left_y = 0, right_x = 0, right_y = 0;
+        bool back = false;                  // the phone's Back
+        bool moved = false, press = false;  // the mouse moved to / a click or a finger went down at...
+        float x = 0, y = 0;                 // ...this window pixel
+    };
+    // `held`: what is down as it opens (no press of it counts until let go).
+    void begin(uint32_t held) { last_ = held, left_rested_ = right_rested_ = false; }
+    QuickWheel::In step(const Raw& raw, const QuickWheelLayout& layout, int count);
+
+private:
+    uint32_t last_ = 0;
+    bool left_rested_ = false, right_rested_ = false;
+};
+
+// A finger (or the mouse) on the game's own Items button: held it opens the wheel, let go sooner it is the game's tap,
+// passed on then.
+class QuickWheelHold {
+public:
+    static constexpr int kFrames = 18;
+    enum class Out : uint8_t { None, Eat, Open, Tap };  // Eat: the game does not see this touch
+    // `may`: the wheel can open, and the touch is on that button.
+    Out step(bool touching, bool may);
+    void reset() { frames_ = 0; }
+
+private:
+    int frames_ = 0;
+    bool last_ = false;
 };
 
 }  // namespace ntr

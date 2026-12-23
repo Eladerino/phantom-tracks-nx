@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "gl_present.hpp"
+#include "quick_wheel_draw.hpp"
 #include "st_text.hpp"
 
 namespace st::showcase {
@@ -573,6 +574,18 @@ void art_page(const ArtPainter& P, Tab tab, int pic, const std::string& title, c
     P.hints({{"A", "Open"}, {"L R", "Tabs"}, {"B", "Close"}});
 }
 
+// The atlas given to the presenter, the first time and again after its context went.
+void upload(ntr::GlPresenter& gl, const Art& art, bool& uploaded) {
+    if (uploaded && gl.has_ui_image(kAtlasSlot)) return;
+    // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+    const int k = art.hd_scale(), mt = gl.max_texture();
+    if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+        gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+    else
+        gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+    uploaded = true;
+}
+
 }  // namespace
 
 void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu, const Inventory& inv,
@@ -582,15 +595,7 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
         draw_plain(gl, menu, inv, scene, w, h);
         return;
     }
-    if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
-        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
-        const int k = art.hd_scale(), mt = gl.max_texture();
-        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
-            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
-        else
-            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
-        uploaded = true;
-    }
+    upload(gl, art, uploaded);
     gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)
     const ArtPainter P{gl, art, fit(w, h)};
     art_tabs(P, menu);
@@ -611,6 +616,43 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
             break;
         default: break;
     }
+}
+
+void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr::QuickWheel& wheel,
+                const std::vector<ntr::QuickWheelSlot>& slots, int w, int h) {
+    if (!wheel.is_open() || slots.empty() || w <= 0 || h <= 0) return;
+    if (!art.ok()) {
+        ntr::draw_quick_wheel_plain(gl, w, h, wheel, slots);
+        return;
+    }
+    upload(gl, art, uploaded);
+    gl.fill({0, 0, float(w), float(h)}, 0x90140C04);  // (the game behind, darkened)
+    const int n = int(slots.size());
+    const ntr::QuickWheelLayout l = ntr::QuickWheelLayout::at(w, h, n);
+    // (its canvas has (0, 0) in the ring's middle)
+    const ArtPainter P{gl, art, {l.scale, int(std::lround(l.cx)), int(std::lround(l.cy))}};
+    const float side = l.icon / l.scale;
+    for (int i = 0; i < n; i++) {
+        const ntr::QuickWheelSlot& s = slots[size_t(i)];
+        const bool on = i == wheel.selected();
+        float x, y;
+        l.slot_center(i, n, x, y);
+        x = (x - l.cx) / l.scale, y = (y - l.cy) / l.scale;
+        const int pic = s.is_potion ? potion_pic(s.id) : kPicItem0 + s.id;
+        P.slot(x, y, side, on);
+        P.fit_in(pic, x, y, side * 0.72f);
+        if (s.count >= 0) P.text(x + side / 2 - 5, y + side / 2 - 9, std::to_string(s.count), kGreen, 2);
+        if (on) P.corners(x - side / 2 - 4, y - side / 2 - 4, x + side / 2 + 4, y + side / 2 + 4);
+    }
+    const int sel = wheel.selected();
+    if (sel < 0 || sel >= n) return;
+    const std::string name = slots[size_t(sel)].name;
+    const float half = std::max(58.0f, P.width(name) / 2 + 14);
+    P.banner(-half, -26, half, 2, name);
+    // (A takes, B leaves: under the name)
+    const char* const take = slots[size_t(sel)].is_potion ? "Drink" : "Take";
+    const float across = P.width("A") + P.width(take) + P.width("B") + P.width("Close") + 10 + 14;
+    P.hint(P.hint(-across / 2, 18, "A", take) - across / 2 + 14, 18, "B", "Close");
 }
 
 }  // namespace st::showcase

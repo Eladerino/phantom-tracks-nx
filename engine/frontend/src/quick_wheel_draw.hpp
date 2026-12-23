@@ -11,9 +11,10 @@ namespace ntr {
 
 class GlPresenter;
 
-// Draw the radial Quick-Wheel centered in a (win_w x win_h) window.
-void draw_quick_wheel(GlPresenter& gl, int win_w, int win_h, const QuickWheel& wheel,
-                      const std::vector<QuickWheelSlot>& slots);
+// The quick wheel in plain shapes and words: for a ROM the game's pictures are not found in (each game's adventure menu
+// drawing has the real one, draw_wheel()).
+void draw_quick_wheel_plain(GlPresenter& gl, int win_w, int win_h, const QuickWheel& wheel,
+                            const std::vector<QuickWheelSlot>& slots);
 
 // Draw the native Save confirmation modal ("Save your adventure? [Save] [Cancel]") and/or toast ("Saved!").
 void draw_save_overlay(GlPresenter& gl, int win_w, int win_h, const SaveFlow& flow);

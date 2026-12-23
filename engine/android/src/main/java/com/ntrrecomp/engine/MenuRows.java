@@ -239,7 +239,7 @@ final class MenuRows {
         add("controls.item_hold", CONTROLS, "", "Item hold", CHOICE,
                 "Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.");
         add("controls.quick_cycle", CONTROLS, "", "D-pad quick-cycle", TOGGLE,
-                "On foot, tap D-pad Left or Right to cycle unlocked items. Hold D-pad Down for the Quick-Wheel.");
+                "On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.");
         add("controls.pad_layout", CONTROLS, "BUTTONS", "Gamepad layout", CHOICE,
                 "Nintendo: the right face button is the DS's A (by position). Xbox: the button labeled A is the DS's "
                         + "A. Custom: your own, from Gamepad buttons.");

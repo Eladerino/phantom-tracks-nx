@@ -665,8 +665,8 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                             "Mantener: el objeto está listo mientras mantienes L o R. Alternar: un toque lo activa hasta el siguiente.")));
     out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
                          s.quick_cycle,
-                         tr("On foot, tap D-pad Left or Right to cycle unlocked items. Hold D-pad Down for the Quick-Wheel.",
-                            "A pie, pulsa Izquierda o Derecha para cambiar de objeto. Mantén Abajo para la rueda rápida.")));
+                         tr("On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.",
+                            "A pie, Izquierda o Derecha en la cruceta cambian de objeto. Abajo (F en un teclado) abre la rueda de objetos.")));
     r = choice(kRowPadLayout, "controls.pad_layout", tr("Gamepad layout", "Disposición del mando"),
                {"Nintendo", "Xbox", tr("Custom", "Personalizado")},
                int(pad_layout(s.buttons)),
