@@ -1549,6 +1549,7 @@ public:
             if (by_dpad && ro.move) rail_pointer_ = true;
             if (rail_pointer_) pin.needed = true;
             if (ro.move && (pointer_on || rail_pointer_)) pointer_.jump(ro.x, ro.y);
+            else if (ro.move) pointer_.place(ro.x, ro.y);  // (a controller that wakes later finds it there)
             pin.held &= ~ro.keys, pin.pressed &= ~ro.keys, held &= ~ro.keys, pressed &= ~ro.keys;
             if (ro.log && st::pad_debug())
                 std::fprintf(stderr, "pad: rail map: %s %s (frame %llu)\n", ro.log, ro.scene ? ro.scene : "",
