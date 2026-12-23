@@ -1707,13 +1707,14 @@ public:
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
         // The Quick-Wheel (quick_wheel.hpp): on foot, a controller's own D-pad Down held opens it, the right stick points,
         // letting go takes the item or drinks the potion; Left / Right take the item before or after (the D-pad
-        // quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's.
+        // quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The USA release
+        // only (its addresses).
         {
             namespace adv = ph::adventure;
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
             wheel_last_dpad_ = pad_dpad;
-            const bool free = pad_play && !save_flow_.active() && !errand_.active() && !(overlay_held & ntr::KeySelect) &&
+            const bool free = pad_play && !s_.europe && !save_flow_.active() && !errand_.active() && !(overlay_held & ntr::KeySelect) &&
                              walking && !pointing && !seq_busy && !choice_.active && !menu_.active && !shop_.active &&
                              !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(ph::adventure::kGameModeId) == 2;
@@ -1774,6 +1775,7 @@ public:
             const auto kind = errand_.kind();
             const ntr::BarErrand::Out eout = errand_.step(ein);
             if (eout.did == ntr::BarErrand::Did::Tap) seq_.tap(eout.x, eout.y, 3), seq_.wait(6);
+            if (eout.did == ntr::BarErrand::Did::Finished && kind == ntr::BarErrand::Kind::Save) save_observed_ = true;
             if (eout.did == ntr::BarErrand::Did::Lost) errand_lost_ = kind == ntr::BarErrand::Kind::Save;
             if (eout.did != ntr::BarErrand::Did::Nothing)
                 std::fprintf(stderr, "%s: %s (frame %llu)\n", kind == ntr::BarErrand::Kind::Save ? "save" : "potion",

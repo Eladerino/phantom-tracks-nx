@@ -191,10 +191,14 @@ void test_errand_save() {
     while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
     CHECK(out.did == Errand::Did::Tap && out.x == 204 && out.y == 110);
     CHECK(n == Errand::kRest - 1);
-    // "Saving...": nothing is tapped until the save is written, however long it takes.
-    in.answers = false;
-    for (int i = 0; i < 400; i++) CHECK(e.step(in).did == Errand::Did::Nothing);
-    in.saved = true;
+    // The tap came too soon and the question is still up: once more.
+    n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
+    CHECK(out.did == Errand::Did::Tap && out.x == 204 && n == Errand::kAgain - 1);
+    // Between its messages the game shows none for a moment: not over yet.
+    in.answers = false, in.message = false;
+    for (int i = 0; i < Errand::kGone * 2; i++) CHECK(e.step(in).did == Errand::Did::Nothing);
+    in.message = true, in.saved = true;
     n = 0;
     while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
     CHECK(out.did == Errand::Did::Tap);  // "Save complete.": turned
@@ -202,6 +206,20 @@ void test_errand_save() {
     n = 0;
     while ((out = e.step(in)).did == Errand::Did::Nothing && n < 100) n++;
     CHECK(out.did == Errand::Did::Finished && !e.active());
+
+    // Nothing changed since the last save: the game says so without a write, and its message is turned all the same.
+    e.start(Errand::Kind::Save);
+    in = {}, in.answers = in.message = true, in.yes_x = 204, in.yes_y = 110;
+    for (int i = 0; i < Errand::kRest; i++) out = e.step(in);
+    CHECK(out.did == Errand::Did::Tap);
+    in.answers = false;
+    n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 200) n++;
+    CHECK(out.did == Errand::Did::Tap && out.x == 128);
+    in.message = false;
+    n = 0;
+    while ((out = e.step(in)).did == Errand::Did::Nothing && n < 200) n++;
+    CHECK(out.did == Errand::Did::Finished);
 }
 
 void test_errand_potion_and_lost() {
@@ -212,7 +230,10 @@ void test_errand_potion_and_lost() {
     Errand::Out out;
     for (int i = 0; i < Errand::kRest; i++) out = e.step(in);
     CHECK(out.did == Errand::Did::Tap);
-    CHECK(e.step(in).did == Errand::Did::Finished);
+    in.answers = false;
+    for (int i = 0; i < Errand::kGone; i++) out = e.step(in);
+    CHECK(out.did == Errand::Did::Finished && !e.active());
+    in.answers = true;
     // Full hearts: the question is the player's, never answered.
     e.start(Errand::Kind::Potion, false);
     CHECK(e.step(in).did == Errand::Did::Finished && !e.active());

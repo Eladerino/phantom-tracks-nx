@@ -58,6 +58,9 @@ Inventory read(const std::function<uint32_t(uint32_t)>& peek32) {
     for (int i = 0; i < 2; i++) inv.potions[size_t(i)] = u8(im + kImPotions + uint32_t(i));
     for (int i = 0; i < 4; i++) inv.flags[size_t(i)] = peek32(im + kImFlags + uint32_t(i * 4));
     inv.max_hearts = u16(pm + 0), inv.hearts = u16(pm + 2);
+    // (those are the hearts he came into the room with: Link's own are his actor's, PlayerLinkBase::GetHealth)
+    if (const uint32_t link = peek32(kPlayerLinkPtr); in_main_ram(link))
+        if (const int h = u16(link + kLinkHealth); h > 0 && h <= inv.max_hearts) inv.hearts = h;
     if (in_main_ram(af))
         for (int i = 0; i < 16; i++) inv.adventure[size_t(i)] = peek32(af + uint32_t(i * 4));
     // (right after a file loads the game's state is not there yet: Link has at least three hearts)

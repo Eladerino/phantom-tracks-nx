@@ -20,6 +20,8 @@ namespace ph::adventure {
 // ---- the game's memory (USA and Europe alike: these are DTCM pointers) ------------------------------------------------
 constexpr uint32_t kItemManagerPtr = 0x027E0FB4;    // gItemManager
 constexpr uint32_t kPlayerManagerPtr = 0x027E0FBC;  // gPlayerManager
+constexpr uint32_t kPlayerLinkPtr = 0x027E0F90;     // gPlayerLink
+constexpr uint32_t kLinkHealth = 0x0A;              // ... his hearts now, in quarters
 constexpr uint32_t kAdventureFlagsPtr = 0x027E0F74; // gAdventureFlags
 constexpr uint32_t kGameModeId = 0x027E0618;        // Game::mModeId (2: Adventure)
 

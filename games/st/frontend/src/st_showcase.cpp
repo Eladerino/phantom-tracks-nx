@@ -272,7 +272,7 @@ Menu::Out Menu::step(const In& in, const Inventory& inv) {
                 if (c < kItemCount && inv.has_item(kItemSlots[size_t(c)])) {
                     out.action = Action::Equip;
                     out.item = kItemSlots[size_t(c)];
-                } else if (c >= kItemCount && c < kSlots && !on_train && inv.potions[size_t(c - kItemCount)] > 0) {
+                } else if (c >= kItemCount && c < kSlots && !inv.on_train && inv.potions[size_t(c - kItemCount)] > 0) {
                     out.action = Action::DrinkPotion;
                     out.potion_slot = c - kItemCount;
                 }

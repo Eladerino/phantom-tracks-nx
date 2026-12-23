@@ -200,9 +200,11 @@ public:
     enum class Kind : uint8_t { None, Save, Potion };
     enum class Did : uint8_t { Nothing, Tap, Finished, Lost };  // Tap: at x, y. Lost: no question in time
     static constexpr int kPatience = 300;   // frames for the question to come up
-    static constexpr int kRest = 12;        // frames the answers are up before the tap
+    static constexpr int kRest = 20;        // frames the answers are up before the tap
+    static constexpr int kAgain = 45;       // frames they are still up after it, before another: it came too soon
     static constexpr int kTurn = 30;        // frames between two taps on the last message
     static constexpr int kGone = 20;        // frames with no message: it is over
+    static constexpr int kUnsaved = 75;     // ... with no write seen (Phantom Hourglass writes nothing if nothing changed)
 
     struct In {
         bool seq_busy = false;     // the taps still play
@@ -236,11 +238,16 @@ public:
             answered_ = true, rest_ = waited_ = 0;
             return {Did::Tap, in.yes_x, in.yes_y};
         }
-        if (kind_ == Kind::Potion) return in.seq_busy ? Out{} : end(Did::Finished);
-        if (in.seq_busy || !in.saved) return {};
-        if (!in.message) return ++waited_ < kGone ? Out{} : end(Did::Finished);
+        if (in.answers && !in.saved) {
+            if (in.seq_busy || ++rest_ < kAgain) return {};
+            rest_ = 0;
+            return {Did::Tap, in.yes_x, in.yes_y};
+        }
+        if (kind_ == Kind::Potion) return in.seq_busy || ++waited_ < kGone ? Out{} : end(Did::Finished);
+        if (in.seq_busy) return {};
+        if (!in.message) return ++waited_ < (in.saved ? kGone : kUnsaved) ? Out{} : end(Did::Finished);
         waited_ = 0;
-        if (in.answers || ++rest_ < kTurn) return {};
+        if (++rest_ < (in.saved ? kTurn : kUnsaved)) return {};
         rest_ = 0;
         return {Did::Tap, 128, 170};  // (on the message)
     }

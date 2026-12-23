@@ -334,7 +334,6 @@ void test_potion_drinking() {
     Inventory inv;
     inv.valid = true;
     inv.im = 0x02100100u;
-    inv.ps = 0x02100000u;
     inv.hearts = 8;
     inv.max_hearts = 24;
     inv.potions = {1, 0};  // slot 0: Red Potion, slot 1: empty
@@ -344,15 +343,16 @@ void test_potion_drinking() {
     m.set_cursor(kItemCount);
     Menu::In in;
     in.pressed = ntr::KeyA;
-    auto out = m.step(in, inv, false);
+    auto out = m.step(in, inv);
     CHECK(out.action == Action::DrinkPotion && out.potion_slot == 0);
     m.set_cursor(kItemCount + 1);
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::None);
 
     // (the train's bar has no potions)
     m.set_cursor(kItemCount);
-    out = m.step(in, inv, true);
+    inv.on_train = true;
+    out = m.step(in, inv);
     CHECK(out.action == Action::None);
 }
 

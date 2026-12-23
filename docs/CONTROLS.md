@@ -138,7 +138,22 @@ Hold L or R with an item ready. Item hold can be set to Toggle if you would rath
 | Shovel | Short-range reticle, tap Use to dig |
 | Whirlwind | Aim, hold Use, release. The blow is supplied for you |
 | Sand Rod | Hold Use to paint, move the stick or mouse, release. Quick lifts Link himself |
-| Potions and anything else | Pointer or mouse |
+| Potions | The quick wheel, the Adventure menu, or pointer or mouse |
+| Anything else | Pointer or mouse |
+
+### The quick wheel (gamepad, on foot, USA releases)
+
+Hold D-pad Down for a wheel of your items and potions. The right stick chooses, and letting go of D-pad Down puts the
+item in hand or drinks the potion. Let go with nothing chosen and nothing happens. D-pad Left and Right step through
+the items without the wheel. The left stick still walks and never opens it.
+
+A potion is drunk by the game itself, so each kind heals what it always did. If Link's hearts are already full, the
+game's "Drink the potion?" is left for you to answer.
+
+### Saving from the Adventure menu
+
+Save asks "Save your adventure?" (A or a tap on Save; B or Cancel to go back), then the game saves with its own save
+screen, which is answered for you. "Saved!" shows once it is done.
 
 ## Phantom Hourglass: the ship
 

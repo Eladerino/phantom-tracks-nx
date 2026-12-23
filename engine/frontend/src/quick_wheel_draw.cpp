@@ -25,6 +25,12 @@ void draw_card(GlPresenter& gl, float x, float y, float w, float h, float radius
     if (border_w > 0.0f) gl.round_rect(r, radius, border, border_w);
 }
 
+// At 640 x 360 and up as designed; a smaller window gets it smaller, never past its edges.
+float overlay_scale(int win_w, int win_h) {
+    const float fit = std::min(float(win_w) / 400.0f, float(win_h) / 280.0f);  // (the wheel's own size and a margin)
+    return std::min(fit, std::clamp(std::min(float(win_w) / 640.0f, float(win_h) / 360.0f), 1.0f, 3.0f));
+}
+
 struct SaveLayout {
     float x = 0, y = 0, w = 0, h = 0;
     float save_x = 0, save_y = 0, btn_w = 0, btn_h = 0;
@@ -34,7 +40,7 @@ struct SaveLayout {
 
 SaveLayout save_layout(int win_w, int win_h) {
     SaveLayout l;
-    l.scale = std::clamp(std::min(float(win_w) / 640.0f, float(win_h) / 360.0f), 1.0f, 3.0f);
+    l.scale = overlay_scale(win_w, win_h);
     l.w = 296.0f * l.scale;
     l.h = 114.0f * l.scale;
     l.x = (float(win_w) - l.w) * 0.5f;
@@ -60,10 +66,10 @@ void draw_quick_wheel(GlPresenter& gl, int win_w, int win_h, const QuickWheel& w
     // Subtle dim behind the wheel.
     gl.round_rect(Rect{0.0f, 0.0f, float(win_w), float(win_h)}, 0.0f, argb(96, 10, 8, 5), 0.0f);
 
-    const float scale = std::clamp(std::min(float(win_w) / 640.0f, float(win_h) / 360.0f), 1.0f, 3.0f);
+    const float scale = overlay_scale(win_w, win_h);
     const float cx = float(win_w) * 0.5f;
     const float cy = float(win_h) * 0.5f;
-    const float radius = 114.0f * scale;
+    const float radius_x = 148.0f * scale, radius_y = 114.0f * scale;  // (wider: the badge in the middle is)
     const float card_w = 92.0f * scale;
     const float card_h = 42.0f * scale;
 
@@ -84,8 +90,8 @@ void draw_quick_wheel(GlPresenter& gl, int win_w, int win_h, const QuickWheel& w
     for (int i = 0; i < n; i++) {
         const QuickWheelSlot& s = slots[size_t(i)];
         const float ang = kTwoPi * (float(i) / float(n));
-        const float sx = cx + std::sin(ang) * radius - card_w * 0.5f;
-        const float sy = cy - std::cos(ang) * radius - card_h * 0.5f;
+        const float sx = cx + std::sin(ang) * radius_x - card_w * 0.5f;
+        const float sy = cy - std::cos(ang) * radius_y - card_h * 0.5f;
         const bool is_sel = (i == sel);
 
         if (!s.unlocked) {
@@ -141,7 +147,7 @@ void draw_save_overlay(GlPresenter& gl, int win_w, int win_h, const SaveFlow& fl
     }
 
     if (flow.toast_visible()) {
-        const float scale = std::clamp(std::min(float(win_w) / 640.0f, float(win_h) / 360.0f), 1.0f, 3.0f);
+        const float scale = overlay_scale(win_w, win_h);
         const float tw = 168.0f * scale;
         const float th = 34.0f * scale;
         const float tx = (float(win_w) - tw) * 0.5f;
