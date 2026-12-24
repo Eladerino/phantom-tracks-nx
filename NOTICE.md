@@ -48,6 +48,8 @@ by both games and came in with the port of features from PH-PC-Recomp.
 | Evenly spaced HD text layout (`engine/frontend/src/hd_layout.hpp`, `GlPresenter::draw_hd_text` in `gl_present.cpp`) and Europe ROM (`AZEP`) HD text support (`games/ph/frontend/src/ph_text.cpp`, `ph_hooks.cpp`, `games/ph/frontend/config/azep/hooks.txt`) | [PH-Recomp](https://github.com/Vizpok/phantom-hourglass-recomp) by Vizpok (`frontend/src/hd_layout.hpp`, `gl_present.cpp`, `ph_text.cpp`, `frontend/config/azep/hooks.txt`, commit `664f257` / `b72356d`) | GPL-3.0 |
 
 | `kParamCounts`, `Pairs` caching (`engine/runtime/src/gx_match.hpp`, `gx_match.cpp`), and 20 Hz `fill` (`engine/runtime/src/gx_stream.hpp`, `gx_stream.cpp`) | [Vizpok/phantom-hourglass-recomp](https://github.com/Vizpok/phantom-hourglass-recomp) (`pc-improvements` `b72356d`) | GPL-3.0 |
+| Salvage arm lever (`ph::boat::Crane` in `games/ph/frontend/src/ph_boat.hpp`, `ph_boat.cpp`) | [Vizpok/phantom-hourglass-recomp](https://github.com/Vizpok/phantom-hourglass-recomp) (`pc-improvements` `b72356d`: `crane.hpp`), ported by Eladerino and dguillot-gh in PR 233 | GPL-3.0 |
+| Salvage dive as the arm's view alone (`ph::minigames::wide_view`, `GlPresenter::continue_sides`): the idea and the deep sea's colour | [PH-PC-Recomp](https://github.com/LinkFarore/PH-PC-Recomp) by LinkFarore (`runtime/src/single.c`, the salvage view) | GPL-2.0-or-later |
 
 GPL-2.0-or-later, LGPL-2.1-or-later and MIT code may be combined in a GPL-3.0 program; each file keeps its own notice.
 [`docs/st_assist_triage.md`](docs/st_assist_triage.md) records what was and was not taken from PH-PC-Recomp's Spirit

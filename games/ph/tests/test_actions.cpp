@@ -191,6 +191,13 @@ static void test_unmove_hud_and_touch() {
     CHECK(ntr::move_hud_x(224, 176, moves, 2) == 320);
     CHECK(ntr::move_hud_x(50, 180, moves, 2) == 50);
     CHECK(ntr::move_hud_x(224, 100, moves, 2) == 224);
+    // ...and a touch aimed at the scene goes beside where a moved piece was, not onto its button
+    int ax = 215, ay = 176;
+    CHECK(ntr::clear_of_moved_hud(ax, ay, moves, 2) && ax == 195 && ay == 176);
+    ax = 240, ay = 158;
+    CHECK(ntr::clear_of_moved_hud(ax, ay, moves, 2) && ax == 240 && ay == 143);
+    ax = 128, ay = 100;
+    CHECK(!ntr::clear_of_moved_hud(ax, ay, moves, 2) && ax == 128 && ay == 100);
 
     const ntr::Rect r{0.0f, 0.0f, 448.0f, 192.0f};
     int tx = 0, ty = 0;

@@ -48,6 +48,8 @@ struct AimCtx {
     bool throws = false;                    // Radial: a tap at the aim instead of a hold (bombs; LT drops at Link)
     bool hold_charges = false;              // Reticle: held still is a charge (the Hammer), not a drag
     bool move_while_down = false;           // Link may walk while the pen is down
+    float sight_y = 0;                      // Radial: below 0, the aim is drawn on to this height, over the top screen
+                                            // joined above (the mouse: to where it is), the pen still near Link
     bool stand = false;            // Link stands still with it out (Phantom Hourglass's bow: the game shoots on a walk)
     static constexpr int kMaxTargets = 8;
     int target_count = 0;                   // things to snap to (pegs, switches), DS pixels
