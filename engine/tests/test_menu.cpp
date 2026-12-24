@@ -231,7 +231,8 @@ void old_rows_kept() {
                  "controls.aim_mode", "controls.aim_speed", "controls.item_hold", "controls.quick_cycle",
                  "controls.pad_layout", "controls.pad_page", "controls.key_layout", "controls.key_page",
                  "controls.reset",                                             // Reset all buttons and keys
-                 "bind.pad_reset", "bind.key_reset", "bind.blow", "bind.lid",  // (the pages' resets, Blow, the lid)
+                 "bind.key_reset", "bind.blow", "bind.lid",  // (the keys page's reset, Blow, the lid; the pad page's
+                                                              // duplicate reset went with the menu reorganization)
                  "info.unpaced",                                               // 3D frame rate unpaced (testing)
              }) {
             if (!has_key(m, g, k)) std::fprintf(stderr, "old row missing in %s: %s\n", g, k), failures++;
@@ -412,11 +413,11 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "controls.free_camera", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    for (const char* k : {"controls.button_text", "controls.button_icons", "controls.adventure_menu",
+    for (const char* k : {"controls.button_text", "controls.button_icons", "controls.adventure_menu", "controls.free_camera",
                           "display.action_prompt", "display.prompt_style", "display.two_screen"})
         CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
     for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
@@ -466,6 +467,22 @@ void carried_rows() {
     CHECK(choose_row(kRowTextures, 0, s) == MenuResult::Changed && s.textures == 0);
     s.gpu = false, s.compute = false;
     CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);
+
+    // Autosave: off until it is turned on; minutes.
+    {
+        const MenuRow* r = find(s, kRowAutosave);
+        CHECK(r && r->chosen == 0 && r->choices.size() == 5 && s.autosave == 0);
+    }
+    CHECK(choose_row(kRowAutosave, 2, s) == MenuResult::Changed && s.autosave == 10 && find(s, kRowAutosave)->chosen == 2);
+    CHECK(choose_row(kRowAutosave, 0, s) == MenuResult::Changed && s.autosave == 0);
+
+    // VSync: a PC row, off until it is turned on.
+    {
+        const MenuRow* r = find(s, kRowVsync);
+        CHECK(r && r->usable() && r->chosen == 0 && r->badge == "PC" && !s.vsync);
+    }
+    CHECK(choose_row(kRowVsync, 1, s) == MenuResult::Changed && s.vsync && find(s, kRowVsync)->chosen == 1);
+    CHECK(choose_row(kRowVsync, 0, s) == MenuResult::Changed && !s.vsync);
 
     // The 3D frame rate: Off, 60, 120, 144, 165, 240; on is the blended 3D (interp).
     {
@@ -528,7 +545,8 @@ void carried_rows() {
     CHECK(choose_row(kRowFreeCam, 0, s) == MenuResult::Changed && !s.free_cam);
     s.europe = false;
 
-    // Where they are: the ship's beside the ship, the camera, rumble and button names in Controls, the prompt in Display.
+    // Where they are: the ship's beside the ship, the camera, rumble, button names and the prompt in Controls
+    // (the prompt moved out of Display in the menu reorganization: it labels what A will do).
     {
         auto tab_of = [&](int id) {
             for (int t = 0; t < kMenuTabs; t++)
@@ -539,7 +557,8 @@ void carried_rows() {
               tab_of(kRowFishing) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
-        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
+        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
+        CHECK(tab_of(kRowLid) == MenuTab::Controls);
     }
 
     // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
@@ -550,9 +569,9 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowFreeCam), int(kRowRumble)})
-        CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowRumble)}) CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
+    CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 
     // Two-screen scenes (Single's boss fights): in Display after Screen, both games.
     for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
@@ -565,6 +584,13 @@ void carried_rows() {
         CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
         CHECK(find(d, kRowTwoScreen)->chosen == 1);
         CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.one_camera);
+        // (Single has its own choice, on at first; the other layouts' stays as it was)
+        d.layout = Layout::Single;
+        CHECK(d.single_one_camera && find(d, kRowTwoScreen)->chosen == 1);
+        CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.single_one_camera && !d.one_camera);
+        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.single_one_camera && !d.one_camera);
+        d.layout = Layout::Bottom;
+        CHECK(find(d, kRowTwoScreen)->chosen == 0);
     }
 
     // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.
@@ -588,14 +614,16 @@ void carried_rows() {
         d.game = MenuGame::SpiritTracks;
         d.zelda_ok = true;
         const MenuRow* r = find(d, kRowZeldaMove);
-        CHECK(r && r->label == "Phantom Zelda" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
-        CHECK(r->choices.size() == 2 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move");
+        CHECK(r && r->label == "Phantom Zelda controls" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
+        CHECK(r->choices.size() == 3 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move" && r->choices[2] == "Direct");
         CHECK(row_of(build_rows(d, MenuTab::Game, MenuPage::Main), kRowZeldaMove));
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         CHECK(find(d, kRowZeldaMove)->chosen == 1);
+        CHECK(choose_row(kRowZeldaMove, 2, d) == MenuResult::Changed && d.zelda_move == 2 && find(d, kRowZeldaMove)->chosen == 2);
+        CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         d.zelda_ok = false;  // (Europe: the DS's stylus; the setting is kept for a USA ROM)
         r = find(d, kRowZeldaMove);
-        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->reason.empty());
+        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->enabled[2] && !r->reason.empty());
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::None && d.zelda_move == 1);
         // The Zelda key: the Keyboard keys page, after Blow and Lid; it swaps with a key already in use.
         const std::vector<MenuRow> keys = build_rows(d, MenuTab::Controls, MenuPage::KeyboardKeys);
@@ -775,6 +803,35 @@ void input() {
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.popup == Menu::kPopupSlot && m.popup_pick == 0);  // ("Load this state")
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
+    // The autosaves: three cards after the slots, once Autosave is on or there is one. Loaded, never saved to.
+    CHECK(menu_detail::state_cards(s) == kStateSlots);
+    s.autosave = 10;
+    CHECK(menu_detail::state_cards(s) == kStateCards);
+    s.autosave = 0, s.slot_time[size_t(kStateSlots)] = "12-12 10:00";
+    CHECK(menu_detail::state_cards(s) == kStateCards);
+    s.slot = 1;
+    CHECK(keys(m, s, {SDL_SCANCODE_LEFT}) == MenuResult::Changed && s.slot == 15);
+    CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 3);
+    CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 15);
+    {  // An autosave chosen, then none left: Save is for the slot the menu shows, and goes there.
+        MenuState t = s;
+        t.autosave = 0, t.slot = kStateSlots + 2;
+        for (int i = kStateSlots; i < kStateCards; i++) t.slot_time[size_t(i)].clear();
+        CHECK(m.key(SDL_SCANCODE_S, t) == MenuResult::SaveState && t.slot == kStateSlots);
+    }
+    s.slot = 4;  // (its column has no autosave under it)
+    CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 12);
+    CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
+    s.slot = 13;
+    CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::None && m.modal == -1);
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::LoadState);
+    keys(m, s, {SDL_SCANCODE_RETURN});
+    CHECK(m.popup == Menu::kPopupSlot && menu_detail::popup_entries(m, s, {}).size() == 1);  // (Load alone)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
+    s.slot = 14;
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.popup == -1);
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None);
+    s.slot_time[size_t(kStateSlots)].clear(), s.slot = 1;
 
     // Trophies: X goes through the filters (All, Locked, Unlocked), Left / Right too; the list holds only trophies.
     m.tab = int(MenuTab::Trophies);
@@ -1057,7 +1114,7 @@ void fuzz() {
                 failures++;
                 m.focus = 0;
             }
-            CHECK(s.slot >= 1 && s.slot <= kStateSlots);
+            CHECK(s.slot >= 1 && s.slot <= kStateCards);
         }
     }
 }
