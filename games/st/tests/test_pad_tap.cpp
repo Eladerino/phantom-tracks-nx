@@ -125,7 +125,7 @@ static Tap update(bool controls = true) {
     for (int i = 0; i < 16; i++) CHECK(c.r[i] == was.r[i]);
     return t;
 }
-constexpr uint32_t kA = 0x001, kDown = 0x080;
+constexpr uint32_t kA = 0x001, kB = 0x002, kRight = 0x010, kDown = 0x080;
 static void buttons(uint32_t held, uint32_t pressed) {  // (a field update is two frames)
     st::set_buttons(held, pressed), st::set_buttons(held, 0);
 }
@@ -156,6 +156,16 @@ static int asked(uint32_t ret) {
     c.read_pages = c.write_pages = pages;
     c.r[0] = kTouch, c.r[14] = ret;
     return st_pad_action(&c) ? int(c.r[0]) : -1;
+}
+
+// Whether a B just pressed is a sword stroke.
+static bool slashes() {
+    static uint8_t* pages[1 << 20] = {};
+    addrs.pad_action_ret = 0x02088964;
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[0] = kTouch, c.r[14] = 0x02088964;
+    return st_pad_action(&c) && c.r[4] != 0;
 }
 
 // Rubbing to get Link free: asked by anyone but the slash, a mashed button answers yes; the slash never hears of it.
@@ -311,15 +321,35 @@ int main() {
     wr(kActorAt + 4, 0, 4), wr(kActorAt + 8, 4915, 4), wr(kActorAt + 12, 0, 4), wr(kActorAt + 0x58, 0x103, 4);
     buttons(kA, kA);
     t = update();
-    CHECK(t.down && t.x == kLinkX && t.y == kLinkY + 30);
+    CHECK(lands(t, kLinkX, kLinkY + 80));
     CHECK(none(rest(6)));
+    // (B: by his feet, once, and no sword stroke)
+    buttons(kB, kB);
+    CHECK(lands(update(), kLinkX, kLinkY + 12));
+    CHECK(!slashes());
+    CHECK(none(rest(6)));
+    // (with the stick or the D-pad: he stands a moment, the tap is that way, and he does not roll)
+    for (const uint32_t b : {kA, kB}) {
+        int taps = 0;
+        for (int i = 0; i < 10; i++) buttons(kRight, 0), update(), walks();
+        for (int i = 0; i < 20; i++) {
+            buttons(kRight | (i < 4 ? b : 0u), i == 0 ? b : 0u);
+            const Tap at = update();
+            CHECK(!rolls());
+            if (!at.down) continue;
+            CHECK(i == 4 && lands(at, kLinkX + (b == kA ? 80 : 12), kLinkY));
+            taps++;
+        }
+        CHECK(taps == 1);
+        CHECK(none(rest(6)));
+    }
     // (nor at an enemy off to one side)
     start(), add_enemy(0.8, 1.2);
     const uint32_t pot = kActorAt + 0x800;
     wr(0x02320004, 0x02320108, 4), wr(0x02320104, pot, 4);
     wr(pot + 8, 4915, 4), wr(pot + 0x58, 0x103, 4);
     t = press();
-    CHECK(t.down && t.x == kLinkX && t.y == kLinkY + 30);
+    CHECK(lands(t, kLinkX, kLinkY + 80));
 
     // Between two as good as each other, the one the prompt holds.
     start(), add_object(), place(kObjectAt, 0.5, 1.5);

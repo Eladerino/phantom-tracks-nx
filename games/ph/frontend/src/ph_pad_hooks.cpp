@@ -92,6 +92,19 @@ ntr::ActCommit g_act;   // A with the stick pushed, for what the prompt names: t
 uint32_t g_act_ref = 0;  // ... that thing
 double g_act_look = 0;   // ... and the way it was pushed, in the world
 bool g_act_busy = false;  // ... and Link has been on his way to it, or at it
+// What Link carries: A throws it, B puts it down, the way the stick points or else he faces. Asked for by the press
+// (ph_pad_interact), given where the game asks what the stylus wants of it (ph_pad_throw, ph_pad_put): the game's throw
+// goes as far as the stylus is from him, so A is a stylus well ahead - as far as LinkFarore's reaches for - and nothing on
+// the touch screen (its edge, the item's button) is in the way.
+enum Drop { kDropNone, kDropThrow, kDropPut };
+Drop g_drop = kDropNone;
+uint64_t g_drop_frame = 0;
+double g_drop_x = 0, g_drop_z = 0;                      // where, from Link (units)
+constexpr double kThrowFar = 8.0, kPutNear = 0.6;       // units from Link
+constexpr double kThrowLeast = 1.25;                    // the game's nearest throw (func_020b049c)
+constexpr double kThrowTap = 1.9;                       // what A's tap in front of him comes to
+constexpr uint32_t kTypePot = 0x54535542, kTypeBomb = 0x424F4D42, kTypeForceGem = 0x464F5243;  // 'TSUB', 'BOMB', 'FORC'
+constexpr uint32_t kActorThrowOnly = 0x2C;              // Actor::vfunc_2c: -1, or it is only ever thrown (a Force Gem)
 constexpr int kTapFrames = 4;  // A's tap in front of Link: this many frames
 int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
@@ -428,6 +441,49 @@ extern "C" int ph_pad_roll(NtrCpu* c) {
     return 1;
 }
 
+// A or B pressed while Link carries something: whether that is all the press is for.
+static bool drop_asked(NtrCpu* c) {
+    const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+    const bool a = pressed_for(kInteract, ntr::KeyA), b = !a && pressed_for(kSlash, ntr::KeyB);
+    if ((!a && !b) || (g_held & ntr::KeySelect)) return false;
+    const uint32_t held = ph::prompt::carried(peek);
+    if (!held) return false;
+    const uint32_t table = ntr_rd32(c, held), fn = table ? ntr_rd32(c, table + kActorThrowOnly) : 0;
+    const bool throw_only = fn != 0 && call_kept(c, fn, held, 0, 0, 0, R(13) - 0x50) != 0xFFFFFFFFu;
+    const int way = pad_angle();
+    const double look = (way < 0 ? double(ntr_rd16(c, kPlayerAngle)) : double((way + camera_angle(c)) & 0xFFFF)) *
+                        (6.283185307179586 / 65536.0);
+    const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
+    float tx = 0, tz = 0;
+    // Pots, barrels and rocks (all 'TSUB' once lifted) and bombs go far. The rest - the Boss Key, a crystal, a Force Gem -
+    // has its place to go: standing, A stays the tap in front of him it always was, and no enemy is thrown one.
+    const uint32_t type = ntr_rd32(c, held + kActorType);
+    const bool light = type == kTypePot || type == kTypeBomb;
+    const bool target = (light ? a : type == kTypeForceGem) &&
+                        ph::prompt::throw_target(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, held, world(0), world(4),
+                                                 world(8), float(look), tx, tz);
+    if (!light && !target && a && way < 0) return false;
+    a ? take(kInteract, ntr::KeyA) : take(kSlash, ntr::KeyB);
+    if (a) take(kRoll, ntr::KeyA);
+    g_drop = a || throw_only ? kDropThrow : kDropPut, g_drop_frame = g_frame;
+    const double far = g_drop == kDropPut ? kPutNear : !a ? kThrowLeast : light ? kThrowFar : kThrowTap;
+    g_drop_x = target ? double(tx) : std::sin(look) * far, g_drop_z = target ? double(tz) : std::cos(look) * far;
+    if (g_debug) std::fprintf(stderr, "pad: %s what he carries (frame %llu)\n", a ? "throws" : "puts down", (unsigned long long)g_frame);
+    return true;
+}
+static int drop(NtrCpu* c, Drop which) {
+    if (!g_active || g_drop != which || g_frame - g_drop_frame > 6) return 0;
+    g_drop = kDropNone;
+    const uint32_t out = R(1);
+    ntr_wr32(c, out, uint32_t(int32_t(std::lround(g_drop_x * 4096))));
+    ntr_wr32(c, out + 4, 0);
+    ntr_wr32(c, out + 8, uint32_t(int32_t(std::lround(g_drop_z * 4096))));
+    R(0) = 1;
+    return 1;
+}
+extern "C" int ph_pad_throw(NtrCpu* c) { return drop(c, kDropThrow); }
+extern "C" int ph_pad_put(NtrCpu* c) { return drop(c, kDropPut); }
+
 // A: a touch just in front of Link, the way he faces - whoever or whatever is there. With the stick or the D-pad pushed it
 // is the roll (ph_pad_roll), unless the prompt names something that way and no enemy is near: then he stands a moment,
 // the tap is on that, and the stick waits (act_commit.hpp).
@@ -450,6 +506,7 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
         g_act.end();
         return 1;
     }
+    if (drop_asked(c)) return 1;
     const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
     const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
     // The way A looks for something: the way he faces, or with the stick pushed the way it points.

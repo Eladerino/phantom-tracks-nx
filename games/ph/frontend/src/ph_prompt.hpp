@@ -91,9 +91,16 @@ struct Choice {
 Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, float pz, float facing, uint32_t held = 0,
               bool foes = true);
 int link_state(const Peek& peek);  // 0 move, 1 item, 2 interact, 3 follow, 4 roll, 5 hurt, 6 scene; -1 not known
-bool carrying(const Peek& peek);   // he holds something over his head
+uint32_t carried(const Peek& peek);  // the actor he holds over his head (0: none)
+bool carrying(const Peek& peek);
 // An enemy near Link, whichever way he faces: A with the stick pushed is a roll then, whatever lies about, and the prompt
 // says nothing meanwhile.
+// Where a throw of what he carries goes, from Link (units), or false: nothing to aim at, straight ahead. A Force Gem: the
+// free pedestal by him (map object type 21), which the game sets it on when the throw ends within a tile of it. Else an
+// enemy the way he throws (`facing`, the world's), the nearest. Both are LinkFarore's rules (PH-PC-Recomp, gem_pedestal
+// and find_enemy), his cone narrowed: the stick points too.
+bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown, float px, float py, float pz, float facing,
+                  float& dx, float& dz);
 bool enemy_near(const Peek& peek, float px, float py, float pz);
 constexpr float kObjectTap = 0.35f;  // where a tap lands on a map object, above its place (LinkFarore's tap_cand)
 

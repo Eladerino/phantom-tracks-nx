@@ -70,17 +70,18 @@ int link_state(const Peek& peek) {
 // the actor at that index, alive (+0x118), with that id (+8). The reference can outlive the actor: a bomb that goes
 // off in his hands while he walks leaves it set, and "Throw" stayed over Link for good (with no other prompt) until
 // he lifted something else. So the actor itself is checked, as the game does.
-bool carrying(const Peek& peek) {
+uint32_t carried(const Peek& peek) {
     const uint32_t pl = peek(kPlayerLink);
-    if ((pl >> 24) != 0x02) return false;
+    if ((pl >> 24) != 0x02) return 0;
     const uint32_t id = peek(pl + 0x3C);
     const int32_t idx = int32_t(peek(pl + 0x40));
-    if (id == 0xFFFFFFFFu || idx < 0 || idx >= 1024) return false;
+    if (id == 0xFFFFFFFFu || idx < 0 || idx >= 1024) return 0;
     const uint32_t am = peek(kActorManager), tab = in_ram(am) ? peek(am + 0x10) : 0;
-    if (!in_ram(tab)) return true;  // (no table to look in: trust the record)
+    if (!in_ram(tab)) return 1;  // (no table to look in: trust the record)
     const uint32_t a = peek(tab + 4 * uint32_t(idx));
-    return in_ram(a) && byte_at(peek, a + 0x118) && peek(a + 8) == id;
+    return in_ram(a) && byte_at(peek, a + 0x118) && peek(a + 8) == id ? a : 0;
 }
+bool carrying(const Peek& peek) { return carried(peek) != 0; }
 
 Verb map_verb(int type, uint32_t state) {
     switch (type) {
@@ -151,6 +152,43 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
     if (t.on && t.verb != Verb::Attack && frames_ >= 2 && project(peek, cam, t.x, t.y + t.head, t.z, out.x, out.y))
         out.on = true, out.verb = t.verb, out.map_type = t.map_type;
     return out;
+}
+
+bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown, float px, float py, float pz, float facing,
+                  float& dx, float& dz) {
+    constexpr uint32_t kForceGem = 0x464F5243;  // 'FORC'
+    constexpr int kPedestal = 21;               // (free: its state +8 is 0 and no gem lies on it, +0x64)
+    const float fx = std::sin(facing), fz = std::cos(facing);
+    const uint32_t am = peek(kActorManager);
+    const uint32_t n = in_ram(am) ? half_at(peek, am) : 0, tab = in_ram(am) ? peek(am + 0x10) : 0;
+    const auto actor = [&](uint32_t i) { const uint32_t a = peek(tab + 4 * i); return in_ram(a) && byte_at(peek, a + 0x118) ? a : 0u; };
+    float best = 1e9f;
+    if (in_ram(thrown) && peek(thrown + 4) == kForceGem) {
+        const uint32_t mgr = peek(mapobj::kObjManager);
+        const uint32_t arr = in_ram(mgr) ? peek(mgr + 0xC) : 0, count = in_ram(mgr) ? peek(mgr + 0x10) : 0;
+        for (uint32_t i = 0; in_ram(arr) && i < count && i < 512; i++) {
+            const uint32_t o = peek(arr + 4 * i);
+            if (!in_ram(o) || types.type(o, peek) != kPedestal || peek(o + 8) != 0 || peek(o + 0x64) != 0xFFFFFFFFu) continue;
+            const float x = q12(peek(o + 0x18)), z = q12(peek(o + 0x20)), d = std::hypot(x - px, z - pz);
+            const float ahead = d > 0.05f ? ((x - px) * fx + (z - pz) * fz) / d : 1.0f;
+            if (std::fabs(q12(peek(o + 0x1C)) - py) > 2.5f || d > 3.4f || (d > 3.0f && ahead < 0.25f)) continue;
+            bool taken = false;
+            for (uint32_t k = 0; in_ram(tab) && k < n && k < 512 && !taken; k++)
+                if (const uint32_t a = actor(k); a && a != thrown && peek(a + 4) == kForceGem)
+                    taken = std::hypot(q12(peek(a + 0x48)) - x, q12(peek(a + 0x50)) - z) < 0.8f;
+            if (const float score = d * (1.6f - ahead); !taken && score < best) best = score, dx = x - px, dz = z - pz;
+        }
+        return best < 1e9f;
+    }
+    for (uint32_t i = 0; in_ram(tab) && i < n && i < 512; i++) {
+        const uint32_t a = actor(i);
+        if (!a || a == thrown || !byte_at(peek, a + 0x11A) || peek(a + 0x12C) != 2 || shot_type(peek(a + 4)) ||
+            int32_t(peek(a + 0x88)) <= 0) continue;
+        const float x = q12(peek(a + 0x48)) - px, z = q12(peek(a + 0x50)) - pz, d = std::hypot(x, z);
+        if (std::fabs(q12(peek(a + 0x4C)) - py) > 2.5f || d > 7.0f || d < 1.0f || (x * fx + z * fz) / d < 0.87f) continue;
+        if (d < best) best = d, dx = x, dz = z;  // (30 degrees each side)
+    }
+    return best < 1e9f;
 }
 
 bool enemy_near(const Peek& peek, float px, float py, float pz) {

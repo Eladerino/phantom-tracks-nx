@@ -90,6 +90,8 @@ ov000 020b0d74 at      ph_pad_slash             # PlayerControl::func_ov00_020b0
 ov000 020a9480 at      ph_pad_spin              # TouchGesture::Update: strb r1, [r0, #4] (the circle)
 ov000 020aec04 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 ov000 020b7938 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
+ov000 020b043c instead ph_pad_throw             # PlayerControl::func_ov000_020b049c (is what he carries thrown, and where to?)
+ov000 020b0588 instead ph_pad_put               # PlayerControl::func_ov000_020b05e8 (is it put down, and where?)
 main  0203a474 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
 ov039 021821e4 before  ph_rub_clash             # GOCT (Bellum on the Ghost Ship's deck): the RUB! clash, each tick
 ov027 021703e0 before  ph_rub_clash             # PRLD (Jolene aboard the ship): the RUB! clash, each tick

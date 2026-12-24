@@ -30,6 +30,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 
 #include "act_commit.hpp"
 #include "st_prompt.hpp"
@@ -58,7 +59,9 @@ constexpr uint64_t kRubHold = 20;           // frames a press rubs (a third of a
 ntr::ActCommit g_act;
 uint32_t g_act_ref = 0;    // ... that thing
 float g_act_look = 0;      // ... and the way it was pushed, in the world (radians)
+float g_act_way_x = 0, g_act_way_y = 0;  // ... and on the screen, for a throw
 bool g_act_press = false;  // ... and A is still down from it
+uint32_t g_act_drop = 0;   // ... or what he carries: the button that throws it (A) or puts it down (B); 0: neither
 
 // Where the stick or the D-pad points on the screen (y down), a unit long; false: neither.
 bool pad_way(uint32_t held, float& x, float& y) {
@@ -105,6 +108,8 @@ uint32_t camera_yaw(NtrCpu* c, uint32_t camera) {
     return yaw;
 }
 
+bool g_carrying = false;  // Link carries something (A and B are then a_tap's)
+
 // Calls a hooked function's own body from its `instead` hook (the hook sees `inside` set and lets it run).
 thread_local bool inside = false;
 
@@ -129,7 +134,7 @@ void set_buttons(uint32_t held, uint32_t pressed) {
     if (g_act.on()) {
         float x, y;
         pad_way(g_held, x, y);
-        g_act.step(g_frame, x, y, (pressed & (kB | kX | 0x300u)) != 0 || !g_active);  // (0x300: L, R)
+        g_act.step(g_frame, x, y, (pressed & ~g_act_drop & (kB | kX | 0x300u)) != 0 || !g_active);  // (0x300: L, R)
         if (g_act.on()) g_held &= ~kDirs;
         else if (g_debug) std::fprintf(stderr, "pad: the stick has Link back (frame %llu)\n", (unsigned long long)g_frame);
     }
@@ -210,7 +215,7 @@ extern "C" int st_pad_action(NtrCpu* c) {
         const int32_t t = int16_t(ntr_rd16(c, s + 0x70)), u = int16_t(ntr_rd16(c, s + 0x54));
         if (t > 0 && t <= u && u < t + 15) r = 1;
     }
-    if (take(kSlash, kB)) c->r[4] = (g_held & kDirs) ? 3 : 2;
+    if (!g_carrying && take(kSlash, kB)) c->r[4] = (g_held & kDirs) ? 3 : 2;
     c->r[0] = r;
     return 1;
 }
@@ -384,14 +389,40 @@ int a_tap(NtrCpu* c) {
     const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
     const auto world = [&](uint32_t at) { return float(int32_t(ntr_rd32(c, saved[5] + at))) / 4096.0f; };
     constexpr float kTurn = 65536.0f / 6.283185307179586f;
+    const uint32_t held = carried_actor(c, saved[5]);
+    g_carrying = held != 0;
+    const auto facing_way = [&] {  // (his own angle, on the screen)
+        float a = float(ntr_rd16(c, touch + 0x44)) / kTurn;
+        st::prompt::link_heading(peek, a);
+        a += float(camera_yaw(c, camera)) / kTurn;
+        return std::pair<float, float>{std::sin(a), std::cos(a)};
+    };
     bool due = false;
     if (g_act.on()) {
         g_act.seen(g_frame);
-        if (carried_actor(c, saved[5])) g_act.end();  // (it is done)
+        if ((held != 0) != (g_act_drop != 0)) g_act.end();  // (it is done: lifted; thrown or put down)
         due = g_act.tap_due(g_frame);
     }
+    // What he carries: A throws it the way the stick points or else he faces, B puts it down. A tap at a run is lost, so
+    // there too he stands a moment first (LinkFarore's act_throw).
+    if (held && !g_act.on() && !(g_held & kSelect)) {
+        const uint32_t drop = pressed_for(kTap, kA) ? kA : pressed_for(kSlash, kB) ? kB : 0;
+        float wx = 0, wy = 0;
+        const bool pushed = pad_way(g_held, wx, wy);
+        if (!drop) return 0;
+        take(drop == kA ? kTap : kSlash, drop);
+        if (!pushed) {
+            const auto [sx, sy] = facing_way();
+            wx = sx, wy = sy;
+        }
+        g_act.begin(g_frame, wx, wy);
+        g_act_drop = drop, g_act_ref = 0, g_act_way_x = wx, g_act_way_y = wy, g_act_press = drop == kA;
+        if (g_debug) std::fprintf(stderr, "pad: %s what he carries (frame %llu)\n", drop == kA ? "throws" : "puts down", (unsigned long long)g_frame);
+        due = g_act.tap_due(g_frame);
+        if (!due) return 0;
+    }
     if (float wx, wy; !due && (g_held & kDirs) && pad_way(g_held, wx, wy)) {
-        if (!pressed_for(kTap, kA) || (g_held & kSelect) || carried_actor(c, saved[5])) return 0;
+        if (!pressed_for(kTap, kA) || (g_held & kSelect) || held) return 0;
         const float look = std::atan2(wx, wy) + float(camera_yaw(c, camera)) / kTurn;
         const auto rel = st::prompt::release();
         if (st::prompt::enemy_near(peek, rel, world(0), world(4), world(8))) return 0;
@@ -399,19 +430,25 @@ int a_tap(NtrCpu* c) {
         if (!t.on) return 0;  // (a roll)
         take(kTap, kA);
         g_act.begin(g_frame, wx, wy);
-        g_act_ref = t.ref, g_act_look = look, g_act_press = true;
+        g_act_ref = t.ref, g_act_look = look, g_act_press = true, g_act_drop = 0;
         if (g_debug) std::fprintf(stderr, "pad: A with the stick acts (verb %d, frame %llu)\n", int(t.verb), (unsigned long long)g_frame);
         if (!g_act.tap_due(g_frame)) return 0;
         due = true;
     }
     if (due) g_act.tapped(g_frame);
     else if (!take(kTap, kA)) return 0;
-    // Not while he carries something: then A aims at nothing at all, not even someone else in reach, and the tap in
-    // front of him below throws what he carries straight ahead (Phantom Hourglass's held-item rule, PR #135). Aiming
-    // could only pick the carried thing itself - the cone's best candidate, on his own head - and set it down instead.
+    // Not while he carries something: then A aims at nothing at all, not even someone else in reach (Phantom Hourglass's
+    // held-item rule, PR #135), and the tap is the throw's, or the drop's by his feet.
     bool aimed = false;
-    const bool carrying = carried_actor(c, saved[5]) != 0;
-    if (carrying && g_debug) std::fprintf(stderr, "pad: A while carrying: straight ahead\n");
+    const bool carrying = held != 0;
+    if (carrying) {
+        int tx = 0, ty = 0;
+        // (down: a tap by his feet, which drops it just in front of him; the game has nothing gentler, a pot breaks)
+        if (g_act_drop == kB) tx = x + int(g_act_way_x * 12.0f), ty = y + int(g_act_way_y * 12.0f), aimed = true;
+        if (g_act_drop == kA) st::throw_tap_point(x, y, g_act_way_x, g_act_way_y, tx, ty), aimed = true;
+        if (g_debug) std::fprintf(stderr, "pad: link %d,%d -> touch %d,%d\n", x, y, tx, ty);
+        if (aimed) x = tx, y = ty;
+    }
     // The action prompt's choice: its target, a tap on its own place at the height a tap lands on it; or the enemy he
     // faces. With neither, whoever or whatever is in reach the way he faces. An actor is tapped on its middle (its hit
     // sphere's height above it, 0.25 to 2 units), as in Phantom Hourglass.

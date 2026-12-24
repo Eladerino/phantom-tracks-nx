@@ -138,6 +138,8 @@ void* find_hook(const char* name) {
         {"ph_pad_spin", reinterpret_cast<void*>(&ph_pad_spin)},
         {"ph_pad_roll", reinterpret_cast<void*>(&ph_pad_roll)},
         {"ph_pad_interact", reinterpret_cast<void*>(&ph_pad_interact)},
+        {"ph_pad_throw", reinterpret_cast<void*>(&ph_pad_throw)},
+        {"ph_pad_put", reinterpret_cast<void*>(&ph_pad_put)},
         {"ph_pad_dialog", reinterpret_cast<void*>(&ph_pad_dialog)},
         {"ph_rub_clash", reinterpret_cast<void*>(&ph_rub_clash)},
         {"ph_rub_frozen", reinterpret_cast<void*>(&ph_rub_frozen)},

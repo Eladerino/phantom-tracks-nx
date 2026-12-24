@@ -49,7 +49,9 @@ void ntr_write32_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 4); }
 void ntr_write16_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 2); }
 void ntr_write8_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 1); }
 // World-to-screen (r1 the point, r2 and r3 where x and y go): 16 pixels to a unit from the middle, height not seen.
-void ntr_call(NtrCpu* c, uint32_t) {
+constexpr uint32_t kPutsDown = 0x02077770;  // (the stand-in for Actor::vfunc_2c of what can be put down)
+void ntr_call(NtrCpu* c, uint32_t target) {
+    if (target == kPutsDown) return void(c->r[0] = 0xFFFFFFFFu);
     const auto at = [&](uint32_t o) { return double(int32_t(rd(c->r[1] + o, 4))) / 4096.0; };
     const int x = 128 + int(std::lround(at(0) * 16)), y = 96 + int(std::lround(at(8) * 16));
     wr(c->r[2], uint32_t(x) & 0xFFFF, 2), wr(c->r[3], uint32_t(y) & 0xFFFF, 2);
@@ -204,11 +206,76 @@ static void test_walking() {
     for (int i = 0; i < 100; i++) frame(0, 0, 0, 0);
 }
 
+// What the game is told of what he carries, after that button (the stick held that way too): 0 nothing, 1 thrown, 2 put down;
+// and where, from him.
+static int dropped(uint32_t button, float sx, float sy, double& x, double& z) {
+    static uint8_t* pages[1 << 20] = {};
+    for (int i = 0; i < 8; i++) frame(0, 0, sx, sy);
+    CHECK(!frame(button, button, sx, sy).rolls);
+    int out = 0;
+    for (const bool put_down : {true, false}) {  // (the game asks in this order)
+        NtrCpu c = {};
+        c.read_pages = c.write_pages = pages;
+        c.r[0] = 0x027E0FB8, c.r[1] = 0x02371000;
+        if (!out && (put_down ? ph_pad_put(&c) : ph_pad_throw(&c))) {
+            CHECK(c.r[0] == 1);
+            out = put_down ? 2 : 1;
+            x = int32_t(rd(0x02371000, 4)) / 4096.0, z = int32_t(rd(0x02371008, 4)) / 4096.0;
+        }
+    }
+    return out;
+}
+static bool at(double x, double z, double wx, double wz) { return std::abs(x - wx) < 0.01 && std::abs(z - wz) < 0.01; }
+// Link carries something of this type.
+static void carry(uint32_t type, bool puts_down) {
+    start(), actor(4, 0.05, 0, true, type);
+    const uint32_t a = 0x02300800;
+    wf(a + 0x4C, 1.14), wr(a, 0x02372000, 4), wr(0x0237202C, puts_down ? kPutsDown : 0x02077700, 4), wr(a + 8, 0x1234, 4);
+    wr(prompt::kPlayerLink, 0x02373000, 4), wr(0x0237303C, 0x1234, 4), wr(0x02373040, 0, 4);
+}
+static void test_carrying() {
+    constexpr uint32_t kTsub = 0x54535542, kBomb = 0x424F4D42, kKey = 0x424B4559;
+    double x = 0, z = 0;
+    // A pot: A throws it far, the way he faces or the stick points; B drops it as near as it goes.
+    carry(kTsub, false);
+    CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 0, 8));
+    CHECK(dropped(ntr::KeyA, -1, 0, x, z) == 1 && at(x, z, -8, 0));
+    CHECK(dropped(ntr::KeyB, 0, 0, x, z) == 1 && at(x, z, 0, 1.25));
+    // A bomb: B puts it down.
+    carry(kBomb, true);
+    CHECK(dropped(ntr::KeyA, 1, 0, x, z) == 1 && at(x, z, 8, 0));
+    CHECK(dropped(ntr::KeyB, 0, 0, x, z) == 2 && at(x, z, 0, 0.6));
+    CHECK(dropped(ntr::KeyB, 1, 0, x, z) == 2 && at(x, z, 0.6, 0));
+    // An enemy the way he throws: at it. Off to the side, too far or gone: not.
+    actor(2, 4, 10);
+    CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 4 * std::sin(0.174533), 4 * std::cos(0.174533)));
+    CHECK(dropped(ntr::KeyA, 1, 0, x, z) == 1 && at(x, z, 8, 0));
+    for (const auto& [d, deg, shown] : {std::array{4.0, 45.0, 1.0}, {7.5, 0.0, 1.0}, {4.0, 0.0, 0.0}}) {
+        carry(kBomb, true), actor(2, d, deg, shown != 0);
+        CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 0, 8));
+    }
+    // The Boss Key: A standing is the tap in front of him it always was, and no enemy is thrown it; with the stick, as far
+    // as that tap throws.
+    carry(kKey, true), actor(2, 4, 0);
+    CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 0);
+    CHECK(taps(1.875, 0));  // (30 pixels)
+    CHECK(dropped(ntr::KeyA, 0, 1, x, z) == 1 && at(x, z, 0, 1.9));
+    // Nothing carried, Select held, or Button actions off: the game's own.
+    start();
+    CHECK(dropped(ntr::KeyB, 0, 0, x, z) == 0);
+    carry(kTsub, false);
+    CHECK(dropped(ntr::KeyA | ntr::KeySelect, 0, 0, x, z) == 0);
+    padhooks::set_active(false);
+    CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 0);
+    padhooks::set_active(true);
+}
+
 int main() {
     library["isle_main"].push_back({1, {{3, 3, 4}, {6, 5, 6}}});
     padhooks::set_active(true), padhooks::set_map_types(&types), padhooks::set_release(false);
 
     test_walking();
+    test_carrying();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);
