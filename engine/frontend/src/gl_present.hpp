@@ -201,7 +201,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_GLContext context_ = nullptr;
     std::string version_;
-    static constexpr int kThumbLayers = 24;
+    static constexpr int kThumbLayers = 30;  // (12 slots and 3 autosaves)
     static constexpr int kHdAtlasSize = 1024;
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into

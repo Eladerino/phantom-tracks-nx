@@ -59,6 +59,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "cpu_info.hpp"
@@ -74,6 +75,7 @@
 #include "game_module.hpp"
 #include "layout.hpp"
 #include "auto_settle.hpp"
+#include "autosave.hpp"
 #include "cameras.hpp"
 #include "single_layers.hpp"
 #include "single_draw.hpp"
@@ -206,6 +208,7 @@ fs::path slot_file(const fs::path& dir, int slot, const char* ext) {
     char name[32];
     if (slot == kResumeSlot) std::snprintf(name, sizeof name, "resume.%s", ext);
     else if (slot == kDebugSlot) std::snprintf(name, sizeof name, "debug.%s", ext);
+    else if (ntr::is_autosave(slot)) return dir / ntr::autosave_file(slot, ext);
     else std::snprintf(name, sizeof name, "slot-%02d.%s", slot, ext);
     return dir / name;
 }
@@ -220,25 +223,29 @@ std::string resume_time(const fs::path& dir) {
     return t;
 }
 
-// When each slot was saved ("" = empty).
-[[maybe_unused]] std::array<std::string, kSlots> slot_times(const fs::path& dir) {  // (the PC menu)
-    std::array<std::string, kSlots> t;
-    for (int i = 0; i < kSlots; i++) {
+// The menu's cards (States): the player's slots, then the autosaves. The slot number of one.
+constexpr int kCards = kSlots + ntr::kAutosaves;
+constexpr int card_slot(int i) { return i < kSlots ? i + 1 : ntr::kAutosaveSlot + i - kSlots; }
+
+// When each was saved ("" = empty).
+[[maybe_unused]] std::array<std::string, kCards> slot_times(const fs::path& dir) {  // (the PC menu)
+    std::array<std::string, kCards> t;
+    for (int i = 0; i < kCards; i++) {
         std::error_code ec;
-        if (!fs::exists(slot_file(dir, i + 1, "state"), ec)) continue;
-        std::ifstream f(slot_file(dir, i + 1, "txt"));
+        if (!fs::exists(slot_file(dir, card_slot(i), "state"), ec)) continue;
+        std::ifstream f(slot_file(dir, card_slot(i), "txt"));
         if (!std::getline(f, t[size_t(i)]) || t[size_t(i)].empty()) t[size_t(i)] = "saved";
     }
     return t;
 }
 
-// The slot saved last, by its file's time (1-12; 0: none).
+// The one saved last, by its file's time (1-12, an autosave 13-15; 0: none).
 [[maybe_unused]] int latest_slot(const fs::path& dir) {  // (the PC menu)
     int latest = 0;
     fs::file_time_type best{};
-    for (int i = 1; i <= kSlots; i++) {
+    for (int i = 1; i <= kCards; i++) {
         std::error_code ec;
-        const fs::file_time_type at = fs::last_write_time(slot_file(dir, i, "state"), ec);
+        const fs::file_time_type at = fs::last_write_time(slot_file(dir, card_slot(i - 1), "state"), ec);
         if (!ec && (!latest || at > best)) latest = i, best = at;
     }
     return latest;
@@ -246,18 +253,18 @@ std::string resume_time(const fs::path& dir) {
 
 // What the PC menu shows of the states, read from their files.
 struct SlotFiles {
-    std::array<std::string, kSlots> times{};
+    std::array<std::string, kCards> times{};
     int latest = 0;
     std::string resume;                                    // when the resume state was written ("" none)
-    std::array<std::vector<uint32_t>, kSlots> pixels{};    // both screens, one over the other (empty: no picture)
+    std::array<std::vector<uint32_t>, kCards> pixels{};    // both screens, one over the other (empty: no picture)
 };
 [[maybe_unused]] SlotFiles read_slots(const fs::path& dir) {
     SlotFiles f;
     f.times = slot_times(dir), f.latest = latest_slot(dir), f.resume = resume_time(dir);
-    for (int i = 0; i < kSlots; i++) {
+    for (int i = 0; i < kCards; i++) {
         std::vector<uint32_t> px;
         int w = 0, h = 0;
-        if (!f.times[size_t(i)].empty() && ntr::read_png(slot_file(dir, i + 1, "png").string(), px, w, h) && w == kW && h == kH * 2)
+        if (!f.times[size_t(i)].empty() && ntr::read_png(slot_file(dir, card_slot(i), "png").string(), px, w, h) && w == kW && h == kH * 2)
             f.pixels[size_t(i)] = std::move(px);
     }
     return f;
@@ -406,6 +413,8 @@ struct Settings {
     ntr::VehicleBinds train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);
     int language = kLangAuto;  // DS firmware language: -1 auto (system locale), 0-5 explicit DS code
     int clock = -1;            // DS clock (Runtime::set_clock): -1 Real (local time), 0-23 today at that hour
+    int autosave = 0;          // minutes of play between autosaves (autosave.hpp; 0: off)
+    int autosave_card = 0;     // States: the autosave chosen in the menu (1-3), not a slot to save to (not kept)
     bool menu_pause = true;    // the game waits while the menu is open (Pause in this menu)
     int mouse = 0;             // where the mouse may go during play (MouseFrame): 0 free, 1 drag, 2 always
     int frame_rate = 0;   // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
@@ -526,6 +535,8 @@ Settings load_settings(const fs::path& p) {
         } else if (k == "lid_key") {
             const int sc = std::atoi(v.c_str());
             if (sc >= 0 && sc < 512) s.buttons.lid_key = sc;
+        } else if (k == "autosave") {
+            s.autosave = ntr::kAutosaveMinutes[ntr::autosave_choice(std::atoi(v.c_str()))];
         } else if (k == "menu_pause") {
             s.menu_pause = v != "0";
         } else if (k == "mouse") {
@@ -610,6 +621,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "zelda_key=" << s.buttons.zelda_key << "\n";
     f << "language=" << language_name(s.language) << "\n";
     f << "clock=" << (s.clock < 0 ? std::string("real") : std::to_string(s.clock)) << "\n";
+    f << "autosave=" << s.autosave << "\n";
     f << "menu_pause=" << (s.menu_pause ? 1 : 0) << "\n";
     f << "mouse=" << (s.mouse == 0 ? "free" : s.mouse == 1 ? "drag" : "lock") << "\n";
 #ifndef __ANDROID__
@@ -982,6 +994,9 @@ public:
     void set_resume(bool continue_at_start, bool resume) { continue_ = continue_at_start, resume_ = resume; }
     void set_start_slot(int slot) { start_slot_ = slot; }  // (Migrate: that slot as soon as the game runs)
     void set_gl(ntr::GlPresenter* gl) { gl_ = gl; }
+    ~Host() override {
+        if (autosave_writer_.joinable()) autosave_writer_.join();  // (its files whole before the program ends)
+    }
 
     // The game was started again (the dev sandbox turned on or off): nothing of the game before is under way.
     void restarted() {
@@ -1840,6 +1855,7 @@ public:
             start_load(slot);
         }
         if (const int slot = s_.state_save.exchange(0)) start_save(slot);
+        autosave_step(frame);
         if (const int slot = s_.state_load.exchange(0)) start_load(slot);
         if (const int want = s_.dev_state_req.exchange(0)) {
             if (want == 1) start_save(kDevSlot);
@@ -2052,7 +2068,7 @@ public:
             // Android, going to the background (where the app may be killed): first the resume state, a frame or
             // two more of the game (not drawn, without input), then the wait below.
             if (!save_slot_) start_save(kResumeSlot);
-            if (save_slot_ == kResumeSlot) {
+            if (save_slot_ == kResumeSlot || ntr::is_autosave(save_slot_)) {  // (an autosave under way: after it)
                 pace();
                 return !s_.quit.load();
             }
@@ -2386,6 +2402,7 @@ public:
             if (state.empty()) return (void)std::fprintf(stderr, "state: no moment for the resume state\n");
         }
         if (resume_pending_) resume_pending_ = false, s_.state_save = kResumeSlot;  // (asked for during this one)
+        if (ntr::is_autosave(slot)) return write_autosave(slot, std::move(state));
         if (state.empty()) return s_.say("Could not save now: try again in a moment");
         if (slot == kDevSlot) return save_dev_state(state);
         // The old continue picture goes before the new state replaces the old one, so a blank frame or a failed
@@ -2410,6 +2427,7 @@ public:
             resume_cleared_ = false;  // (a new one: the next cartridge save makes it old again)
             return (void)std::fprintf(stderr, "state: resume state written (for Continue)\n");
         }
+        autosave_.restart();
         s_.say("Saved to slot " + std::to_string(slot));
     }
 
@@ -2420,6 +2438,7 @@ public:
             std::lock_guard<std::mutex> lock(s_.save_mutex);
             s_.save_backup_pending = true;
         }
+        if (ok) autosave_.restart();
         if (ok) {
             st::hd_text_reset(), st::dialogue::reset(), st::prompt::camera().reset();
             prompt_chooser_.reset(), prompt_ = {};
@@ -2438,6 +2457,7 @@ public:
             why += ". Migrate in the launcher (Settings, Game files) brings its progress over";
 #endif
         if (slot == kResumeSlot) return s_.say(ok ? "Continued from where you left off" : "Could not continue: " + why);
+        if (ntr::is_autosave(slot)) return s_.say(ok ? "Autosave loaded" : "Autosave not loaded: " + why);
         if (slot == kDebugSlot) return s_.say(ok ? "Debug state loaded" : "Debug state not loaded: " + why);
         if (slot == kTestSlot && test_is_dev_)
             return s_.say(ok ? "Dev state " + test_name_ + " loaded" : "Dev state " + test_name_ + " not loaded: " + why);
@@ -2556,6 +2576,42 @@ private:
              }});
     }
 
+    // Autosave (autosave.hpp): counts the time played, and takes a state when one is due.
+    void autosave_step(const ntr::Frame& frame) {
+        if (const int mins = ntr::pad::autosave_minutes.exchange(-1); mins >= 0) autosave_phone_ = mins;
+        int minutes = autosave_phone_;
+        if (minutes < 0) {
+            std::lock_guard<std::mutex> lock(s_.view_mutex);
+            minutes = s_.view.autosave;
+        }
+        if (save_next_ && !save_slot_) start_save(std::exchange(save_next_, 0));
+        const bool input = s_.held.load() || s_.touching.load() || s_.stick_on.load();
+        const bool playing = !s_.paused.load() && !ntr::pad::menu_hold.load() && !ntr::pad::overlay_open.load() &&
+                             !s_.fast_forward.load() && !s_.sandboxed.load() && !save_slot_ && !load_slot_;
+        autosave_every_ = minutes * 60.0;
+        if (autosave_.frame(kFrameSeconds, input, playing, frame.hud_absent < 15, autosave_every_))
+            start_save(ntr::next_autosave(s_.state_dir));
+    }
+
+    // The state taken: its files are written on a thread of their own, so the game does not wait for the disk.
+    void write_autosave(int slot, std::vector<uint8_t> state) {
+        if (state.empty()) return autosave_.failed(autosave_every_);
+        if (autosave_writer_.joinable()) autosave_writer_.join();  // (the last one's, minutes ago)
+        autosave_writer_ = std::thread([this, slot, dir = s_.state_dir, state = std::move(state), thumb = thumb_,
+                                        hd = st::hd_text_save()] {
+            if (!write_file_atomic(slot_file(dir, slot, "state"), state)) return s_.say("Could not write the autosave");
+            if (!thumb.empty()) ntr::write_png(slot_file(dir, slot, "png").string(), thumb.data(), kW, kH * 2);
+            write_file_atomic(slot_file(dir, slot, "hdtext"), hd);
+            const std::time_t now = std::time(nullptr);
+            char when[32] = "saved";
+            if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof when, "%m-%d %H:%M", t);
+            std::ofstream(slot_file(dir, slot, "txt"), std::ios::trunc) << when << "\n";
+            s_.states_version++;
+            std::fprintf(stderr, "state: autosave %d written (%zu KB)\n", slot - ntr::kAutosaveSlot + 1, state.size() / 1024);
+            s_.say("Autosaved");
+        });
+    }
+
     // A save state of the frame being shown: its picture now, the state itself when the game gives a moment.
     void start_save(int slot) {
         if (s_.sandboxed.load() && slot != kDebugSlot && slot != kDevSlot) {  // (a dev state is marked as the sandbox's)
@@ -2565,6 +2621,7 @@ private:
         }
         if (save_slot_) {  // (one at a time; the resume state right after)
             if (slot == kResumeSlot) resume_pending_ = true;
+            else if (ntr::is_autosave(save_slot_)) save_next_ = slot;  // (the player's own is not lost to an autosave)
             return;
         }
         std::vector<uint32_t> pixels;
@@ -3243,7 +3300,7 @@ private:
             }
             if (SlotFiles read; slots_read_.take(read)) {
                 times_ = read.times, latest_slot_ = read.latest, resume_time_ = read.resume;
-                for (int i = 0; i < kSlots; i++)
+                for (int i = 0; i < kCards; i++)
                     if (!read.pixels[size_t(i)].empty()) gl_->set_thumbnail(i, read.pixels[size_t(i)].data());
             }
             // The menu's pictures from the ROM: given to the presenter once (rom_art.hpp).
@@ -3259,7 +3316,7 @@ private:
             }
             menu.open = true;
             ntr::MenuState ms{view.layout, view.gpu, view.scale, view.smooth, view.fps, view.fullscreen, s_.gpu_failed.load(),
-                             view.slot, times_};
+                             view.autosave_card ? kSlots + view.autosave_card : view.slot, times_};
             ms.fps_corner = view.fps_corner;
             ms.resume_time = resume_time_;
             ms.latest_slot = latest_slot_;
@@ -3310,6 +3367,7 @@ private:
             ms.language = view.language;
             ms.clock = view.clock;
             ms.menu_pause = view.menu_pause;
+            ms.autosave = view.autosave;
             ms.mouse = view.mouse;
             ms.dev_tab = view.dev;
             ms.europe = s_.europe;
@@ -3485,6 +3543,11 @@ private:
     int clock_chosen_ = -1;
     ntr::Frame last_{};  // (a copy: the runtime's goes when on_frame returns)
     bool have_last_ = false;
+    ntr::AutoSave autosave_;
+    double autosave_every_ = 0;     // seconds, as last asked
+    int autosave_phone_ = -1;       // the phone's setting (-1: the settings file's, on PC)
+    int save_next_ = 0;             // a slot the player asked for while an autosave was under way
+    std::thread autosave_writer_;
     int save_slot_ = 0, load_slot_ = 0;  // a save or load under way
     std::vector<uint8_t> load_hd_text_;  // the HD text saved beside the state being loaded (st_text.hpp)
     std::string test_name_;  // the developer test state loading (kTestSlot)
@@ -3837,7 +3900,7 @@ private:
     ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
     int thumbs_version_ = -1;  // the slot pictures in gl_, or being read (states_version)
     ntr::Background<SlotFiles> slots_read_;
-    std::array<std::string, kSlots> times_{};
+    std::array<std::string, kCards> times_{};
     std::string resume_time_;  // when the resume state was written ("" none)
 #endif
 };
@@ -5166,7 +5229,8 @@ int main(int argc, char** argv) {
     // The menu: what it shows, and what a key or click in it did.
     auto menu_state = [&] {
         ntr::MenuState ms{settings.layout, settings.gpu, settings.scale, settings.smooth, settings.fps,
-                         settings.fullscreen, shared.gpu_failed.load(), settings.slot, slot_times(shared.state_dir)};
+                         settings.fullscreen, shared.gpu_failed.load(),
+                         settings.autosave_card ? kSlots + settings.autosave_card : settings.slot, slot_times(shared.state_dir)};
         ms.fps_corner = settings.fps_corner;
         ms.resume_time = resume_time(shared.state_dir);
         ms.stick = settings.stick;
@@ -5217,6 +5281,7 @@ int main(int argc, char** argv) {
         ms.language = settings.language;
         ms.clock = settings.clock;
         ms.menu_pause = settings.menu_pause;
+        ms.autosave = settings.autosave;
         ms.mouse = settings.mouse;
         ms.europe = is_europe;
         ms.dev.on = dev;
@@ -5270,7 +5335,10 @@ int main(int argc, char** argv) {
         const bool lang_changed = ms.language != settings.language;
         if (r == ntr::MenuResult::Quit) request_quit();
         settings.layout = ms.layout, settings.gpu = ms.gpu, settings.scale = ms.scale;
-        settings.smooth = ms.smooth, settings.fps = ms.fps, settings.slot = ms.slot;
+        settings.smooth = ms.smooth, settings.fps = ms.fps;
+        // (an autosave chosen in States is not the slot F5 saves to)
+        settings.autosave_card = std::clamp(ms.slot - kSlots, 0, ntr::kAutosaves);
+        if (!settings.autosave_card) settings.slot = ms.slot;
         settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
@@ -5318,6 +5386,7 @@ int main(int argc, char** argv) {
         if (lang_changed) ntr::set_ui_spanish(resolve_language(settings.language, is_europe) == kLangEs);
         settings.clock = ms.clock;
         settings.menu_pause = ms.menu_pause;
+        settings.autosave = ms.autosave;
         settings.mouse = ms.mouse;
         settings.dev = ms.dev_tab;
         if (const bool now = dev_arg || settings.dev; now != dev) {  // (INFO: Developer tab)
@@ -5353,9 +5422,9 @@ int main(int argc, char** argv) {
             if (!testing) save_settings(settings_path, settings);
             shared.say("Language applies on next launch (not Continue)", 5000);
         }
-        if (r == ntr::MenuResult::SaveState) shared.state_save = settings.slot;
+        if (r == ntr::MenuResult::SaveState && !settings.autosave_card) shared.state_save = settings.slot;
         if (r == ntr::MenuResult::LoadState) {  // (back to the game to see it)
-            shared.state_load = settings.slot;
+            shared.state_load = settings.autosave_card ? ntr::kAutosaveSlot + settings.autosave_card - 1 : settings.slot;
             menu.open = false;
         }
         if (r == ntr::MenuResult::Continue) {
@@ -6562,7 +6631,7 @@ int main(int argc, char** argv) {
         }
         ntr::pad::resume_done = shared.resume_done.load();
         if (const int slot = ntr::pad::state_save.exchange(0); slot >= 1 && slot <= kSlots) shared.state_save = slot;
-        if (const int slot = ntr::pad::state_load.exchange(0); slot >= 1 && slot <= kSlots) shared.state_load = slot;
+        if (const int slot = ntr::pad::state_load.exchange(0); (slot >= 1 && slot <= kSlots) || ntr::is_autosave(slot)) shared.state_load = slot;
         if (changed) publish(video);
 
 #ifndef __ANDROID__

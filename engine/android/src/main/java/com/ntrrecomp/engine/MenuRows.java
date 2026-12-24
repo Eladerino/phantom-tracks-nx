@@ -95,6 +95,9 @@ final class MenuRows {
         add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
                 "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
+        add("game.autosave", GAME, MAIN, "", "Autosave", CHOICE,
+                "Keeps a state by itself after this much play. The last three are in States, apart from your slots and "
+                        + "the game's own saves.", false, BOTH_GAMES, "");
         add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
                 "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
                         + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");

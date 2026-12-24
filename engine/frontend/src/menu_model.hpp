@@ -11,6 +11,7 @@
 #include <string>
 #include <vector>
 
+#include "autosave.hpp"
 #include "achievement_view.hpp"
 #include "button_icons.hpp"
 #include "button_map.hpp"
@@ -20,6 +21,7 @@
 namespace ntr {
 
 constexpr int kStateSlots = 12;
+constexpr int kStateCards = kStateSlots + kAutosaves;  // States: the slots, then the autosaves (load only)
 
 // The game the menu is for: the rows only one game has (the ship, the train, the Spirit Flute) follow it.
 enum class MenuGame { PhantomHourglass, SpiritTracks };
@@ -33,8 +35,8 @@ struct MenuState {
     bool fps = false;          // FPS counter
     bool fullscreen = false;
     bool gpu_failed = false;   // the GPU renderer could not start (the game is on the software one)
-    int slot = 1;              // the save state slot chosen (1-12)
-    std::array<std::string, kStateSlots> slot_time{};  // when each slot was saved ("" = empty)
+    int slot = 1;              // the save state slot chosen (1-12; in States also 13-15, an autosave)
+    std::array<std::string, kStateCards> slot_time{};  // when each slot was saved ("" = empty)
     int fps_corner = 1;        // the FPS counter's corner of the picture (0 top left .. 3 bottom right)
     std::string resume_time;   // when the resume state (Continue) was written ("" = none)
     bool stick = false;        // a gamepad's left stick moves Link as an analog stick (else it is the D-pad)
@@ -58,6 +60,7 @@ struct MenuState {
     bool hd_text = false;      // HD vector dialogue text (RocknRoll One TrueType font)
     int mouse = 0;             // where the mouse may go during play (MouseFrame): 0 free, 1 while drawing, 2 on screen
     bool unpaced = false;      // developer option (testing only): no frame limit; not saved
+    int autosave = 0;          // minutes of play between autosaves (kAutosaveMinutes; 0: off)
     bool menu_pause = true;    // the game waits while the menu is open (off: it runs on behind it)
     bool dev_tab = false;      // the DEV tab shown (dev=1 in settings.ini; --dev shows it for one run too)
     bool subtitles = false;    // Top screen dialogue replicated as subtitles on touch screen
@@ -187,7 +190,7 @@ enum MenuRowId {
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
-    kRowVsync,
+    kRowVsync, kRowAutosave,
     kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing,
     kMenuRowCount
 };
