@@ -32,6 +32,7 @@
 #endif
 
 #include "bug_report.hpp"
+#include "build_folder.hpp"
 #include "button_map.hpp"
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
@@ -326,17 +327,23 @@ std::string build_game_core(const ntr::GameDescriptor& g, const fs::path& game_d
             sub_prog = 0;
             const fs::path opt = ntr::pc_opt_dir(game_dir);
             const fs::path gen = opt / "gen";
-            build_err = ntr::build_game_for(g.id, u8(rom_path), u8(assets_dir), u8(mod_path), u8(work_dir), sub_prog,
-                                            u8(gen), false);
+            // (a folder an earlier build left behind holds that version's headers)
+            std::string clang_err = ntr::build_folder::clear(opt);
+            if (clang_err.empty())
+                build_err = ntr::build_game_for(g.id, u8(rom_path), u8(assets_dir), u8(mod_path), u8(work_dir), sub_prog,
+                                                u8(gen), false);
             if (build_err.empty()) {
-                fs::create_directories(opt, ec);
-                fs::rename(assets_dir / "tcc" / "include", opt / "inc", ec);
-                fs::rename(assets_dir / "rt", opt / "rt", ec);
-                using_clang = true;
-                stage = 2;
-                sub_prog = 0;
-                build_err = ntr::pc_clang_build(game_dir, mod_path, sub_prog);
-                if (!build_err.empty()) {
+                if (clang_err.empty()) clang_err = ntr::build_folder::take_headers(assets_dir, opt);
+                if (clang_err.empty()) {
+                    using_clang = true;
+                    stage = 2;
+                    sub_prog = 0;
+                    clang_err = ntr::pc_clang_build(game_dir, mod_path, sub_prog);
+                }
+                if (!clang_err.empty()) {  // (TinyCC: a working, slower game)
+                    std::fprintf(stderr, "clang failed, TinyCC instead: %s\n", clang_err.c_str());
+                    build_err = ntr::unpack_toolchain(u8(assets_dir));  // (take_headers moved the headers TinyCC needs too)
+                    if (!build_err.empty()) return;
                     using_clang = false;
                     stage = 1;
                     sub_prog = 0;
