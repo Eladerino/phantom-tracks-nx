@@ -58,7 +58,7 @@ public final class NativeInput {
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
-    public static native void nativeSetOneCamera(boolean on);
+    public static native void nativeSetOneCamera(boolean single, boolean on);
 
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
@@ -86,12 +86,16 @@ public final class NativeInput {
     public static native void nativeSetChoiceSelect(boolean on);
     /** The game waits between frames while set (the menu open, Pause in this menu on). */
     public static native void nativeSetMenuHold(boolean on);
+    /** Minutes of play between autosaves (0: off). */
+    public static native void nativeSetAutosave(int minutes);
     /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
     public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
     /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
     public static native void nativeSetQuickCycle(boolean on);
+    /** Lock-on (Phantom Hourglass): LT held keeps Link facing the nearest enemy. */
+    public static native void nativeSetLockOn(boolean on);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);
@@ -110,7 +114,7 @@ public final class NativeInput {
     /** Save states: save to slot 1-12 (at the next moment the game allows, within a frame or two), or load one. The
      *  files are files/states/slot-NN.state, .png (both screens) and .txt (when). */
     public static native void nativeSaveState(int slot);
-    public static native void nativeLoadState(int slot);
+    public static native void nativeLoadState(int slot);  // (or an autosave, 90-92: autosave.hpp)
 
     /** Set the hardware renderer (GPU) and its internal resolution. Android requests Compute separately. */
     public static native void nativeSetVideo(boolean gpu, int scale);
@@ -155,8 +159,8 @@ public final class NativeInput {
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
     public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
-    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move), the ZELDA button held,
-    // and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
+    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move, 2 Direct), the ZELDA button
+    // held, and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
     public static native void nativeSetZeldaMove(int mode);
     public static native void nativeSetZeldaKey(boolean held);
     public static native int nativeZeldaHud();
