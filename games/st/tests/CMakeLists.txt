@@ -137,6 +137,14 @@ target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/s
 add_test(NAME shop_select COMMAND test_shop_select)
 
 # The touch menus' selector (frontend/src/menu_select.hpp): OAM boxes, panels by their pieces, the input contract.
+add_executable(test_autosave ${NTR_ENGINE_DIR}/tests/test_autosave.cpp)
+target_include_directories(test_autosave PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME autosave COMMAND test_autosave)
+
+add_executable(test_vsync ${NTR_ENGINE_DIR}/tests/test_vsync.cpp)
+target_include_directories(test_vsync PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME vsync COMMAND test_vsync)
+
 add_executable(test_menu_select ${NTR_ENGINE_DIR}/tests/test_menu_select.cpp)
 target_include_directories(test_menu_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME menu_select COMMAND test_menu_select)
@@ -283,6 +291,18 @@ add_executable(test_st_zelda test_st_zelda.cpp ${NTR_GAME_DIR}/frontend/src/st_z
                ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_st_zelda PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME st_zelda COMMAND test_st_zelda)
+
+# Direct control of her Phantom: the controller (engine/remaster) against a made-up game, and Spirit Tracks' side of it
+# (backends/melonds/src/phantom_zelda_st.cpp) on a made-up memory (no game needed).
+add_executable(test_phantom_control ${NTR_ENGINE_DIR}/tests/test_phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp)
+target_include_directories(test_phantom_control PRIVATE ${NTR_ENGINE_DIR}/remaster/src)
+add_test(NAME phantom_control COMMAND test_phantom_control)
+add_executable(test_phantom_zelda test_phantom_zelda.cpp ${NTR_ENGINE_DIR}/../backends/melonds/src/phantom_zelda_st.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
+               ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_phantom_zelda PRIVATE ${NTR_ENGINE_DIR}/../backends/melonds/src ${NTR_ENGINE_DIR}/remaster/src
+                           ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME phantom_zelda COMMAND test_phantom_zelda)
 
 # The shops for the controller's shop selector (frontend/src/st_shop.hpp): the wares and their places, the buttons, the
 # page arrow.
