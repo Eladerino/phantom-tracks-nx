@@ -29,8 +29,8 @@ LidPulse g_lid_pulse;
 }
 void set_mic_blow(bool on) { g_mic_blow.store(on, std::memory_order_relaxed); }
 void set_render_timing(bool on) { melonDS::FfccRenderTiming = on ? 1 : 0; }
-void set_hud_edge_controls(bool on, bool left_column, int column_in) {
-    melonDS::FfccHudEdgeMid = left_column ? 2 : on ? 1 : 0;
+void set_hud_edge_controls(bool on, int columns, int column_in) {
+    melonDS::FfccHudEdgeMid = columns ? 1 + columns : on ? 1 : 0;
     melonDS::FfccHudColumnIn = column_in;
 }
 void set_no_letterbox(bool on) { melonDS::FfccNoBars = on ? 1 : 0; }

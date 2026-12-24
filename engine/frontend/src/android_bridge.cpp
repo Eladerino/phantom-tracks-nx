@@ -110,6 +110,10 @@ extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JN
     return ntr::pad::vehicle_mode.load();
 }
 
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeShipLeft)(JNIEnv*, jclass) {
+    return ntr::pad::ship_left.load() ? JNI_TRUE : JNI_FALSE;
+}
+
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleZonesOn)(JNIEnv*, jclass) {
     return ntr::pad::vehicle_zones_on.load() ? JNI_TRUE : JNI_FALSE;
 }

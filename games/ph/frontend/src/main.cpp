@@ -913,6 +913,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<bool> picture_map{false};  // a picture on a wall is up (or the map opened from it): the map key is its own
     std::atomic<float> touch_bend{0.0f};  // how much the screen filter bends the frame shown (GlPresenter::screen_bend)
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
@@ -1263,6 +1264,8 @@ public:
         // (a conversation's answers up: the buttons are the choice selector's, the game's)
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
+        const bool left_handed = ph::boat::left_handed(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+        ntr::pad::ship_left.store(left_handed);
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
         // (the fog before the Ghost Ship, the ship steered by hand - ph_minigames.hpp: the stick, the keys and the mouse
         // turn the wheel, not the cannon's sight nor the view; the lever is as ever)
@@ -1296,8 +1299,10 @@ public:
             std::fprintf(stderr, "pad: salvage arm %s (frame %llu)\n", crane_in.active ? "on" : "off", (unsigned long long)f);
         salvage_on_ = crane_in.active;
         // (widescreen: the lever goes to the edge with the HUD; so do fishing's gauge and back arrow, not a message's box)
-        ntr::set_hud_edge_controls(boat_on, ph::warp::current_course() == ph::minigames::kCourseFishing &&
-                                                (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0, gauge_in_);
+        // (Left-handed the gauge is at the right: to that edge, but not under the phone's buttons there.)
+        const bool gauge = ph::warp::current_course() == ph::minigames::kCourseFishing && (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0;
+        const bool phone_buttons = ntr::pad::left_clear.load() > 0 || ntr::pad::top_clear.load() > 0;
+        ntr::set_hud_edge_controls(boat_on, !gauge ? 0 : left_handed && !phone_buttons ? 2 : 1, gauge_in_);
         ntr::set_no_letterbox(fishing_wide_ || one_cam_up_ || single_far_);  // (the catch fills the window; so does the one camera, whose two screens have a bar each)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
@@ -1306,7 +1311,15 @@ public:
         // itself where Link cannot move (the game's screens, a conversation), not in a cutscene (nothing to touch);
         // the right stick brings it up anywhere, a cutscene too.
         const uint32_t pc = rt_->peek32(0x027E0FB8);  // gPlayerControl; +0x7C: Link moves this frame
-        const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0;
+        const uint32_t touch_mode = rt_->peek32(ph::freecam::kUiMode);
+        // (a picture on a wall up close, or the Cyclone Slate, fills the touch screen, and the game still says he moves:
+        // ph_assist.hpp, WallPicture)
+        const bool picture = rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::WallPicture::up(touch_mode);
+        const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0 && !picture;
+        if ((touch_mode != last_touch_mode_ || link_free != last_link_free_) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: touch screen %u -> %u (Link free %d, frame %llu)\n", last_touch_mode_, touch_mode,
+                         int(link_free), (unsigned long long)f);
+        last_touch_mode_ = touch_mode, last_link_free_ = link_free;
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again - not in
         // the temple's hall, where they choose the floor)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free && ph::temple::picker_text().empty(),
@@ -1428,6 +1441,29 @@ public:
                 std::fprintf(stderr, "pad: map in a conversation %s (frame %llu)\n",
                              map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
                              (unsigned long long)f);
+        }
+        bool screen_b = false, screen_map = false;  // (B or the map key went down: the log's line, below)
+        // A picture on a wall, or the slate (ph_assist.hpp, WallPicture): B taps its back arrow, the map key its Map button.
+        {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t objs_seq = 0;
+            if (picture) ph::touch_objs(1, objs, objs_seq);
+            ph::assist::WallPicture::In wi;
+            wi.mode = rt_->peek32(ph::freecam::kGameMode) == 2 ? touch_mode : 0u;
+            wi.objs = &objs;
+            // (Select + Down, or Down without Button actions; and L3 or Tab, the Single layout's "Map")
+            wi.map_key = (pressed & ntr::KeyDown) && ((held & ntr::KeySelect) || (!pad_play && picture));
+            if ((picture || wall_picture_.active()) && s_.single_peek.exchange(false)) wi.map_key = true;
+            wi.busy = message || touching;
+            wi.held = held, wi.pressed = pressed;
+            screen_b = (pressed & ntr::KeyB) != 0, screen_map = wi.map_key;
+            picture_out_ = wall_picture_.step(wi);
+            held &= ~picture_out_.keys, pressed &= ~picture_out_.keys;
+            s_.picture_map = wall_picture_.active();
+            if (ph::padhooks::debug() && picture_out_.touch && !last_picture_touch_)
+                std::fprintf(stderr, "pad: wall picture: tap %d,%d (frame %llu)\n", picture_out_.x, picture_out_.y,
+                             (unsigned long long)f);
+            last_picture_touch_ = picture_out_.touch;
         }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
@@ -1565,7 +1601,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look);
+            ph::set_touch_objs(look || picture || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look);
             sea_objs_ = at_sea || ship_battle;
             {
                 bool paused = false;
@@ -1703,6 +1739,8 @@ public:
         if (scene && s_.choice_select.load()) scene_wait_ = true;
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
+        else if ((pressed & ntr::KeyB) && rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::back_arrow(touch_mode))
+            scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
         // (at sea, CannonAim owns the cannon reticle; pointer_ stays off while boat_rb.valid tells deck from chart)
@@ -1728,7 +1766,7 @@ public:
         gate.right_stick_taken = aiming || boat_on;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && ph::assist::back_arrow(touch_mode));  // (no pointer: keys alone)
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1737,7 +1775,7 @@ public:
                          (unsigned long long)f);
         last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
-        if (crane_in.active || fish.active || wheel_on) pin.needed = pin.can_summon = false;
+        if (crane_in.active || fish.active || wheel_on) pin.needed = pin.can_summon = pin.back_only = false;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
@@ -1769,6 +1807,7 @@ public:
         const bool was_pointing = pointer_.shown();
         const ph::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
+        if (pin.back_only && !pin.item) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && ph::padhooks::debug())
@@ -1790,8 +1829,17 @@ public:
         // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
         if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
+        if ((screen_b || screen_map) && rt_->peek32(ph::freecam::kGameMode) == 2 && touch_mode != 1) {  // (for a player's log: input_mode.hpp)
+            ntr::ScreenPress sp;
+            sp.b = screen_b, sp.map = screen_map, sp.screen = int(touch_mode), sp.link_free = link_free;
+            sp.pad = s_.pad_connected.load(), sp.pointer = pointing, sp.controls = mode, sp.stylus = int(vstylus), sp.finger = touching;
+            sp.tap = !touching && (picture_out_.touch || (pt.on && pt.is_ds));
+            sp.x = picture_out_.touch ? picture_out_.x : pt.x, sp.y = picture_out_.touch ? picture_out_.y : pt.y;
+            std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
+        }
         if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
             touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
+        if (picture_out_.touch && !touching) touching = true, tx = picture_out_.x, ty = picture_out_.y;  // (DS pixels)
         if (live) {
             // (the left stick or the direction keys move the arm; the right stick, the triggers or up and down set its speed)
             const auto key = [&](uint32_t less, uint32_t more) { return float((crane_held & more) != 0) - float((crane_held & less) != 0); };
@@ -1866,7 +1914,7 @@ public:
                 }
             }
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
-            s_.cannon_controls = boat_rb.lever ? 1 : 0;
+            s_.cannon_controls = boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0;
             s_.cannon_active = cout.active || wheel_on;  // (at the wheel too the mouse's press on the view is not the stylus)
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
             if (ph::padhooks::debug() && cout.fire_pressed)
@@ -1928,7 +1976,13 @@ public:
             on_boat_ = boat_going_ = false;
         }
         if (free_sea) free_sail(f, boat_on, boat_rb, sea_chart, sea_in, player_touch, touching, tx, ty);
-        else if (free_map_ >= 0) helm_.release(), launch_.cancel(), reverse_.reset(), way_.clear(), free_map_ = -1, free_resume_ = 0, free_auto_ = false;
+        else if (free_map_ >= 0) {
+            if (helm_.engaged() || launch_.busy())
+                std::fprintf(stderr, "sail: ended (at sea %d, wheel %d, setting %d, course %d; frame %llu)\n", int(at_sea),
+                             int(wheel_seen), int(s_.free_sailing.load()), ph::warp::current_course(), (unsigned long long)f);
+            helm_.release(), launch_.cancel(), reverse_.reset(), way_.clear();
+            free_map_ = -1, free_resume_ = 0, free_auto_ = launch_was_ = helm_logged_ = false;
+        }
         ntr::Touch stick_touch;
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
@@ -2754,12 +2808,25 @@ private:
             }
         }
         const bool was = launch_.busy();
+        const bool asked = was && !launch_was_;
         const ntr::TouchPoint pen =
             launch_.step({deck, chart, lever, ship, helm_.course(), player && !seq_.busy(), water});
         if (pen.on && !touching) touching = true, tx = pen.x, ty = pen.y;
         if (was && !launch_.busy() && ph::padhooks::debug())
             std::fprintf(stderr, "sail: set off %s (lever %d chart %d deck %d, frame %llu)\n", lever ? "yes" : "no",
                          int(lever), int(chart), int(deck), (unsigned long long)f);
+        // (always in the log, a line or two a trip: a ship that stops where its short line ends never got the helm - why)
+        const auto sail_log = [&](const char* what) {
+            std::fprintf(stderr,
+                         "sail: %s (sea %d at %.0f,%.0f; route %d %d/%d; lever %d/%d%s; deck %d chart %d camera %d; touched %d at "
+                         "%d,%d; LT %.2f RT %.2f stick %.2f,%.2f; input %s; frame %llu)\n",
+                         what, sea, double(ship.x), double(ship.y), int(route.ok), route.next, route.last, int(rb.lever),
+                         int(rb.going), rb.left ? " left" : "", int(deck), int(chart), int(cam_ok), int(player), tx, ty,
+                         double(vraw_.lt), double(vraw_.rt), double(vraw_.lx), double(vraw_.ly),
+                         ntr::input_mode_name(last_input_mode_), (unsigned long long)f);
+        };
+        if (asked) sail_log("setting off");
+        if (was && !launch_.busy()) sail_log(lever ? "set off, the helm takes over" : "setting off FAILED");
         if (launch_.started()) {
             if (way_.empty()) helm_.engage();
             else free_auto_ = ph::sailing::write_route(route, way_.data(), int(way_.size()), poke);
@@ -2787,6 +2854,10 @@ private:
         const ph::sailing::Helm::Out out = helm_.step(
             {lever && route.ok, back.move ? 0 : in.steer_x, back.move ? 0 : in.steer_y, ship, view, in.cam_dx != 0 || in.cam_dy != 0, free_auto_});
         if (helm_.engaged()) free_auto_ = false;
+        launch_was_ = launch_.busy();
+        // (not while it backs up: there the helm comes and goes with the stick)
+        if (!back.move && helm_.engaged() != helm_logged_)
+            helm_logged_ = helm_.engaged(), sail_log(helm_logged_ ? "helm on" : "helm off");
         if (out.steer) ph::sailing::write_route(route, out.route, ph::sailing::Helm::kPoints, poke);
         if (out.turn_view && cam_ok) ph::sailing::turn_camera(cam, out.view, peek, poke);
         if (ph::padhooks::debug() && f % 15 == 0)
@@ -3264,7 +3335,8 @@ private:
             one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
-            if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
+            if (s_.picture_map.load()) sf.peek = false;  // (the map key is the wall picture's: ph_assist.hpp)
+            else if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
             const ntr::SingleScene scene = ntr::single_scene(sf);
             if (scene != single_scene_ && ph::padhooks::debug())
                 std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
@@ -3305,8 +3377,10 @@ private:
             const bool sea_talk = at_sea && (single_message_ || map_message_.on()) && field_ui && !hud_missing(frame) && !message_.shown;
             const bool map_ok = (hud_ok || sea_talk) && view.minimap && !message_.empty;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
+            // (Left-handed, the hearts are in that corner at sea: the minimap stays under them, as on land.)
+            const bool corner_free = at_sea && !ntr::pad::ship_left.load();
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
-                                                at_sea);
+                                                corner_free);
             // Dragged before: where the player put it, not the scene corner (minimap.hpp, PlacedMap).
             single_.mini = ntr::PlacedMap::rect(view.single_map_place, single_.mini, float(w), float(h),
                                                 ntr::kSingleMapAspect);
@@ -4209,6 +4283,7 @@ private:
     int free_resume_ = 0;   // frames left to sail on after changing seas
     bool free_rt_ = false;  // RT was down (the chart: set off)
     bool free_auto_ = false;  // the autopilot's route is under way
+    bool launch_was_ = false, helm_logged_ = false;  // as the log last had them (free_sail)
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
     bool cannon_shown_ = false;
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
@@ -4225,6 +4300,9 @@ private:
     ntr::prompt::Bubble prompt_bubble_;
     bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
     ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
+    ph::assist::WallPicture wall_picture_;       // a picture on a wall, up close
+    ph::assist::WallPicture::Out picture_out_;
+    bool last_picture_touch_ = false;
     ph::assist::MapInTalk::Out map_talk_out_;  // ... this frame
     void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
         s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
@@ -4334,6 +4412,8 @@ private:
     int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    uint32_t last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
+    bool last_link_free_ = false;
     bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
@@ -7407,7 +7487,7 @@ int main(int argc, char** argv) {
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
             const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0);
+            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
             if (single_now && !control) {
                 int x = 0, y = 0;
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);

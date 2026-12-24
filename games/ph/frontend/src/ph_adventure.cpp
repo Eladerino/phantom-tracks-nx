@@ -199,8 +199,9 @@ void Menu::move(int dir, bool at_sea) {
     } else if (tab_ == Tab::Travel) {
         c = ntr::travel::move(travel_, c, dir);
     } else if (const int n = buttons_on(tab_); n > 1) {
-        if (tab_ == Tab::Saves && (dir == 1 || dir == 2)) dir += 2;  // (one under the other)
-        if (dir == 3) c = (c + n - 1) % n;
+        if (tab_ == Tab::Saves) {  // (one under the other, no way round: held, it stays at the end)
+            c = dir == 1 || dir == 3 ? 0 : n - 1;
+        } else if (dir == 3) c = (c + n - 1) % n;
         else if (dir == 4) c = (c + 1) % n;
     }
 }

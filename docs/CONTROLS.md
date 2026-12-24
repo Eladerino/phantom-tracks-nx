@@ -131,7 +131,7 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
   Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
-- **Off:** never. Screens without a button scheme then need touch or the mouse.
+- **Off:** never. Screens without a button scheme then need touch or the mouse, but B still taps the back arrow.
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
@@ -150,7 +150,8 @@ The optional action prompt (off by default) only labels what A will do. It chang
 
 Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once. The Shooting Range in
 Phantom Hourglass, and the Whip Race and the Pirate Hideout in Spirit Tracks, put the item in your hands: there you aim
-and use it straight away, without L or R. Those three fill the window whatever the Screen setting but Both, and
+and use it straight away, without L or R. (In the Whip Race the game puts the whip away on each ledge: hold L or R
+there, or tap its button, to take it out again.) Those three fill the window whatever the Screen setting but Both, and
 with the mouse you can click a target anywhere in the picture.
 
 - **Use:** RT, A, or left mouse button
@@ -229,6 +230,8 @@ side. It stops before land, rocks, a harbour or the edge of the sea. Let go and 
 On the chart, click a harbour's anchor, or go between them with D-pad Left and Right and press A, and the ship sails
 there by itself, round land and rocks. Push the stick to take over. You can still draw your own route from the ship.
 
+The game's own Hand Setting (Options on its file screen) may be right- or left-handed: the lever moves to that side.
+
 On a phone with a wide picture, the on-screen A B X Y, Start and Select step aside at sea where they would cover the
 Go / Stop lever, Route or Menu.
 
@@ -254,6 +257,13 @@ stylus does. On releases other than USA and Europe the mouse and the pointer sta
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
+
+A picture on a wall (Phantom Hourglass: the numbered map in the Temple of Fire, the smith's Triforce, the sun crest's
+tablet) and the Cyclone Slate fill the touch screen: B goes back to play, and the map button (Select + Down, or L3 or
+Tab in the Single layout) does what their green Map or Sea Chart button does. There the map button, or B, goes back to
+the picture or the slate. This works with every Controls and Virtual stylus setting. If a screen does not close,
+log.txt has a line starting "screen:" for each B or map press there, saying what it was taken for.
+
 The salvage arm: the left stick, the D-pad or Left and Right move it along, and it stays where you leave it. The right
 stick or Up and Down set its speed (up slower, down faster), as do LT (slower) and RT (faster). B is the Back button, and
 the mouse can drag the lever. The arm's view under water fills the window.
@@ -313,6 +323,9 @@ then Left and Right choose GO! or CANCEL, A answers, and B cancels. The edges of
 next realm, are stops too. Only stations the map already shows are offered. The left stick still moves the pointer
 freely, to draw by hand with A held. With no controller the arrow keys do the same. By finger or mouse, tap or click a
 station and its route is drawn; drawing by hand works as always.
+
+The rail map and the Collection with its pages (stamp book, letters, treasure, train parts), opened from the train, are
+left with B, a page at a time.
 
 ### Spirit Flute
 
