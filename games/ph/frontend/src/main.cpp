@@ -795,6 +795,7 @@ struct Shared {
     std::atomic<bool> touching{false};
     std::atomic<int> touch_x{0}, touch_y{0};
     std::atomic<float> refresh_hz{0};  // the monitor the window is on (the main thread asks; 0: not known)
+    std::atomic<bool> window_focus{false};  // the window has the player's input (as often)
     std::atomic<bool> fast_forward{false};
     std::atomic<bool> range_cam{false};     // the Shooting Range shown as one picture
     std::atomic<bool> join_screens{false};  // two-screen 3D joined (ffcc_join_screens): a test, off by default
@@ -3643,8 +3644,10 @@ private:
         const uint64_t drawn = SDL_GetTicks();
         // VSync: on or off as the menu has it, and off while the game runs free of the clock.
         const double refresh = s_.refresh_hz.load();
-        gl_->set_vsync(ntr::vsync_waits(view.vsync, runs_free() || s_.debug_speed.load() != 0, refresh));
         swaps_.set_refresh(refresh);
+        gl_->set_vsync(swap_watch_.waits(ntr::vsync_waits(view.vsync, runs_free() || s_.debug_speed.load() != 0, refresh),
+                                         s_.window_focus.load(), gl_->last_swap_ms() / 1000.0, 1.0 / swaps_.hz(),
+                                         seconds(std::chrono::steady_clock::now())));
         if (gl_->vsync()) swaps_.shown(seconds(std::chrono::steady_clock::now()));
         gl_->end();
         // (a picture that held the game up: which part of it did)
@@ -3765,6 +3768,7 @@ private:
     }
 
     ntr::SwapBudget swaps_;  // VSync: the pictures the monitor has room for
+    ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
     int audio_sent_ = 100;
@@ -5964,6 +5968,7 @@ int main(int argc, char** argv) {
             refresh_check = now + 500;
             const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
             shared.refresh_hz = mode ? mode->refresh_rate : 0.0f;
+            shared.window_focus = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
         }
 #ifndef __ANDROID__
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));

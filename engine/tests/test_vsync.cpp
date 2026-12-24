@@ -56,6 +56,27 @@ int main() {
     CHECK(run(120, 120).rate > 119 && run(240, 240).rate > 238);  // the full rate where the monitor has it
     CHECK(run(144, 144).rate > 135 && run(165, 165).rate > 155);
 
+    {  // A covered window: every picture waits two refreshes. Given up at once, and back with the player.
+        ntr::SwapWatch w;
+        constexpr double P = 1 / 60.0;
+        double t = 0;
+        int waited = 0;
+        const auto step = [&](bool want, bool focus, double took) {
+            const bool on = w.waits(want, focus, took, P, t += P);
+            return waited += on, on;
+        };
+        for (int i = 0; i < 600; i++) CHECK(step(true, true, 0.016));  // (an ordinary wait: up to a refresh)
+        for (int i = 0; i < 600; i++) CHECK(step(true, true, i % 3 ? 0.016 : 0.030));  // (a late one now and then)
+        waited = 0;
+        for (int i = 0; i < 3600; i++) step(true, false, 0.0312);
+        CHECK(waited < 8 && waited > 0);
+        CHECK(step(true, true, 0.0005));  // the player is back
+        waited = 0;
+        for (int i = 0; i < 3600; i++) step(true, true, 0.0312);  // in the window, but it never gets better
+        CHECK(waited > 6 && waited <= 6 * 7);
+        CHECK(!step(false, true, 0.0312) && step(true, true, 0.0312));  // turned off and on again: from the start
+    }
+
     if (failures) return std::fprintf(stderr, "%d failed\n", failures), 1;
     std::puts("vsync: ok");
     return 0;

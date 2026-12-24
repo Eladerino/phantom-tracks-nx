@@ -19,6 +19,33 @@ inline bool vsync_waits(bool setting, bool runs_free, double refresh) {
 #endif
 }
 
+// A window that is covered, minimised or off the screen may be made to wait two refreshes or more for every picture,
+// which would drag the game and its sound down with it. Several such waits in a row: no waiting until the player comes
+// back to the window, or, in the window all along, for a while.
+class SwapWatch {
+public:
+    static constexpr int kLong = 6;       // waits in a row
+    static constexpr double kHold = 10;   // seconds
+
+    // Before each picture: does it wait? `want`: vsync_waits; `last`: how long the last one took to hand over, and
+    // `period` the monitor's refresh, in seconds; `focus`: the window has the player's input.
+    bool waits(bool want, bool focus, double last, double period, double now) {
+        const bool back = focus && !focus_;
+        focus_ = focus;
+        if (!want) return held_ = waited_ = false, long_ = 0, false;
+        if (held_ && (back || (focus && now >= until_))) held_ = waited_ = false, long_ = 0;
+        if (held_) return false;
+        long_ = waited_ && last > std::max(1.5 * period, 0.012) ? long_ + 1 : 0;
+        if (long_ >= kLong) return held_ = true, until_ = now + kHold, false;
+        return waited_ = true;
+    }
+
+private:
+    bool held_ = false, waited_ = false, focus_ = false;
+    int long_ = 0;
+    double until_ = 0;
+};
+
 // The pictures between two game frames (3D frame rate 120 to 240) while the swap waits: a monitor takes only so many,
 // and one too many would hold up the game's next frame. Times in seconds, on any one clock.
 class SwapBudget {
