@@ -75,7 +75,7 @@ keys.
 | Y held + direction | Walk |
 | A | What the action prompt says: talk, look, pick up, throw, climb, or attack in front. Also the next page of dialogue |
 | A + direction | The same when there is something to act on that way; else, or with an enemy near, roll that way |
-| A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B puts it down at Link's feet (a pot can still break) |
+| A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B drops it at his feet (a pot breaks, as it does with the stylus) |
 | B | Sword swing (wide slash in Phantom Hourglass) |
 | B + direction | The other swing (long slash in Phantom Hourglass) |
 | X, or Y + B | Spin attack |
