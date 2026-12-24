@@ -65,6 +65,15 @@ public:
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // The same picture as a framed panel (LinkFarore's single.c, framed): rounded corners, a dark rim, a soft shadow, at
+    // `alpha`; `unit` the window's height, which the rim and the corners are sized by. No screen filter on it.
+    void framed_screen(const ntr::Frame& frame, int layer, const Rect& where, float unit, float alpha, bool wide = false,
+                       bool held = false, float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // The same picture's middle in a round glass of `where`'s height (his single.c: Crayk's eye), rim and shadow with it.
+    void round_glass(const ntr::Frame& frame, int layer, const Rect& where, float unit, bool wide, bool held);
+    // The same picture out of focus and darkened to `light` (0..1), over all of `where`, behind a panel (his
+    // backdrop_blur: 32 x 24 samples spread out). Black with the software renderer.
+    void backdrop(const ntr::Frame& frame, int layer, const Rect& where, float light, bool wide = false, bool held = false);
     // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
     // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
     // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,
@@ -204,6 +213,11 @@ private:
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
     int held_w_ = 0, held_h_ = 0;
+    static constexpr int kBlurSteps = 4;
+    unsigned blur_tex_[kBlurSteps] = {};  // backdrop()'s, each half the one before
+    struct {
+        float radius = 0, alpha = 0;
+    } round_;  // (framed_screen: the next screen() with rounded corners at this alpha)
     unsigned kept_tex_ = 0;  // keep_screen()'s copy
     int kept_w_ = 0, kept_h_ = 0;
     float hd_atlas_px_ = 0.0f;

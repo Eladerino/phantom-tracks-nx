@@ -43,6 +43,11 @@ enum class SingleScene {
                 // view widened to take in both (the seam camera, ntr/seam_camera.h), each screen's 2D where that screen
                 // sits in it (views.top / .bottom; drawn by the frontend from layer renders)
     Catch,      // Phantom Hourglass's fishing, a fish held up: the touch screen's view alone over the window (FishView)
+    Opening,    // Phantom Hourglass's opening at sea (two shots that do not continue each other): the touch screen's alone
+                // over the window, seen from a little further off (single_fixed_view)
+    Eye,        // Crayk's fight: the arena (the touch screen) over the window, what he sees (the top screen) in a round
+                // glass at the right edge (`mini`)
+    EyeIntro,   // ...his entrance, which the top screen's camera shows: that screen alone over the window
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -61,6 +66,8 @@ struct SingleFrame {
     bool one_camera = false;  // two-screen 3D may be drawn as one picture (the setting, a GL renderer, no scene of its
                               // own: the frontend's test)
     bool fish_catch = false;  // Phantom Hourglass's fishing: Link is shown on the deck (FishView)
+    bool opening = false;     // Phantom Hourglass's opening at sea, before the title (a GL renderer)
+    int eye = 0;              // Crayk's lair: 1 his entrance, 2 the fight (EyeScene), 0 not there
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -76,6 +83,8 @@ inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.file_select) return SingleScene::FileSelect;
     if (f.shop) return SingleScene::Shop;
     if (f.dual_3d && f.fish_catch) return SingleScene::Catch;
+    if (f.dual_3d && f.opening) return SingleScene::Opening;
+    if (f.dual_3d && f.eye) return f.eye == 1 ? SingleScene::EyeIntro : SingleScene::Eye;
     if (f.dual_3d) return f.one_camera ? SingleScene::OneCamera : SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
@@ -102,6 +111,9 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Shop: return "shop";
         case SingleScene::Catch: return "catch";
         case SingleScene::OneCamera: return "one camera";
+        case SingleScene::Opening: return "opening";
+        case SingleScene::Eye: return "eye";
+        case SingleScene::EyeIntro: return "eye (entrance)";
     }
     return "?";
 }
@@ -192,6 +204,14 @@ private:
     int at_ = 0;
     float s_ = SeamView{}.s, cy_ = SeamView{}.cy;
 };
+// The scenes shown from one screen's camera alone, a little further off so that a window that is wide does not cut what
+// the DS screen showed (LinkFarore's single.c, g_3d_zoom): the opening at sea 1.35 times, the title 1.5 (the logo with
+// sky round it, room for the words). False: `scene` is not one of them.
+inline bool single_fixed_view(SingleScene scene, SeamView& v) {
+    if (scene == SingleScene::Opening) return v.s = 1.35f, v.cy = 0.0f, v.k = 1, true;
+    if (scene == SingleScene::Title) return v.s = 1.5f, v.cy = 0.0f, v.k = 0, true;
+    return false;
+}
 // Where DS screen `screen` (0 top, 1 touch; its whole `width` DS pixels, the wide sides included) is in the seam
 // camera's picture `p` (`width` x 192 DS pixels shown at p), if the two screens' views are one camera: the other screen
 // continues it 2 clip units (one screen height) further on.
@@ -309,10 +329,17 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.picture = {0, 0, win_w, win_h};
             s.custom = true;
             break;
-        case SingleScene::Peek:
-            s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
-            s.picture = s.views.top;
+        case SingleScene::Peek: {
+            // (his big map, single.c minimap(big): 80% of the height, in the middle, over the darkened scene, which
+            // goes on under it)
+            s.views = compute_views(win_w, win_h, Layout::Bottom, false, wide_extra, wide_layer);
+            s.picture = s.views.bottom;
+            const float h = std::max(0.0f, std::min(win_h * 0.80f, win_w * 0.94f / kSingleMapAspect));
+            const float w = h * kSingleMapAspect;
+            s.mini = {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
+            s.mini_shown = true;
             break;
+        }
         case SingleScene::Catch: {
             // (the window's height, the sides beyond it cut off; never the middle 256 pixels)
             const float w = 256.0f + 2.0f * float(wide_extra);
@@ -320,6 +347,23 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.views.bottom_shown = true;
             s.views.bottom = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
             s.picture = s.views.bottom;
+            break;
+        }
+        case SingleScene::Opening:
+        case SingleScene::Eye:
+        case SingleScene::EyeIntro: {
+            // (one screen's wide picture covering the window; in the fight the touch screen's whole height, its HUD in it)
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float fit = win_h / 192.0f, cover = std::max(fit, win_w / w);
+            const float sc = std::max(0.0f, scene == SingleScene::Eye ? std::min(fit, win_w / 256.0f) : cover);
+            const Rect r{(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            s.views.bottom = r, s.views.bottom_shown = true;
+            if (scene == SingleScene::EyeIntro) s.views.top = r, s.views.top_shown = true, s.touch_unseen = true;
+            s.picture = r;
+            if (scene == SingleScene::Eye) {  // (under the item icon and its "Put Away": his single.c)
+                const float d = win_h * 0.40f;
+                s.mini = {std::min(win_w, r.x + r.w) - d - win_h * 0.035f, win_h * 0.36f, d, d};
+            }
             break;
         }
         case SingleScene::Stitched:
@@ -354,16 +398,16 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
         }
         case SingleScene::Map: {
             // The map at full height on the left (at least a quarter of the width left for the column); the 3D framed
-            // in the column to its right, centred.
+            // in the column to its right, near the top (his single.c: 0.025 of the height at its sides, 0.04 over it).
             const float sc = std::max(0.0f, std::min(win_h / 192.0f, 0.75f * win_w / touch_w));
             const float mw = touch_w * sc, mh = 192.0f * sc;
             Views& v = s.views;
             v.bottom_shown = v.top_shown = true;
             v.bottom = {0, (win_h - mh) / 2, mw, mh};
-            const float col = win_w - mw, gap = std::min(col, win_h) * 0.06f;
-            const float cs = std::max(0.0f, std::min((col - 2 * gap) / top_w, (win_h - 2 * gap) / 192.0f));
-            const float tw = top_w * cs, th = 192.0f * cs;
-            v.top = {mw + (col - tw) / 2, (win_h - th) / 2, tw, th};
+            const float col = win_w - mw, gap = std::min(col * 0.06f, win_h * 0.025f);
+            const float cs = std::max(0.0f, std::min((col - 2 * gap) / 256.0f, (win_h - 2 * gap) / 192.0f));
+            const float tw = 256.0f * cs, th = 192.0f * cs;  // (the DS's own 256 pixels, so it is as tall as it can be)
+            v.top = {mw + (col - tw) / 2, std::min(win_h * 0.04f, (win_h - th) / 2), tw, th};
             s.picture = {0, 0, win_w, win_h};
             s.framed = true;
             break;
@@ -385,6 +429,30 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
     }
     return s;
 }
+
+// How strongly the corner map shows (his single.c, single_compose: g_mini_fade): it lets Link be seen when he is under it
+// (or what the action prompt points at), and is out of the way while the player aims or answers over it; each eased.
+class MiniMapFade {
+public:
+    enum Over { Clear, Under, Aside };
+    static constexpr float kFull = 235.0f / 256.0f, kUnder = 0.18f, kEase = 0.18f;
+    float frame(Over over) {
+        const float want = over == Aside ? 0.0f : over == Under ? kUnder : 1.0f;
+        now_ += (want - now_) * kEase;
+        if (std::abs(want - now_) < 0.01f) now_ = want;
+        return now_ * kFull;
+    }
+    float now() const { return now_ * kFull; }
+    // Whether the window point (x, y), a thing on the scene, is hidden by the map at `mini` (`unit` the window's height;
+    // `above`, `below`: how far over and under the map it still counts, in its own reach).
+    static bool hides(const Rect& mini, float unit, float x, float y, float above, float below) {
+        const float m = unit * 0.06f;
+        return x > mini.x - m && x < mini.x + mini.w + m && y > mini.y - m * above && y < mini.y + mini.h + m * below;
+    }
+
+private:
+    float now_ = 1.0f;
+};
 
 // The message box over the field (his single.c): `w` x `h` DS pixels (its mirrored rows included), at the top of the
 // picture, a little under reading size (0.8 of the picture's DS scale), at most 62% of its width, centred.
@@ -592,6 +660,26 @@ public:
 private:
     bool now_ = false;
     int run_ = 0;
+};
+
+// Crayk's lair (LinkFarore's single.c, single_compose's "two views"): his entrance is told by the top screen, whole; the
+// fight begins when that screen's camera comes down to his eye, or Link is the player's, and lasts through short losses
+// of control.
+class EyeScene {
+public:
+    // Once a game frame in his lair -> SingleFrame::eye. `room`: a new visit starts over; `control`: the player has
+    // Link; `eye_height`: the top screen's camera, in world units over the floor.
+    int frame(int room, bool control, float eye_height) {
+        if (room != room_) room_ = room, since_ = kLong;
+        since_ = control ? 0 : std::min(since_ + 1, kLong);
+        return now_ = eye_height < 5.0f || since_ < 240 ? 2 : 1;
+    }
+    int now() const { return now_; }
+    void reset() { room_ = -1, since_ = kLong, now_ = 1; }
+
+private:
+    static constexpr int kLong = 1 << 20;
+    int room_ = -1, since_ = kLong, now_ = 1;
 };
 
 // Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:

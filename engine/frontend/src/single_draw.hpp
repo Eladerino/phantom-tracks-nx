@@ -37,11 +37,12 @@ struct SingleMessage {
     MessageBoxFinder finder;
     MessageBoxCut cut;
     bool shown = false;
+    bool empty = false;  // that screen shows nothing (a boss's lair before the fight): no map
     // Once a game frame, in the Field scene: asks for the other screen's picture (2D, no backdrop, read back) and looks
     // for a message in the one this frame brought. Outside Field (or software renderer) none.
     void update(LayerWants& wants, const Frame& frame, bool field, bool count_game_frame) {
         if (!field || !frame.gl_texture) {
-            shown = false;
+            shown = empty = false;
             return;
         }
         job = LayerJob{engine_of_screen(0, frame.wide_layer), LayerJob::ALL, false, false, true};
@@ -50,7 +51,9 @@ struct SingleMessage {
         int width = 0;
         const uint32_t* px = find_layer_pixels(frame, job, &width);
         shown = false;
-        if (px && classify_top(px, width) == TopKind::Text) {
+        const TopKind kind = px ? classify_top(px, width) : TopKind::Picture;
+        if (px) empty = kind == TopKind::Empty;
+        if (px && kind == TopKind::Text) {
             int first = -1, last = -1;
             hd_text_rows(0, &first, &last);
             cut = finder.find(px, width, first, last);
@@ -124,11 +127,11 @@ inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect
 // screen's HD text placed on the whole screen and kept to the part shown (single_map_screen_rect). `subtitles`:
 // its dialogue is on the touch screen, so its white box is taken out of the minimap (hide_relocated_boxes) and
 // not lettered there; without that picture the box is lettered rather than left empty.
-inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool subtitles) {
-    const float b = std::max(2.0f, r.h * 0.025f);
-    gl.fill({r.x - b - 1, r.y - b - 1, r.w + 2 * b + 2, r.h + 2 * b + 2}, 0xC0000000);
-    gl.fill({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, 0xFFD8C8A0);
-    gl.screen(frame, 0, r, true, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1);
+// `unit`: the window's height; `alpha`: see MiniMapFade.
+inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool subtitles, float unit,
+                                float alpha) {
+    gl.framed_screen(frame, 0, r, unit, alpha, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1);
+    if (alpha < 0.5f) return;  // (its labels are not faded)
     const Rect whole = single_map_screen_rect(r);
     if (!(subtitles && hide_relocated_boxes(gl, frame, whole, true, &r)))
         gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
@@ -642,6 +645,29 @@ public:
         if (fade < 1.0f)
             gl.fill(s.picture, (uint32_t(std::clamp(1.0f - fade, 0.0f, 1.0f) * 255.0f) << 24) |
                                    (white ? 0xFFFFFFu : 0u));
+        return true;
+    }
+
+    // One screen's camera from a little further off (single_fixed_view): its 3D over s.picture and, with `flat`, engine
+    // A's 2D on the top screen (the title's logo) where that screen is in it. False as draw.
+    bool draw_view(GlPresenter& gl, const Frame& f, const SingleViews& s, const SeamView& v, bool smooth, bool flat) {
+        const int i3d = find_layer(f, k3d_);
+        const Rect& p = s.views.bottom;
+        if (i3d < 0 || p.w <= 0) return false;
+        gl.fill(p, 0xFF000000u);
+        gl.layer(f, i3d, p, smooth, true);
+        if (HeldScreens2D::Picture& q = held_.at(0, 0); flat && q.width > 0) {
+            const float width = 256.0f + 2.0f * float(f.wide_extra);
+            const Rect r = seam_screen_rect(p, width, v, 0);
+            const float side = (width - float(q.width)) * 0.5f / width;
+            gl.image(0, q.dirty ? q.px.data() : nullptr, q.width, 192,
+                     {r.x + r.w * side, r.y, r.w * float(q.width) / width, r.h}, smooth);
+            q.dirty = false;
+        }
+        bool white = false;
+        const float fade = master_fade(f, 0, &white);
+        if (fade < 1.0f)
+            gl.fill(p, (uint32_t(std::clamp(1.0f - fade, 0.0f, 1.0f) * 255.0f) << 24) | (white ? 0xFFFFFFu : 0u));
         return true;
     }
 

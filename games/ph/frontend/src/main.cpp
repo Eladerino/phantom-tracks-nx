@@ -1396,6 +1396,7 @@ public:
         // (touch-screen mode 54) gets a guide while the controller's pointer is up.
         prompt_ = {};
         draw_panel_ = false;
+        link_seen_ = false;
         if (!s_.europe) {
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
             types_.frame(peek);
@@ -1406,9 +1407,9 @@ public:
                 // (the way the stick steers Link in the world: the free camera's turn in it)
                 float way_x = float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f, way_z = float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f;
                 ph::freecam::turn_stick(way_x, way_z, ph::freecam::applied_yaw());
-                const ph::prompt::Shown sh = chooser_.frame(peek, types_, way_x, way_z,
-                                                            ph::freecam::active_camera(peek, ph::freecam::camera_table(s_.europe)),
-                                                            s_.pad_play.load());
+                const uint32_t scene_cam = ph::freecam::active_camera(peek, ph::freecam::camera_table(s_.europe));
+                const ph::prompt::Shown sh = chooser_.frame(peek, types_, way_x, way_z, scene_cam, s_.pad_play.load());
+                link_seen_ = ph::prompt::link_at(peek, scene_cam, link_at_[0], link_at_[1]);
                 if (sh.on && (s_.action_prompt.load() || sh.map_type == ph::prompt::kNumberSign)) prompt_ = sh;
             } else {
                 chooser_.reset();
@@ -3045,7 +3046,10 @@ private:
             // window (LinkFarore's title view). The logo is engine A's 2D layers on the top screen: asked for each frame
             // (read back later, so judged when engine A was on top in the frame it is of), seen when it covers a part of
             // the screen, not none of it nor all of it (a fade). Until then, and after it, the stitched view.
-            if (mode == 1 && dual_3d_ && frame.gl_texture) {
+            // (the opening and the title are the course demo_title, in play as far as the mode says)
+            const char* const course_here = ph::warp::course_name(ph::warp::current_course());
+            const bool title_course = course_here && std::strcmp(course_here, "demo_title") == 0;
+            if ((mode == 1 || title_course) && dual_3d_ && frame.gl_texture) {
                 const ntr::LayerJob logo{0, ntr::LayerJob::BG1 | ntr::LayerJob::BG2 | ntr::LayerJob::BG3 | ntr::LayerJob::OBJ,
                                          false, false, true};
                 layer_want_.add(logo);
@@ -3059,12 +3063,38 @@ private:
             } else if (count_game_frame) {
                 title_logo_.reset();
             }
+            // The opening at sea before it (his "one view"), and where the game says the title is up, that (the title's
+            // object, gs_title_object: its type's table and a byte that is 0 while the opening plays; the USA and Europe
+            // releases), so it is there before the logo has faded in.
+            if (title_course && dual_3d_ && frame.gl_texture) {
+                const uint32_t t = rt_->peek32(0x027E0E20u);
+                const bool up = t >= 0x02000000u && t < 0x02400000u &&
+                                rt_->peek32(t) == (s_.europe ? 0x02189858u : 0x021897D8u) && (rt_->peek32(t + 0x14) & 0xFFu) != 0;
+                if (up) sf.title = 1;
+                sf.opening = !sf.title;
+            }
+            // Crayk's lair: gPlayerControl (0x027E0FB8) +0x7C, the room (0x027E09A4 +0x0A), the camera manager's top
+            // camera (0x027E0F64 +8; its height, +0x264).
+            {
+                if (mode == 2 && dual_3d_ && course_here && std::strcmp(course_here, "boss_pluck") == 0) {
+                    const auto in_ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; };
+                    const uint32_t pc = rt_->peek32(0x027E0FB8u), at = rt_->peek32(0x027E09A4u), cams = rt_->peek32(0x027E0F64u);
+                    const uint32_t cam = in_ram(cams) ? rt_->peek32(cams + 8) : 0;
+                    const int room = in_ram(at) ? int(rt_->peek32(at + 8) >> 16 & 0xFFu) : 0;
+                    const bool control = in_ram(pc) && (rt_->peek32(pc + 0x7C) & 0xFFu) != 0;
+                    const float height = in_ram(cam) ? float(int32_t(rt_->peek32(cam + 0x264))) / 4096.0f : 100.0f;
+                    if (count_game_frame) eye_scene_.frame(room, control, height);
+                    sf.eye = eye_scene_.now();
+                } else if (count_game_frame) {
+                    eye_scene_.reset();
+                }
+            }
             // Two-screen 3D as one picture: boss_cam (above).
             // Fishing: the two screens joined (the stitched scene, widened above), the touch screen alone at the catch.
             if (mode == 2 && dual_3d_ && ph::warp::current_course() == ph::minigames::kCourseFishing)
                 sf.fish_catch = fish_view_.frame((rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0 || in_cutscene(), count_game_frame);
             else fish_view_.reset();
-            one_cam_.want(layer_want_, boss_cam);
+            one_cam_.want(layer_want_, boss_cam || sf.title == 1 || sf.opening);
             one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
@@ -3087,6 +3117,7 @@ private:
             }
             // Only in play itself: the touch-screen UI (data_027e077c, DTCM 0x027E077C, both releases) is the field's,
             // 1, not a panel over it (the Collection, the pause screen) - PH-PC-Recomp single.c's "play".
+            single_at_sea_ = at_sea;
             const bool field_ui = rt_->peek32(0x027E077Cu) == 1;
             // A message on the other screen (single_draw.hpp, his message_box): its box over the field, the minimap away.
             message_.update(layer_want_, frame, scene == ntr::SingleScene::Field, count_game_frame);
@@ -3104,7 +3135,9 @@ private:
             }
             const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) && !hud_missing(frame) && field_ui &&
                                 !message_.shown && !map_message_.on();
-            const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
+            // (At sea the DS keeps the chart up through talk, his "field": Ciela marks what is found on it.)
+            const bool sea_talk = at_sea && single_message_ && field_ui && !hud_missing(frame) && !message_.shown;
+            const bool map_ok = (hud_ok || sea_talk) && view.minimap && !message_.empty;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
                                                 at_sea);
@@ -3161,8 +3194,14 @@ private:
         single_seam_ = seam && view.layout == Layout::Single;
         if (!single_seam_) seam_fit_.reset();
         else if (count_game_frame && ffcc_union_have_good && !seam_set_by_test()) seam_fit_.frame(ffcc_union_ytop);
-        if (seam) ffcc_seam_s = ntr::seam_view_now().fixed_s(), ffcc_seam_cy = ntr::seam_view_now().fixed_cy();
-        ffcc_seam_k = seam ? ntr::seam_view().k : -1;
+        // (the opening and the title: one screen's camera from a little further off)
+        ntr::SeamView fixed;
+        const bool far_view = single && dual_3d_ && frame.gl_texture && ntr::single_fixed_view(single_.scene, fixed);
+        static const char* const title_test = std::getenv("PT_TITLE_VIEW");  // ("s,cy,k": another framing, a test)
+        if (far_view && single_.scene == ntr::SingleScene::Title) ntr::parse_seam_view(title_test, fixed);
+        const ntr::SeamView cam_view = far_view ? fixed : ntr::seam_view_now();
+        if (seam || far_view) ffcc_seam_s = cam_view.fixed_s(), ffcc_seam_cy = cam_view.fixed_cy();
+        ffcc_seam_k = seam || far_view ? cam_view.k : -1;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
         ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
@@ -3193,10 +3232,13 @@ private:
         ntr::OneCameraHud cam_hud;     // (the one-camera scene's HUD)
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
+        bool far_drawn = false;
         if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
             if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud, single_seam_))
                 gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
                             layer_held(ntr::seam_view().k));
+        } else if (far_view) {
+            far_drawn = one_cam_.draw_view(*gl_, frame, single_, fixed, view.smooth, single_.scene == ntr::SingleScene::Title);
         } else {
             one_cam_.not_drawn();
         }
@@ -3210,10 +3252,12 @@ private:
         } else {
             shop_box_drawn_ = false;
         }
-        if (single && single_.framed) {  // (the panes' frames: a border a little outside each)
-            const float b = std::max(2.0f, float(h) * 0.006f);
-            for (const ntr::Rect* r : {&v.top, &v.bottom})
-                gl_->fill({r->x - b, r->y - b, r->w + 2 * b, r->h + 2 * b}, 0xFF6A6A78);
+        // (the panes, his single.c: the scene out of focus and darkened behind them, the 3D's a framed panel; the map
+        // drawn on at full height, plain)
+        const bool panes = single && single_.framed, map_pane = panes && single_.scene == ntr::SingleScene::Map;
+        if (panes) {
+            const int behind = frame.wide_layer == 1 ? 1 : 0;
+            gl_->backdrop(frame, behind, {0, 0, float(w), float(h)}, 106.0f / 256.0f, layer_wide(behind), layer_held(behind));
         }
         if (story) {
             // The story view (layout.hpp): the picture alone (its 256 pixels), the narration's band of the top screen
@@ -3227,13 +3271,14 @@ private:
         }
         // (Single's one camera: the touch screen's 2D is over the whole window, OneCameraHud, and what goes on it too)
         const ntr::Rect& flat = single_seam_ ? single_.hud : v.bottom;
-        if (v.top_shown && !story && !single_seam_) {
-            if (!(single && single_.custom)) gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
+        if (v.top_shown && !story && !single_seam_ && !far_drawn) {
+            if (panes) gl_->framed_screen(frame, 0, v.top, float(h), 1.0f, extra > 0 && !map_pane, layer_held(0));
+            else if (!(single && single_.custom)) gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
-            gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
+            gl_->draw_hd_text(0, v.top, layer_wide(0) && !map_pane ? extra : 0, wide_top ? frame_hud.data() : nullptr,
                               wide_top ? frame_hud_count : 0);
         }
-        if (v.bottom_shown && !story && !(single && single_.touch_unseen)) {
+        if (v.bottom_shown && !story && !(single && single_.touch_unseen) && !far_drawn) {
             if (!(single && single_.custom)) gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
@@ -3294,12 +3339,17 @@ private:
                 gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
             }
         }
+        if (single && single_.scene == ntr::SingleScene::Eye)  // (what Crayk sees)
+            gl_->round_glass(frame, 0, single_.mini, float(h), layer_wide(0), layer_held(0));
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
             ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits);
-        if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: "Back", top right)
-            const float hh = single_.picture.h * 0.062f, m = single_.picture.h * 0.025f;
+        if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
+            gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
+            ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
+            // ("Back", top right)
+            const float hh = float(h) * 0.062f, m = float(h) * 0.02f;
             const float bw = ntr::hint_pill(*gl_, 0, 0, hh, hint_keys.map, "Back", 1, false);
-            const ntr::Rect r{single_.picture.x + single_.picture.w - bw - m, single_.picture.y + m, bw, hh};
+            const ntr::Rect r{single_.mini.x + single_.mini.w - bw - m, single_.mini.y + m, bw, hh};
             if (bw > 0) ntr::hint_pill(*gl_, r.x, r.y, hh, hint_keys.map, "Back", 0.9f), hint_hits.add(r, ntr::HintAction::Map);
         }
         {
@@ -3342,10 +3392,25 @@ private:
         const bool hud_gone = hud_missing(frame) && !map_editing && !a_on_map;
         // (Single: the phone's pad draws no minimap of its own; the layout's is drawn below.)
         ntr::pad::map_hidden.store(hud_gone || dual_3d_ || two_displays || story || single);  // (two displays: each shows its screen)
-        if (single && single_.mini_shown) {
+        if (single && single_.scene == ntr::SingleScene::Field) {
             // The Single layout's minimap (single_draw.hpp, its HD text with it), at the top
-            // right of the picture, under the item icon.
-            ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles);
+            // right of the picture, under the item icon; it makes room for Link, the aim and answers (MiniMapFade).
+            if (count_game_frame) {
+                const float px = v.bottom.w / (256.0f + 2.0f * float(extra)), py = v.bottom.h / 192.0f;
+                const auto at = [&](float x, float y, float above, float below) {
+                    return ntr::MiniMapFade::hides(single_.mini, float(h), v.bottom.x + (x + float(extra)) * px,
+                                                   v.bottom.y + y * py, above, below);
+                };
+                auto over = ntr::MiniMapFade::Clear;
+                if (!single_at_sea_ && link_seen_ && at(link_at_[0], link_at_[1], 2.0f, 0.5f)) over = ntr::MiniMapFade::Under;
+                if (prompt_.on && at(prompt_.x, prompt_.y, 1.0f, 2.0f)) over = ntr::MiniMapFade::Under;
+                if (aim_active_ || choice_.active) over = ntr::MiniMapFade::Aside;
+                mini_fade_.frame(over);
+            }
+            const int map_engine = ntr::engine_of_screen(0, frame.wide_layer);
+            if (single_.mini_shown)
+                ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles || single_message_, float(h),
+                                         mini_fade_.now() * ntr::master_fade(frame, map_engine));
         }
         if (!single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !hud_gone && !dual_3d_) {
             const int layer = v.top_shown ? 1 : 0;
@@ -3766,6 +3831,9 @@ private:
         static const bool set = std::getenv("PT_SEAM") != nullptr;
         return set;
     }
+    ntr::MiniMapFade mini_fade_;      // Single: how strongly its minimap shows
+    bool single_at_sea_ = false;
+    ntr::EyeScene eye_scene_;         // Single: Crayk's lair
     bool single_seam_ = false;        // the Single layout's one camera is up
     ntr::SeamFit seam_fit_;           // ...its framing, fitted to the scene
     ntr::SceneWidth scene_width_;     // Single: the width its scene is drawn at
@@ -3885,6 +3953,8 @@ private:
     ph::mapobj::Library maplib_;    // the map files' objects (set_map_library)
     ph::mapobj::Typer types_;       // ... matched to the objects in play
     ph::prompt::Chooser chooser_;   // the Action prompt's target (ph_prompt.hpp)
+    bool link_seen_ = false;        // where Link is on the touch screen this frame (USA, on foot)
+    float link_at_[2] = {0, 0};
     ph::prompt::Shown prompt_;      // ... shown this frame
     ntr::prompt::Bubble prompt_bubble_;
     bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
@@ -5834,6 +5904,7 @@ int main(int argc, char** argv) {
         }
         return true;
     };
+    uint64_t map_key_at = 0;  // when Tab went down on the Single layout's map peek (0: not)
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     // L3, let go within kL3Hold: swaps the screen shown (Single: the map peek); held that long: the minimap on / off.
     // When it went down (0: none waiting) and on which gamepad. R3 while it waits makes it a shout, neither.
@@ -6241,6 +6312,7 @@ int main(int argc, char** argv) {
                         set_fullscreen(!settings.fullscreen);
                     } else if (k == SDL_SCANCODE_TAB && settings.layout == Layout::Single) {  // Single: the map peek
                         shared.single_peek = !shared.single_peek.load();
+                        map_key_at = SDL_GetTicks();  // (held: the map until it is let go)
                     } else if (k == SDL_SCANCODE_TAB) {  // swap the screen shown
                         const bool was_both = settings.layout == Layout::Both;
                         settings.layout = settings.layout == Layout::Bottom ? Layout::Top : Layout::Bottom;
@@ -6287,6 +6359,10 @@ int main(int argc, char** argv) {
         }
 
 #ifndef __ANDROID__
+        if (map_key_at && !SDL_GetKeyboardState(nullptr)[SDL_SCANCODE_TAB]) {  // (the map key held to look: let go)
+            if (SDL_GetTicks() - map_key_at >= 250) shared.single_peek = false;
+            map_key_at = 0;
+        }
         if (l3_down_at) {  // L3 (issue #28): a tap swaps the screen shown, a hold turns the minimap on or off
             SDL_Gamepad* p = SDL_GetGamepadFromID(l3_pad);
             const bool held = p && SDL_GetGamepadButton(p, SDL_GAMEPAD_BUTTON_LEFT_STICK);
