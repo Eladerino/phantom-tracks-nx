@@ -144,7 +144,8 @@ The setting is only about the controller's pointer: a finger and the mouse are a
 - **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
   Hourglass's fishing: those are touched or clicked.
 
-Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
+Conversation choices in both games: D-pad or left stick highlights, A chooses. A turns a message's page; A or B closes
+the box of an item Link holds up in Spirit Tracks. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
 then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector

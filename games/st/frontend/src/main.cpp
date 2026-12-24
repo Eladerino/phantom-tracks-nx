@@ -1516,6 +1516,11 @@ public:
             // (the save's question is no conversation: Link counts as free under it. Told by its boxes)
             const bool conversation = dialogue || cutscene;
             question_ = false;
+            // (what Link got, held up: a box of no conversation, which A and B close - held_message)
+            ntr::HeldMessage hm;
+            hm.message = message_box, hm.link_free = link_free, hm.conversation = conversation;
+            hm.other_screen = game_bar || bar_opening || flute_active || item || st::menus::ui_back_arrow(touch_mode);
+            const bool got_item = ntr::held_message(hm);
             if (buttons_on && s_.choice_select.load() && !flute_active &&
                 (conversation || (!train && !item && !map_open()))) {
                 // (the answers: their own boxes - bubbles - or lines of one box beside the question's)
@@ -1544,7 +1549,7 @@ public:
                 }
                 // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
                 // it is - a shop's wares, a map - and its A is its own)
-                if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
+                if ((cutscene || dialogue || got_item) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
                     page = ntr::message_box(boxes), turn_page = true;
                 if (st::pad_debug() && (conversation || question_)) log_choices(boxes, lines, answers, f);
             } else {
@@ -1554,6 +1559,7 @@ public:
             if (buttons_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
             else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
+            if (turn_page && got_item) held = ntr::held_message_keys(held), pressed = ntr::held_message_keys(pressed);
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             // The shop's selector (shop_select.hpp, st_shop.hpp).
