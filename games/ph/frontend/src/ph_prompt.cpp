@@ -43,6 +43,8 @@ Verb actor_verb(uint32_t type, uint32_t category, float& head) {
     }
 }
 
+constexpr int kPost = 25;  // (a post's map object type; the ones by Gleeok are 144)
+
 float verb_reach(Verb v) {
     switch (v) {
     case Verb::Speak: return 3.2f;
@@ -191,6 +193,24 @@ bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown,
     return best < 1e9f;
 }
 
+bool is_post(const Peek& peek, uint32_t at) { return in_ram(at) && byte_at(peek, at + 0x12) == 13; }
+
+uint32_t post_ahead(const Peek& peek, float px, float py, float pz, float facing, float reach) {
+    const uint32_t mgr = peek(mapobj::kObjManager);
+    const uint32_t arr = in_ram(mgr) ? peek(mgr + 0xC) : 0, n = in_ram(mgr) ? peek(mgr + 0x10) : 0;
+    uint32_t found = 0;
+    for (uint32_t i = 0; in_ram(arr) && i < n && i < 512; i++) {
+        const uint32_t o = peek(arr + 4 * i);
+        if (!is_post(peek, o) || std::fabs(q12(peek(o + 0x1C)) - py) > 0.5f) continue;
+        const float x = q12(peek(o + 0x18)) - px, z = q12(peek(o + 0x20)) - pz, d = std::hypot(x, z);
+        if (d < 0.3f || d > reach || (x * std::sin(facing) + z * std::cos(facing)) / d < 0.8f) continue;
+        found = o, reach = d;
+    }
+    return found;
+}
+
+bool on_post(const Peek& peek) { return link_state(peek) == 3 && peek(peek(kLinkState) + 4) == 10; }
+
 bool enemy_near(const Peek& peek, float px, float py, float pz) {
     const uint32_t am = peek(kActorManager);
     if (!in_ram(am)) return false;
@@ -230,6 +250,7 @@ Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, 
         // A sign is read standing beside it, not from a ledge above or below it (a ledge is 1.2 up). A desk
         // book is the exception: it lies on its desk, above the floor Link stands on.
         if (c.verb == Verb::Read && c.map_type != 115 && std::fabs(c.y - py) > 0.6f) return;
+        if (c.verb == Verb::Climb && std::fabs(c.y - py) > 0.5f) return;  // (the one he stands on, or another floor)
         if (c.map_type == 115 && (c.y - py < -0.3f || c.y - py > 1.4f)) return;
         float d, cosine;
         place(c.x, c.z, d, cosine);
@@ -280,9 +301,11 @@ Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, 
             const int mt = types.type(o, peek);
             ActTarget c;
             c.ref = o, c.map_type = mt, c.verb = map_verb(mt, peek(o + 8));
+            // (known by its kind, not its type: in Europe too, where the types are not)
+            if (is_post(peek, o)) c.map_type = kPost, c.verb = Verb::Climb;
             if (c.verb == Verb::None) continue;
             c.x = q12(peek(o + 0x18)), c.y = q12(peek(o + 0x1C)), c.z = q12(peek(o + 0x20));
-            c.head = c.verb == Verb::Read ? 1.3f : c.verb == Verb::Open ? 1.1f : c.verb == Verb::Blow ? 1.9f : 0.9f;
+            c.head = c.verb == Verb::Read ? 1.3f : c.verb == Verb::Open ? 1.1f : c.verb == Verb::Blow ? 1.9f : c.verb == Verb::Climb ? 1.4f : 0.9f;
             if (mt == 91) c.head = 1.6f;  // (twice a chest's size)
             if (mt == 115) {
                 // The book is drawn on its desk (type 51), not where its object stands (beside the desk, by the

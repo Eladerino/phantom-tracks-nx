@@ -33,6 +33,7 @@ ov000 020aec64 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (t
 ov000 020b7998 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
 ov000 020b049c instead ph_pad_throw             # PlayerControl::func_ov000_020b049c (is what he carries thrown, and where to?)
 ov000 020b05e8 instead ph_pad_put               # PlayerControl::func_ov000_020b05e8 (is it put down, and where?)
+ov000 020b13c4 instead ph_pad_post              # PlayerControl::func_ov00_020b13c4 (on a post: is the stylus held away, to hop down?)
 main  0203a4b8 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
 ov039 02182284 before  ph_rub_clash             # GOCT (Bellum on the Ghost Ship's deck): the RUB! clash, each tick
 ov027 02170480 before  ph_rub_clash             # PRLD (Jolene aboard the ship): the RUB! clash, each tick

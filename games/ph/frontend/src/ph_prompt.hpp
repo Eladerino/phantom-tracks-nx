@@ -101,6 +101,11 @@ bool carrying(const Peek& peek);
 // and find_enemy), his cone narrowed: the stick points too.
 bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown, float px, float py, float pz, float facing,
                   float& dx, float& dz);
+// A post Link hops onto (a map object of kind 13: the wooden ones and the ones by Gleeok): the one `at` is, and the nearest
+// within `reach` that way (0: none). And whether he stands on one.
+bool is_post(const Peek& peek, uint32_t at);
+uint32_t post_ahead(const Peek& peek, float px, float py, float pz, float facing, float reach);
+bool on_post(const Peek& peek);
 bool enemy_near(const Peek& peek, float px, float py, float pz);
 constexpr float kObjectTap = 0.35f;  // where a tap lands on a map object, above its place (LinkFarore's tap_cand)
 

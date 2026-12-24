@@ -105,6 +105,17 @@ constexpr double kThrowLeast = 1.25;                    // the game's nearest th
 constexpr double kThrowTap = 1.9;                       // what A's tap in front of him comes to
 constexpr uint32_t kTypePot = 0x54535542, kTypeBomb = 0x424F4D42, kTypeForceGem = 0x464F5243;  // 'TSUB', 'BOMB', 'FORC'
 constexpr uint32_t kActorThrowOnly = 0x2C;              // Actor::vfunc_2c: -1, or it is only ever thrown (a Force Gem)
+// Posts. Onto one: the stick pushed fully against it this many frames, Link held up by it. Off: the stick pushed fully this many
+// (less far only turns him), or A at once.
+constexpr uint64_t kPostPush = 6, kPostLeave = 14;
+constexpr float kPostReach = 0.85f;  // (touching it: 0.77)
+uint64_t g_push = 0;        // the frame he began to push against a post (0: not); where he was last
+uint32_t g_push_x = 0, g_push_z = 0;
+bool g_push_done = false;   // that push got him on a post, or tried: not again until the stick is let go
+bool g_post_new = false;    // on a post, the stick still held as it got him there
+int g_post_way = 0;
+uint64_t g_post_held = 0;   // the frame the push to get him down began (0: none)
+uint64_t g_post_off = 0;    // the frame A had him hop off
 constexpr int kTapFrames = 4;  // A's tap in front of Link: this many frames
 int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
@@ -419,14 +430,17 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     bl(c, A->move_site, A->init_touch_movement);
     // The stick's exact way (0 down the screen, 0x4000 right), else the D-pad's.
     const bool stick = g_stick_x != 0 || g_stick_y != 0;
-    const int angle = pad_angle();
+    int angle = pad_angle();
+    // (A on a post, the stick at rest: he hops off the way he faces, if the game sees a push that way)
+    const bool hop = g_post_off && g_frame - g_post_off <= 6;
+    if (hop && angle < 0) angle = g_facing;
     if (angle < 0 || (g_held & ntr::KeySelect)) {
         g_goron_run = -1;
         return 1;
     }
     const uint32_t pc = R(4);
-    const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
-    const bool smooth = stick && !(g_held & ntr::KeyY) && !gongoron_played(c);
+    const bool walk = !hop && ((g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk));
+    const bool smooth = stick && !hop && !(g_held & ntr::KeyY) && !gongoron_played(c);
     ntr_wr32(c, pc + kTouchDist, smooth ? stick_distance(std::hypot(g_stick_x, g_stick_y)) : walk ? kWalk : kRun);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
     int duration = 0;
@@ -514,6 +528,60 @@ static int drop(NtrCpu* c, Drop which) {
 extern "C" int ph_pad_throw(NtrCpu* c) { return drop(c, kDropThrow); }
 extern "C" int ph_pad_put(NtrCpu* c) { return drop(c, kDropPut); }
 
+// The stick or the D-pad pushed as far as makes Link run.
+static bool pushed_fully() {
+    return pad_angle() >= 0 && !(g_held & (ntr::KeySelect | ntr::KeyY)) &&
+           ((g_stick_x == 0 && g_stick_y == 0) || std::hypot(g_stick_x, g_stick_y) >= kStickWalk);
+}
+
+// Each frame Link is the player's: how long the stick has been pushed, on a post and against one.
+static void step_posts(NtrCpu* c, bool on_post) {
+    const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+    const int way = pad_angle();
+    const uint32_t x = ntr_rd32(c, kPlayerPos), z = ntr_rd32(c, kPlayerPos + 8);
+    // (they are round: he slides about one, slower than the 0.17 of a unit a tick of a run)
+    const bool slowed = std::hypot(double(int32_t(x - g_push_x)), double(int32_t(z - g_push_z))) < 540;
+    g_push_x = x, g_push_z = z;
+    if (!on_post) {
+        g_post_new = true, g_post_held = 0;
+        if (way >= 0) g_post_way = way;
+        if (way < 0) g_push_done = g_act.on() && g_push_done;
+        if (!pushed_fully() || !slowed || g_push_done || g_act.on() || ph::prompt::link_state(peek) != 0 ||
+            ph::prompt::carrying(peek)) {
+            g_push = 0;
+            return;
+        }
+        const auto world = [&](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
+        const double look = double((way + camera_angle(c)) & 0xFFFF);
+        const uint32_t post = ph::prompt::post_ahead(peek, world(0), world(4), world(8), float(look * (6.283185307179586 / 65536.0)), kPostReach);
+        g_push = !post ? 0 : g_push ? g_push : g_frame;
+        if (!g_push || g_frame - g_push < kPostPush) return;
+        const double r = double(way) * (6.283185307179586 / 65536.0);
+        g_push_done = true, g_act.begin(g_frame, float(std::sin(r)), float(std::cos(r)));
+        g_act_ref = post, g_act_look = look, g_act_busy = false;
+        if (g_debug) std::fprintf(stderr, "pad: the stick has him hop on a post (frame %llu)\n", (unsigned long long)g_frame);
+        return;
+    }
+    g_push = 0, g_push_done = false;
+    if (g_act.on()) return g_act.end();  // (he is up: the stick has him back from the next frame, as it is held)
+    // (the push that got him up does not get him down on the other side: let go, or another way, first)
+    if (way < 0 || std::abs(int(int16_t(uint16_t(way - g_post_way)))) > 0x2AAA) g_post_new = false;
+    g_post_held = g_post_new || !pushed_fully() ? 0 : g_post_held ? g_post_held : g_frame;
+}
+
+// On a post, the stick pushed (LinkStateFollow asks whether the stylus is held away from Link): whether he hops down that way.
+extern "C" int ph_pad_post(NtrCpu* c) {
+    if (!g_active || pad_angle() < 0) {
+        if (!g_active || !g_post_off || g_frame - g_post_off > 6) return 0;  // (the stylus: the game's own)
+    }
+    R(0) = (g_post_off && g_frame - g_post_off <= 6) || (g_post_held && g_frame - g_post_held >= kPostLeave);
+    if (R(0)) {
+        g_post_off = 0, g_post_held = 0;
+        if (g_debug) std::fprintf(stderr, "pad: hops off the post (frame %llu)\n", (unsigned long long)g_frame);
+    }
+    return 1;
+}
+
 // A: a touch just in front of Link, the way he faces - whoever or whatever is there. With the stick or the D-pad pushed it
 // is the roll (ph_pad_roll), unless the prompt names something that way and no enemy is near: then he stands a moment,
 // the tap is on that, and the stick waits (act_commit.hpp).
@@ -551,6 +619,21 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
         g_act_busy = busy;
         due = g_act.tap_due(g_frame);
     }
+    const bool on_post = ph::prompt::on_post(peek);
+    step_posts(c, on_post);
+    due = due && g_act.on();
+    if (on_post && pressed_for(kInteract, ntr::KeyA) && !(g_held & ntr::KeySelect)) {
+        // (A with nothing to act on that way)
+        const int way = pad_angle();
+        const double to = way >= 0 ? double((way + camera_angle(c)) & 0xFFFF) : look;
+        const auto [t, enemy] = ph::prompt::choose(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, world(0), world(4),
+                                                   world(8), float(to) * (6.283185307179586f / 65536.0f), 0);
+        if ((!t.on || t.verb == ph::prompt::Verb::Blow) && !enemy) {
+            take(kInteract, ntr::KeyA), take(kRoll, ntr::KeyA);
+            g_post_off = g_frame;
+            return 1;
+        }
+    }
     if (const int way = pad_angle(); way >= 0 && !due) {
         if ((!pressed_for(kInteract, ntr::KeyA) && !(g_kept[0] && pressed_for(kRoll, ntr::KeyA))) || (g_held & ntr::KeySelect)) return 1;
         look = double((way + camera_angle(c)) & 0xFFFF);
@@ -586,6 +669,11 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     // prompt), or the enemy he faces. The USA release only: the map objects' types are its library's (ph_mapobj.hpp).
     // A candle or a windmill is blown at, which a tap does not do.
     uint32_t actor = 0;
+    if (due && ph::prompt::is_post(peek, g_act_ref)) {
+        const uint32_t up = uint32_t(std::lround(ph::prompt::kObjectTap * 4096));
+        if (!tap_at(ntr_rd32(c, g_act_ref + 0x18), ntr_rd32(c, g_act_ref + 0x1C) + up, ntr_rd32(c, g_act_ref + 0x20))) g_act.end();
+        return 1;
+    }
     if (due || (!g_europe && g_map_types)) {
         const auto q12 = [](float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); };
         const auto [t, enemy] = ph::prompt::choose(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, world(0), world(4),

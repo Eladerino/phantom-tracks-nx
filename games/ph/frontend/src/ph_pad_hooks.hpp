@@ -154,6 +154,7 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_throw(NtrCpu* c);     // PlayerControl::func_020b049c (instead): is what he carries thrown, and where?
+extern "C" int ph_pad_post(NtrCpu* c);
 extern "C" int ph_pad_put(NtrCpu* c);       // PlayerControl::func_020b05e8 (instead): is it put down, and where?
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
 extern "C" void ph_rub_clash(NtrCpu* c);    // a RUB! clash's state (before): it counts the stylus's turns, each tick

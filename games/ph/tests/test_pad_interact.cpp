@@ -319,6 +319,79 @@ static void test_kept() {
     for (int i = 0; i < 9; i++) frame(0, 0, 0, 0);
     CHECK(slashes() && !slashes());
 }
+// Whether he hops down, asked as the game does when the stick is pushed.
+static bool hops() {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    return ph_pad_post(&c) == 1 && c.r[0] == 1;
+}
+static void test_posts() {
+    const auto post = [](double d, double deg) { start(), link_is(0), wr(kPot + 0x12, 13, 1), put(kPot + 0x18, d, deg); };
+    const auto taps_in = [](int frames, float sx, float sy) {
+        for (int i = 0; i < 20; i++) frame(0, 0, 0, 0);
+        for (int i = 0; i < frames; i++)
+            if (const Frame f = frame(0, 0, sx, sy); f.tap) return i;
+        return -1;
+    };
+    // The stick pushed against one: he hops on, once. Not pushed far, away from it, or one out of reach: not.
+    post(0.77, 0);
+    const int at = taps_in(60, 0, 1);
+    CHECK(at >= 6 && at <= 24);
+    post(0.77, 0);
+    CHECK(taps_in(60, 0, 0.4f) < 0);
+    post(0.77, 0);
+    CHECK(taps_in(60, 1, 0) < 0);
+    post(1.2, 0);
+    CHECK(taps_in(60, 0, 1) < 0);
+    // A pot is not one.
+    start(), link_is(0), put(kPot + 0x18, 0.77, 0);
+    CHECK(taps_in(60, 0, 1) < 0);
+    // A at one, standing: on it.
+    post(1.2, 0);
+    CHECK(taps(1.2, 0));
+
+    // On it, the stick held as it got him up: he stays. Another way, or let go and pushed again: down, after a moment.
+    const auto on = [&] {
+        post(0.77, 0), taps_in(24, 0, 1), put(kPot + 0x18, 0, 0), wf(kPot + 0x1C, -0.9), link_is(3, 10);
+    };
+    on();
+    for (int i = 0; i < 80; i++) {
+        frame(0, 0, 0, 1);
+        CHECK(!hops());
+    }
+    for (const bool let_go : {true, false}) {
+        on();
+        for (int i = 0; i < 20; i++) frame(0, 0, 0, let_go ? 0.0f : 1.0f);
+        int off = -1;
+        for (int i = 0; i < 40 && off < 0; i++) {
+            frame(0, 0, 0, let_go ? 1.0f : -1.0f);
+            if (hops()) off = i;
+        }
+        CHECK(off >= 12 && off <= 18);
+    }
+    // (a light push only turns him; the stylus is the game's own)
+    on();
+    for (int i = 0; i < 20; i++) frame(0, 0, 0, 0);
+    CHECK(!hops());
+    for (int i = 0; i < 60; i++) {
+        frame(0, 0, 0.4f, 0);
+        CHECK(!hops());
+    }
+    // A: at once, the stick pushed or not.
+    for (const float x : {0.0f, 1.0f}) {
+        on();
+        for (int i = 0; i < 20; i++) frame(0, 0, 0, 0);
+        const Frame f = frame(ntr::KeyA, ntr::KeyA, x, 0);
+        CHECK(f.walks && !f.rolls && hops() && !hops());
+        CHECK(!frame(0, 0, 0, 0).tap);
+    }
+    // Button actions off: the game's own.
+    on(), padhooks::set_active(false);
+    CHECK(!hops());
+    padhooks::set_active(true);
+}
+
 // The stick's speed: the game's own rule for a touch just begun (its square, less 1) on the distance asked.
 static void test_speed() {
     const auto speed = [](float tilt) {
@@ -338,6 +411,7 @@ int main() {
     test_carrying();
     test_speed();
     test_kept();
+    test_posts();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);
