@@ -550,6 +550,7 @@ MenuResult Menu::answer_modal(MenuState& s) {
 MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
     constexpr int cols = 4;
     const int i = state_card(s), n = state_cards(s);
+    s.slot = i + 1;  // (an autosave was chosen and there are none now: the card shown as chosen)
     int to = i;
     if (key == SDL_SCANCODE_LEFT) to = (i + n - 1) % n;
     if (key == SDL_SCANCODE_RIGHT) to = (i + 1) % n;

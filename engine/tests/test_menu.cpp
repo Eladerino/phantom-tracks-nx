@@ -801,6 +801,12 @@ void input() {
     CHECK(keys(m, s, {SDL_SCANCODE_LEFT}) == MenuResult::Changed && s.slot == 15);
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 3);
     CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 15);
+    {  // An autosave chosen, then none left: Save is for the slot the menu shows, and goes there.
+        MenuState t = s;
+        t.autosave = 0, t.slot = kStateSlots + 2;
+        for (int i = kStateSlots; i < kStateCards; i++) t.slot_time[size_t(i)].clear();
+        CHECK(m.key(SDL_SCANCODE_S, t) == MenuResult::SaveState && t.slot == kStateSlots);
+    }
     s.slot = 4;  // (its column has no autosave under it)
     CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 12);
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
@@ -1096,7 +1102,7 @@ void fuzz() {
                 failures++;
                 m.focus = 0;
             }
-            CHECK(s.slot >= 1 && s.slot <= kStateSlots);
+            CHECK(s.slot >= 1 && s.slot <= kStateCards);
         }
     }
 }
