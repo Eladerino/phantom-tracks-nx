@@ -229,18 +229,26 @@ static void test_letter_slip() {
 }
 
 static void test_phantom_sphere() {
+    constexpr uint32_t kItems = 0x021B0000;
     std::map<uint32_t, uint32_t> ram;
-    const auto ready = [&] { return phantom_sphere([&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; }); };
-    CHECK(!ready());
-    ram[0x0217A460] = 0x101;  // (other code there: not in the battle)
-    CHECK(!ready());
+    const auto at = [&] { return phantom_sphere([&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; }); };
+    ram[0x027E0FB4] = kItems, ram[kItems + 0xB8] = 0x10000;
+    ram[0x0217A460] = 0x100;
+    CHECK(at() == Sphere::None);  // (other code there: not in the battle)
     ram[0x0217A40C] = 0x021797C8;
-    CHECK(ready());
-    ram[0x0217A444] = 4;  // (time stands still)
-    CHECK(!ready());
-    ram[0x0217A444] = 0;
-    ram[0x0217A460] = 0x100;  // (none gathered yet)
-    CHECK(!ready());
+    CHECK(at() == Sphere::Ready);
+    ram[kItems + 0xB8] = 0xFFFF;  // (none charged)
+    CHECK(at() == Sphere::None);
+    ram[kItems + 0xB8] = 0x10000, ram[0x0217A460] = 0;  // (not given yet)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A460] = 0x101;
+    CHECK(at() == Sphere::Open);
+    ram[0x0217A460] = 0x10101;  // (kept shut)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A460] = 0x101, ram[0x0217A44C] = 171;  // (time stands still)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A44C] = 0, ram[0x0217A444] = 1;  // (the drawing just taken)
+    CHECK(at() == Sphere::None);
 }
 
 static void test_draw_spot() {

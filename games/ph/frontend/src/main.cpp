@@ -1626,8 +1626,10 @@ public:
         // ready or a block held, and during a touch sequence; nothing but a measured bar turns it on.
         // (the Virtual stylus setting, input_mode.hpp: may the right stick bring the pointer up on foot?)
         const ntr::VirtualStylusMode vstylus = ntr::virtual_stylus_mode(s_.virtual_stylus.load());
-        const bool sphere = !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && link_free &&
-                            ph::assist::phantom_sphere([this](uint32_t a) { return rt_->peek32(a); });
+        const ph::assist::Sphere sphere_state =
+            !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && link_free
+                ? ph::assist::phantom_sphere([this](uint32_t a) { return rt_->peek32(a); }) : ph::assist::Sphere::None;
+        const bool sphere = sphere_state != ph::assist::Sphere::None;
         const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load()) || sphere;
         const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
@@ -1832,7 +1834,10 @@ public:
             pin.draw = true;
         }
         // (a Phantom Sphere: its guide too, before the pointer is up as well, where the right stick would bring it)
-        if (sphere) draw_panel_ = pointer_.shown() ? 3 : want.can_summon && !free_cam_steer ? 4 : 0;
+        const bool sphere_icon = sphere_state == ph::assist::Sphere::Ready;
+        if (sphere) draw_panel_ = pointer_.shown() ? (sphere_icon ? 5 : 3) : want.can_summon && !free_cam_steer ? 4 : 0;
+        if (sphere_icon && !pointer_.shown())  // (on the sphere's icon as it comes up)
+            pointer_.place(float(ph::assist::kSphereX), float(ph::assist::kSphereY));
         if (slip != (slip_frames_ > 0) && ph::padhooks::debug())
             std::fprintf(stderr, "pad: signature slip %s (frame %llu)\n", slip ? "up" : "gone", (unsigned long long)f);
         if (draw_spot != draw_spot_was_ && ph::padhooks::debug())
@@ -3729,7 +3734,8 @@ private:
                     return ntr::icons::starts_with_icon(key) ? key : std::string(name);
                 };
                 const std::string guide =
-                    draw_panel_ == 4 ? std::string("Right stick: pen, to draw an hourglass")
+                    draw_panel_ == 4   ? std::string("Right stick: pen, to draw an hourglass")
+                    : draw_panel_ == 5 ? named(hint_keys.act, "A") + ": tap the hourglass, to draw one"
                                      : "D-pad / stick: pen   " + named(hint_keys.act, "A") + " (hold): draw" +
                                            (draw_panel_ >= 2 ? "   " + named(hint_keys.back, "B") + ": back" : std::string());
                 // (readable on a handheld, and no wider than the touch screen - which a battle may show small, inside the picture)
@@ -4419,7 +4425,7 @@ private:
     bool lock_lt_ = false, lock_lt_was_ = false;  // LT is held for it; ... is down
     ph::prompt::Shown prompt_;      // ... shown this frame
     ntr::prompt::Bubble prompt_bubble_;
-    int draw_panel_ = 0;            // a page drawn on is up, its guide shown: 1, 2 with a way back; 3, 4 a Phantom Sphere
+    int draw_panel_ = 0;            // a page drawn on is up, its guide shown: 1, 2 with a way back; 3 to 5 a Phantom Sphere
     ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
     ph::assist::WallPicture wall_picture_;       // a picture on a wall, up close
     ph::assist::WallPicture::Out picture_out_;

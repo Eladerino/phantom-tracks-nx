@@ -200,14 +200,23 @@ DrawSpot draw_spot(const Peek32& peek) {
     return DrawSpot::None;
 }
 
-// A Phantom Sphere is ready (the battles with Bellum, USA): an hourglass drawn over the battle stops time. Link is free
-// all the while, and the buttons have no way to do it: the right stick brings the pointer there, as where Virtual
-// stylus lets it on foot. The game's own object for it, in those battles' code only, so its class is checked first; +0x38
-// is 0 until the drawing is taken (then the pointer goes: time stands still, and A is the sword's again).
+// The Phantom Sphere (the battles with Bellum, USA): with one charged, a tap on its icon opens the drawing (Open: the
+// corners shown), and an hourglass drawn over the battle stops time. Link is free all the while, and the buttons have no
+// way to do it: the right stick brings the pointer there, on the icon at first. The game's own object for it, in those
+// battles' code only, so its class is checked first: +0x40 how long time still stands, +0x54 the drawing open, +0x55 the
+// sphere given, +0x56 kept shut; the spheres charged are the item manager's. Time standing: None, A is the sword's again.
+enum class Sphere { None, Ready, Open };
+constexpr int kSphereX = 128, kSphereY = 176;  // the icon
 template <class Peek32>
-bool phantom_sphere(const Peek32& peek) {
-    constexpr uint32_t kSphere = 0x0217A40Cu, kClass = 0x021797C8u;
-    return peek(kSphere) == kClass && (peek(kSphere + 0x54) & 0xFF) != 0 && peek(kSphere + 0x38) == 0;
+Sphere phantom_sphere(const Peek32& peek) {
+    constexpr uint32_t kSphere = 0x0217A40Cu, kClass = 0x021797C8u, kItems = 0x027E0FB4u;
+    if (peek(kSphere) != kClass || int32_t(peek(kSphere + 0x40)) > 0 || peek(kSphere + 0x38) != 0) return Sphere::None;
+    const uint32_t flags = peek(kSphere + 0x54);
+    if (flags & 0xFF0000) return Sphere::None;
+    if (flags & 0xFF) return Sphere::Open;
+    const uint32_t items = peek(kItems);
+    const bool ram = items >= 0x02000000u && items < 0x023FFF00u && !(items & 3);
+    return (flags & 0xFF00) && ram && peek(items + 0xB8) >> 16 != 0 ? Sphere::Ready : Sphere::None;
 }
 
 // The page drawn on with A outside any scene: the Cyclone Slate (59, WallPicture::kSlate).
