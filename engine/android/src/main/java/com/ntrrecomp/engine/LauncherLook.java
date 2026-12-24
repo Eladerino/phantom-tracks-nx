@@ -917,12 +917,6 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "hd_text", v);
                 host.onRefresh();
             });
-            if (cfg.boatControls) {
-                toggleRow(rows, "Showcase", sp.getBoolean("showcase", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "showcase", v);
-                    host.onRefresh();
-                });
-            }
         } else if (settingsCategory == 1) { // Graphics
             final boolean gpu = sp.getBoolean("gpu", cfg.gpuDefault);
             // Software or OpenGL (Compute is for developers only: --renderer compute).
@@ -959,6 +953,24 @@ final class LauncherLook {
             });
             toggleRow(rows, "Smooth picture filter", sp.getBoolean("smooth", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "smooth", v);
+                host.onRefresh();
+            });
+            final int sf = ScopedPrefs.getScreenFilter(sp);
+            final String[] sfNames = ScopedPrefs.SCREEN_FILTER_NAMES;
+            stepperRow(rows, "Screen filter", sfNames[sf], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter",
+                        (sf + sfNames.length - 1) % sfNames.length);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter", (sf + 1) % sfNames.length);
+                host.onRefresh();
+            });
+            final int fsi = ScopedPrefs.filterStrengthIndex(sp);
+            stepperRow(rows, "Filter strength", (fsi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 1) % 11) * 10);
                 host.onRefresh();
             });
             final int fixes = Math.max(0, Math.min(3, sp.getInt("fixes", 0)));
@@ -1035,6 +1047,14 @@ final class LauncherLook {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
                 host.onRefresh();
             });
+            final int mvi = ScopedPrefs.masterVolumeIndex(sp);
+            stepperRow(rows, "Master volume", (mvi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 1) % 11) * 10);
+                host.onRefresh();
+            });
             final boolean showPh = !registry.isSuite() ? cfg.boatControls
                     : (settingsScope == 0 || registry.games().get(
                             Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).boatControls);
@@ -1054,6 +1074,10 @@ final class LauncherLook {
                     host.onRefresh();
                 }, () -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Fishing assist (PH)", sp.getBoolean("fishing_assist", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "fishing_assist", v);
                     host.onRefresh();
                 });
                 toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
@@ -1707,8 +1731,10 @@ final class LauncherLook {
     static String summary(SharedPreferences p, boolean gpuDefault) {
         final boolean gpu = p.getBoolean("gpu", gpuDefault);
         final int scale = p.getInt("scale", 2) >= 4 ? 4 : 2;
+        final int sf = ScopedPrefs.getScreenFilter(p);
         return (gpu ? "OpenGL " + scale + "\u00d7" : "Software")
-                + (p.getBoolean("smooth", false) ? ", smooth" : "")
+                + (sf > 0 ? ", " + ScopedPrefs.SCREEN_FILTER_NAMES[sf]
+                          : (p.getBoolean("smooth", false) ? ", smooth" : ""))
                 + (p.getBoolean("wide", false) && gpu ? ", wide" : "");
     }
 

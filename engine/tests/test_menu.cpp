@@ -227,8 +227,8 @@ void old_rows_kept() {
                  "graphics.renderer", "graphics.resolution", "graphics.textures", "graphics.fixes",
                  "graphics.frame_rate", "graphics.wide",                       // Renderer .. Widescreen
                  "controls.mode", "controls.pad_play", "controls.stick",       // Controls, Button actions, left stick
-                 "controls.pointer_speed", "controls.choice_select",           // Pointer speed, Choices with D-pad
-                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold",
+                 "controls.pointer_speed", "controls.virtual_stylus", "controls.choice_select", // Pointer speed, Virtual stylus, Choices with D-pad
+                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold", "controls.quick_cycle",
                  "controls.pad_layout", "controls.pad_page", "controls.key_layout", "controls.key_page",
                  "controls.reset",                                             // Reset all buttons and keys
                  "bind.pad_reset", "bind.key_reset", "bind.blow", "bind.lid",  // (the pages' resets, Blow, the lid)
@@ -412,7 +412,7 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "controls.free_camera", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
@@ -496,12 +496,10 @@ void carried_rows() {
     // Phantom Hourglass's options, on the USA release.
     s.game = MenuGame::PhantomHourglass;
     s.europe = false;
-    CHECK(find(s, kRowShowcase) && !s.showcase);
-    CHECK(choose_row(kRowShowcase, 1, s) == MenuResult::Changed && s.showcase);
-    CHECK(choose_row(kRowShowcase, 0, s) == MenuResult::Changed && !s.showcase);
     CHECK(choose_row(kRowSailSpeed, 2, s) == MenuResult::Changed && s.sail_speed == 2);
     CHECK(find(s, kRowSailSpeed)->chosen == 2);
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
+    CHECK(find(s, kRowFishing)->chosen == 0 && choose_row(kRowFishing, 1, s) == MenuResult::Changed && s.fishing_assist);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
     CHECK(choose_row(kRowAdventureMenu, 0, s) == MenuResult::Changed && !s.adventure_menu);
     CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::Changed && s.adventure_menu);
@@ -537,7 +535,8 @@ void carried_rows() {
                 if (row_of(build_rows(s, MenuTab(t), MenuPage::Main), id)) return MenuTab(t);
             return MenuTab::Count;
         };
-        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game);
+        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game &&
+              tab_of(kRowFishing) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
@@ -551,7 +550,7 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowRumble)})
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowFreeCam), int(kRowRumble)})
         CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
 

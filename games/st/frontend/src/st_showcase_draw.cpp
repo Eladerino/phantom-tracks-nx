@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "gl_present.hpp"
+#include "quick_wheel_draw.hpp"
 #include "st_text.hpp"
 
 namespace st::showcase {
@@ -71,7 +72,7 @@ void draw_chrome(const Painter& p, const Menu& menu, int w, int h) {
     p.round(18, 38, kCanvasW - 36, kCanvasH - 84, 6, kParchment);
     p.round(24, 44, kCanvasW - 48, kCanvasH - 96, 4, kBorder, 1.5f);
 
-    // Tab bar (Items | Collection | Map | Rail Map | Save).
+    // Tab bar (Items | Collection | Map | Rail Map | Fast Travel | Save).
     p.text(44, 18, 12, "[L]", kPlainCream, 1);
     for (int t = 0; t < int(Tab::Count); t++) {
         const Box b = tab_box(t);
@@ -93,6 +94,7 @@ void draw_chrome(const Painter& p, const Menu& menu, int w, int h) {
     p.round(352, 324, 274, 26, 4, kGoldFrame, 1.2f);
     const char* hint = menu.tab() == Tab::Items        ? "A Equip  L/R Tabs  B Close"
                        : menu.tab() == Tab::Collection ? "A Play Song  L/R Tabs  B Close"
+                       : menu.tab() == Tab::Travel     ? "A Travel  L/R Tabs  B Close"
                                                        : "A Open  L/R Tabs  B Close";
     p.text(489, 337, 10, hint, kPlainCream, 1);
 }
@@ -237,6 +239,26 @@ void draw_collection(const Painter& p, const Menu& menu, const Inventory& inv, c
     p.text(475, 272, 9, "Plays automatically when Flute opens.", kInkDim, 1);
 }
 
+// The Warp Gates by realm (fast_travel.hpp): those not opened yet have no name.
+void draw_travel(const Painter& p, const Menu& m) {
+    namespace tr = ntr::travel;
+    const tr::View& v = m.travel();
+    for (int i = 0; i < tr::kPanels; i++) {
+        const tr::Box b = tr::panel_box(i);
+        p.round(float(b.x), float(b.y), float(b.w), float(b.h), 6, kParchmentIn);
+        p.round(float(b.x), float(b.y), float(b.w), float(b.h), 6, kBorder, 1.5f);
+        p.text(float(b.x + 14), float(b.y + tr::kTitleY), 12, tr::panel_title(v, i), kPlainInk);
+    }
+    for (int i = 0; i < int(v.places.size()); i++) {
+        const tr::Box b = tr::row_box(v, i);
+        const ntr::FastTravelDestination& d = v.places[size_t(i)];
+        if (i == m.cursor()) p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, kRowOn);
+        p.text(float(b.x + 8), float(b.y + b.h / 2), 10, d.unlocked ? d.name : "???", tr::usable(v, i) ? kPlainInk : kInkDim);
+        if (!d.unlocked) p.text(float(b.x + b.w - 8), float(b.y + b.h / 2), 9, "Not opened yet", kInkDim, 2);
+    }
+    p.text(320, float(tr::kLineY), 11, tr::line(v, m.cursor()), kPlainInk, 1);
+}
+
 void draw_action_tab(const Painter& p, Tab tab, const char* title, const char* subtitle, const char* btn_label,
                      bool enabled) {
     p.round(80, 74, 480, 210, 6, kParchmentIn);
@@ -259,16 +281,22 @@ void draw_plain(ntr::GlPresenter& gl, const Menu& menu, const Inventory& inv, co
     switch (menu.tab()) {
         case Tab::Items: draw_items(p, menu, inv); break;
         case Tab::Collection: draw_collection(p, menu, inv, scene); break;
+        case Tab::Travel: draw_travel(p, menu); break;
         case Tab::Map:
             draw_action_tab(p, Tab::Map, "Map", "Open the game's floor map.", "Open Map", true);
             break;
         case Tab::RailMap:
-            draw_action_tab(p, Tab::RailMap, "Rail Map",
-                            scene.on_train ? "Open the Spirit Tracks rail map." : "Available while riding the train.",
-                            "Open Rail Map", scene.on_train);
+            draw_action_tab(p, Tab::RailMap, "Rail Map", "Open the Spirit Tracks rail map.", "Open Rail Map", true);
             break;
         case Tab::Saves:
-            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Open Save", true);
+            draw_action_tab(p, Tab::Saves, "Save", "Open the game's save prompt.", "Save", true);
+            {
+                const Box b = button_box(Tab::Saves, 1), on = button_box(Tab::Saves, menu.cursor());
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kBtnBg);
+                p.round(float(b.x), float(b.y), float(b.w), float(b.h), 5, kWoodDark, 1.5f);
+                p.text(float(b.x + b.w / 2), float(b.y + b.h / 2), 11, "Quit", kPlainCream, 1);
+                p.round(float(on.x - 2), float(on.y - 2), float(on.w + 4), float(on.h + 4), 6, kPlainInk, 2.0f);
+            }
             break;
         default: break;
     }
@@ -561,18 +589,56 @@ void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, co
     P.hints({{"A", "Play song"}, {"L R", "Tabs"}, {"B", "Close"}});
 }
 
+// The Warp Gates by realm (fast_travel.hpp): those not opened yet have no name.
+void art_travel(const ArtPainter& P, const Menu& m) {
+    namespace tr = ntr::travel;
+    const tr::View& v = m.travel();
+    P.cloth(16, 36, 624, 320);
+    for (int p = 0; p < tr::kPanels; p++) {
+        const tr::Box b = tr::panel_box(p);
+        P.panel(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h));
+        P.text(float(b.x + 14), float(b.y + tr::kTitleY), tr::panel_title(v, p), kGold);
+    }
+    for (int i = 0; i < int(v.places.size()); i++) {
+        const tr::Box b = tr::row_box(v, i);
+        const ntr::FastTravelDestination& d = v.places[size_t(i)];
+        const float y = float(b.y + b.h / 2);
+        P.text(float(b.x + 10), y, d.unlocked ? d.name : "???", tr::usable(v, i) ? kCream : kDim);
+        if (!d.unlocked) P.text(float(b.x + b.w - 8), y, "Not opened yet", kDim, 2);
+        if (i == m.cursor()) P.corners(Box{b.x, b.y, b.w, b.h}, 1);
+    }
+    P.text(320, float(tr::kLineY), tr::line(v, m.cursor()), kCream, 1);
+    if (tr::usable(v, m.cursor())) P.hints({{"A", "Travel"}, {"L R", "Tabs"}, {"B", "Close"}});
+    else P.hints({{"L R", "Tabs"}, {"B", "Close"}});
+}
+
 void art_page(const ArtPainter& P, Tab tab, int pic, const std::string& title, const std::string& line,
-              const std::string& button, bool usable, const Scene& sc) {
+              const std::string& button, bool usable, const Scene& sc, int chosen = 0) {
     P.cloth(16, 36, 624, 320);
     P.panel(28, 46, 612, 312);
     P.banner(200, 58, 440, 86, shown_place(sc.place).empty() ? title : shown_place(sc.place), kGold);
     const Art::Piece& p = P.art.piece(pic);
-    if (!p.empty()) P.center(pic, 320, 160, std::min(2.0f, 120.0f / float(std::max(p.w, p.h))));
-    P.text(320, 236, line, kCream, 1);
-    const Box b = button_box(tab, 0);
-    P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), button, usable ? kCream : kDim);
-    P.corners(b, 4);
-    P.hints({{"A", "Open"}, {"L R", "Tabs"}, {"B", "Close"}});
+    const bool saves = tab == Tab::Saves;  // (two buttons: Save and Quit)
+    if (!p.empty()) P.center(pic, 320, saves ? 132 : 160, std::min(2.0f, (saves ? 80.0f : 120.0f) / float(std::max(p.w, p.h))));
+    P.text(320, saves ? 190 : 236, line, kCream, 1);
+    for (int i = 0; i < buttons_on(tab); i++) {
+        const Box b = button_box(tab, i);
+        P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), i ? "Quit" : button, usable ? kCream : kDim);
+    }
+    P.corners(button_box(tab, chosen), 4);
+    P.hints({{"A", !saves ? "Open" : chosen ? "Quit" : "Save"}, {"L R", "Tabs"}, {"B", "Close"}});
+}
+
+// The atlas given to the presenter, the first time and again after its context went.
+void upload(ntr::GlPresenter& gl, const Art& art, bool& uploaded) {
+    if (uploaded && gl.has_ui_image(kAtlasSlot)) return;
+    // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
+    const int k = art.hd_scale(), mt = gl.max_texture();
+    if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
+        gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
+    else
+        gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
+    uploaded = true;
 }
 
 }  // namespace
@@ -584,36 +650,65 @@ void draw(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const Menu& menu
         draw_plain(gl, menu, inv, scene, w, h);
         return;
     }
-    if (!uploaded || !gl.has_ui_image(kAtlasSlot)) {
-        // (the xBR-enlarged atlas, smooth at any size, when the GPU takes a picture that large)
-        const int k = art.hd_scale(), mt = gl.max_texture();
-        if (k > 1 && !art.hd_pixels().empty() && mt >= art.width() * k && mt >= art.height() * k)
-            gl.set_ui_image(kAtlasSlot, art.width() * k, art.height() * k, art.hd_pixels().data(), true);
-        else
-            gl.set_ui_image(kAtlasSlot, art.width(), art.height(), art.pixels().data());
-        uploaded = true;
-    }
+    upload(gl, art, uploaded);
     gl.fill({0, 0, float(w), float(h)}, 0xB8140C04);  // (the game behind, darkened)
     const ArtPainter P{gl, art, fit(w, h)};
     art_tabs(P, menu);
     switch (menu.tab()) {
         case Tab::Items: art_items(P, menu, inv); break;
         case Tab::Collection: art_collection(P, menu, inv, scene); break;
+        case Tab::Travel: art_travel(P, menu); break;
         case Tab::Map:
             art_page(P, Tab::Map, kPicTabMap, "Map", "The game's own map of where Link is.", "Open the map", true,
                      scene);
             break;
         case Tab::RailMap:
-            art_page(P, Tab::RailMap, kPicRealms, "Rail Map",
-                     scene.on_train ? "Open it from the train's own Menu." : "The Spirit Tracks of every realm.",
-                     "Open the Rail Map", !scene.on_train, scene);
+            art_page(P, Tab::RailMap, kPicRealms, "Rail Map", "The Spirit Tracks of every realm.", "Open the Rail Map",
+                     true, scene);
             break;
         case Tab::Saves:
             art_page(P, Tab::Saves, kPicTabSave, "Save", "Saves with the game's own save screen.", "Save", true,
-                     scene);
+                     scene, menu.cursor());
             break;
         default: break;
     }
+}
+
+void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr::QuickWheel& wheel,
+                const std::vector<ntr::QuickWheelSlot>& slots, int w, int h) {
+    if (!wheel.is_open() || slots.empty() || w <= 0 || h <= 0) return;
+    if (!art.ok()) {
+        ntr::draw_quick_wheel_plain(gl, w, h, wheel, slots);
+        return;
+    }
+    upload(gl, art, uploaded);
+    gl.fill({0, 0, float(w), float(h)}, 0x90140C04);  // (the game behind, darkened)
+    const int n = int(slots.size());
+    const ntr::QuickWheelLayout l = ntr::QuickWheelLayout::at(w, h, n);
+    // (its canvas has (0, 0) in the ring's middle)
+    const ArtPainter P{gl, art, {l.scale, int(std::lround(l.cx)), int(std::lround(l.cy))}};
+    const float side = l.icon / l.scale;
+    for (int i = 0; i < n; i++) {
+        const ntr::QuickWheelSlot& s = slots[size_t(i)];
+        const bool on = i == wheel.selected();
+        float x, y;
+        l.slot_center(i, n, x, y);
+        x = (x - l.cx) / l.scale, y = (y - l.cy) / l.scale;
+        const int pic = s.is_potion ? potion_pic(s.id) : kPicItem0 + s.id;
+        P.slot(x, y, side, on);
+        P.fit_in(pic, x, y, side * 0.72f);
+        if (s.count >= 0) P.text(x + side / 2 - 5, y + side / 2 - 9, std::to_string(s.count), kGreen, 2);
+        if (on) P.corners(x - side / 2 - 4, y - side / 2 - 4, x + side / 2 + 4, y + side / 2 + 4);
+    }
+    const int sel = wheel.selected();
+    if (sel < 0 || sel >= n) return;
+    const std::string name = slots[size_t(sel)].name;
+    const float half = std::max(58.0f, P.width(name) / 2 + 14);
+    P.banner(-half, -26, half, 2, name);
+    // (A takes, B leaves: under the name)
+    const char* const take = slots[size_t(sel)].is_potion ? "Drink" : "Take";
+    const float across = P.width("A") + P.width(take) + P.width("B") + P.width("Close") + 10 + 14;
+    P.hint(P.hint(-across / 2, 18, "A", take) - across / 2 + 14, 18, "B", "Close");
 }
 
 }  // namespace st::showcase

@@ -19,8 +19,34 @@ final class ScopedPrefs {
     static final String[] FRAME_RATE_ARGS = {"off", "60", "120", "144", "165", "240"};
     static final String[] CINEMA_NAMES = {"Off", "Cutscenes", "Always"};
     static final String[] PROMPT_STYLE_NAMES = {"Game bubble", "Smooth bubble", "Dark bubble", "No box"};
+    static final String[] SCREEN_FILTER_NAMES = {"None", "Sharp pixels", "Smooth edges", "CRT", "Scanlines",
+            "LCD Grid", "Handheld Color", "LCD + Handheld", "CRT Plus", "Edge Smoothing", "DS Colour"};
+    static final String[] SCREEN_FILTER_ARGS = {"none", "sharp", "smooth", "crt", "scanlines", "lcd", "handheld",
+            "lcdhandheld", "crtplus", "edgesmoothing", "dscolour"};
+    static final String[] PERCENT_NAMES = {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%",
+            "100%"};
 
     private ScopedPrefs() {}
+
+    static int getScreenFilter(SharedPreferences p) {
+        return Math.max(0, Math.min(SCREEN_FILTER_NAMES.length - 1, p.getInt("screen_filter", 0)));
+    }
+
+    static int getFilterStrength(SharedPreferences p) {
+        return Math.max(0, Math.min(100, p.getInt("filter_strength", 100)));
+    }
+
+    static int filterStrengthIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(10, (getFilterStrength(p) + 5) / 10));
+    }
+
+    static int getMasterVolume(SharedPreferences p) {
+        return Math.max(0, Math.min(100, p.getInt("master_volume", 100)));
+    }
+
+    static int masterVolumeIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(10, (getMasterVolume(p) + 5) / 10));
+    }
 
     static int getCinemaBars(SharedPreferences p) {
         return Math.max(0, Math.min(2, p.getInt("cinema_bars", 0)));
@@ -136,7 +162,6 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "fps", false);
                 putBoolean(ctx, registry, 0, "subtitles", false);
                 putBoolean(ctx, registry, 0, "hd_text", false);
-                putBoolean(ctx, registry, 0, "showcase", false);
             } else {
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putInt("screen", sh.getInt("screen", 0));
@@ -145,7 +170,6 @@ final class ScopedPrefs {
                 e.putBoolean("fps", sh.getBoolean("fps", false));
                 e.putBoolean("subtitles", sh.getBoolean("subtitles", false));
                 e.putBoolean("hd_text", sh.getBoolean("hd_text", false));
-                e.putBoolean("showcase", sh.getBoolean("showcase", false));
                 e.apply();
             }
         } else if (category == 1) { // Graphics
@@ -156,6 +180,8 @@ final class ScopedPrefs {
                 putInt(ctx, registry, 0, "tex_filter", 0);
                 remove(ctx, registry, 0, "textures");
                 putBoolean(ctx, registry, 0, "smooth", false);
+                putInt(ctx, registry, 0, "screen_filter", 0);
+                putInt(ctx, registry, 0, "filter_strength", 100);
                 putInt(ctx, registry, 0, "fixes", 0);
                 putBoolean(ctx, registry, 0, "wide", false);
                 putInt(ctx, registry, 0, "wide_mode", 1);
@@ -169,6 +195,8 @@ final class ScopedPrefs {
                 e.putInt("tex_filter", getTexFilter(sh));
                 e.remove("textures");
                 e.putBoolean("smooth", sh.getBoolean("smooth", false));
+                e.putInt("screen_filter", getScreenFilter(sh));
+                e.putInt("filter_strength", getFilterStrength(sh));
                 e.putInt("fixes", sh.getInt("fixes", 0));
                 e.putBoolean("wide", sh.getBoolean("wide", false));
                 e.putInt("wide_mode", sh.getInt("wide_mode", 1));
@@ -194,8 +222,10 @@ final class ScopedPrefs {
         } else if (category == 3) { // Game
             if (scope <= 0) {
                 putString(ctx, registry, 0, "language", "auto");
+                putInt(ctx, registry, 0, "master_volume", 100);
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
+                putBoolean(ctx, registry, 0, "fishing_assist", false);
                 putBoolean(ctx, registry, 0, "free_cam", false);
                 putBoolean(ctx, registry, 0, "adventure_menu", true);
                 putBoolean(ctx, registry, 0, "rumble", false);
@@ -209,6 +239,7 @@ final class ScopedPrefs {
                 final int idx = Math.max(0, Math.min(games.size() - 1, scope - 1));
                 final SharedPreferences.Editor e = prefsForScope(ctx, registry, scope).edit();
                 e.putString("language", sh.getString("language", "auto"));
+                e.putInt("master_volume", getMasterVolume(sh));
                 e.putBoolean("action_prompt", sh.getBoolean("action_prompt", false));  // (both games)
                 e.putInt("prompt_style", getPromptStyle(sh));  // (both games)
                 e.putBoolean("button_text", sh.getBoolean("button_text", false));  // (both games)
@@ -217,6 +248,7 @@ final class ScopedPrefs {
                 if (games.get(idx).boatControls) {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
+                    e.putBoolean("fishing_assist", sh.getBoolean("fishing_assist", false));
                     e.putBoolean("free_cam", sh.getBoolean("free_cam", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
                 }

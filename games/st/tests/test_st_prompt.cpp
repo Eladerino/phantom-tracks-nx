@@ -320,6 +320,7 @@ int main() {
         const auto someone = [at](Mem& m, int n, uint32_t id, float d, float deg, float y = 0, float size = 0.4f) {
             const uint32_t a = actor(m, n, id, 0, 0, 0);
             at(m, a + 4, d, -deg, y), m.set(a + 0x30, a + 0x380), m.set(a + 0x38C, q(size));
+            if (id == fcc('E', 'N', 'E', 'M')) m.set(a + 0x58, 0x43);  // (an enemy's mark)
             return a;
         };
         const uint32_t enem = fcc('E', 'N', 'E', 'M');

@@ -50,6 +50,8 @@ constexpr uint32_t kA = 0x001, kB = 0x002, kSelect = 0x004, kRight = 0x010, kLef
 uint32_t g_held = 0;     // held this frame (the stick's direction in it)
 uint64_t g_frame = 0;
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
+uint64_t g_rub_asked = 0, g_rub_press = 0;  // the frames the game last asked for rubbing, and A or B last answered (0: never)
+constexpr uint64_t kRubHold = 20;           // frames a press rubs (a third of a second, as Phantom Hourglass's ph_rub.hpp)
 
 // Each hook takes a press once (a press may land on a frame the game does not look): pressed in the last few frames
 // and not taken by this hook yet. (Phantom Hourglass's ph_pad_hooks.cpp)
@@ -100,6 +102,11 @@ void set_buttons(uint32_t held, uint32_t pressed) {
         if (pressed & (1u << b)) g_pressed_at[b] = g_frame;
 }
 uint32_t pad_held() { return g_held; }
+bool rub_asked() { return g_rub_asked != 0 && g_frame - g_rub_asked <= 4; }  // (the field may update every second frame)
+void set_rub(bool press) {
+    if (!rub_asked()) g_rub_press = 0;
+    else if (press) g_rub_press = g_frame;
+}
 void set_pad_debug(bool on) { g_debug = on; }
 bool pad_debug() { return g_debug; }
 bool link_free_frame() {
@@ -147,7 +154,18 @@ extern "C" int st_pad_move(NtrCpu* c) {
 
 // Overlay 0 0x02088834 (r0 = Link's sword state; 1 when a stylus slash is under way), `instead`. From 0x020888F0
 // (which slash: its r4, -1 for none) the patch's 0x02044CB8 also makes B a slash (2) and B with a direction another (3).
+//
+// Every other caller asks whether the stylus rubs, to get Link free: LinkStateDamage (frozen), LinkStateGrabbed (something
+// stuck to him, a Like Like, held), and what starts those. A or B mashed (st::set_rub) answers yes, Button actions on
+// or off; else the stylus itself is asked, as ever.
 extern "C" int st_pad_action(NtrCpu* c) {
+    constexpr uint32_t kPatchRet = 0x02044CC0;  // (a patched build's own call for a slash: its 0x02044CB8)
+    if (c->r[14] != st::addresses().pad_action_ret && !(g_patched && c->r[14] == kPatchRet)) {
+        g_rub_asked = g_frame;
+        if (g_rub_press == 0 || g_frame - g_rub_press >= kRubHold) return 0;
+        c->r[0] = 1;
+        return 1;
+    }
     if (c->r[14] != st::addresses().pad_action_ret || !g_active) return 0;
     const uint32_t s = c->r[0];
     uint32_t r = 0;  // (the function's own test, a leaf: it is done here)
@@ -188,8 +206,13 @@ int g_facing = -1;  // the way he faces there (0 down the screen, 0x4000 right);
 // <= 0: none), mFlags +0x58 (Alive 1, Visible 2). Link and Phantom Zelda are players (PlayerActorBase, not an Actor:
 // include/Player), never in this table, so A is never for her.
 constexpr uint32_t kActorManager = 0x027E0CE4;
-constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58;
+constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58, kActorProfile = 0x90;
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// An enemy with its edge this near, on his level, is A's wherever Link faces (it stands against his side or his back).
+constexpr double kAgainst = 1.0 * 4096, kLevel = 1.0 * 4096;
+constexpr uint32_t kEnemyFlag = 0x40;  // (in mFlags: the mark enemies have, as st_prompt's strikeable reads it)
+// 'MLCK': the room's own logic, five of them unseen in the middle of a room, "shown" and with a hit sphere all the same.
+constexpr uint32_t kRoomLock = 0x4D4C434B;
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
 
@@ -200,7 +223,8 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
     const uint32_t table = ntr_rd32(c, mgr), end = ntr_rd32(c, mgr + 4);
     if (!guest(table) || end < table) return 0;
     const uint32_t count = std::min<uint32_t>((end - table) / 4, 1024);
-    const double lx = double(int32_t(ntr_rd32(c, link))), lz = double(int32_t(ntr_rd32(c, link + 8)));
+    const double lx = double(int32_t(ntr_rd32(c, link))), ly = double(int32_t(ntr_rd32(c, link + 4))),
+                 lz = double(int32_t(ntr_rd32(c, link + 8)));
     const double r = double(facing & 0xFFFF) * (6.283185307179586 / 65536.0), fx = std::sin(r), fz = std::cos(r);
     uint32_t best = 0;
     double best_score = 1e30;
@@ -219,12 +243,18 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
         const double size = double(int32_t(ntr_rd32(c, sphere + 0xC)));
         if (d < 1.0 || d > 7.0 * 4096) continue;
         const double cosine = (dx * fx + dz * fz) / d, edge = d - std::max(0.0, size);
+        const uint32_t prof = ntr_rd32(c, a + kActorProfile), id = guest(prof) ? ntr_rd32(c, prof + 0x20) : 0;
+        if (id == kRoomLock) continue;
         if (g_debug)
-            std::fprintf(stderr, "pad: A sees an actor (vtable %08x) at %.2f units (sphere %.2f), %.0f degrees off\n",
-                         unsigned(ntr_rd32(c, a)), d / 4096.0, size / 4096.0,
+            std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (sphere %.2f), %.0f degrees off\n", char(id >> 24),
+                         char(id >> 16), char(id >> 8), char(id), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
-        if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
-        const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
+        const double above = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
+        const bool ahead = cosine >= kReachCos;
+        const bool against = edge <= kAgainst && std::abs(above) <= kLevel && (flags & kEnemyFlag);
+        if (size <= 0 || edge > kReach || (!ahead && !against)) continue;
+        // (near, and straight ahead, first; one against his side after any as near ahead of him)
+        const double score = (ahead ? edge : std::max(edge, 0.0) + kAgainst) * (2.0 - cosine);
         if (score < best_score) best_score = score, best = a;
     }
     return best;

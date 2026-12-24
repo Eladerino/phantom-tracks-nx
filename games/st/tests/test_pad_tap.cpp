@@ -6,6 +6,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "ntr/recomp.h"
@@ -14,6 +15,7 @@
 
 extern "C" void st_pad_field(NtrCpu* c);
 extern "C" int st_pad_a_tap(NtrCpu* c);
+extern "C" int st_pad_action(NtrCpu* c);
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -86,7 +88,7 @@ static void place(uint32_t at, double x, double z) {
 }
 // An enemy: an actor with a hit sphere (its middle half a unit up) and no verb of the prompt's.
 static void add_enemy(double x, double z) {
-    add_actor("ENEM"), place(kActorAt, x, z);
+    add_actor("ENEM"), place(kActorAt, x, z), wr(kActorAt + 0x58, 0x43, 4);
     wr(kActorAt + 0x30, kActorAt + 0x300, 4), wr(kActorAt + 0x304, 2048, 4), wr(kActorAt + 0x30C, 1024, 4);
 }
 static void add_object() {
@@ -145,8 +147,55 @@ static bool none(const std::vector<Tap>& v) {
         if (t.down) return false;
     return true;
 }
+// The stylus's test (st_pad_action), asked from a return address: -1 the game's own code answers.
+static int asked(uint32_t ret) {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[0] = kTouch, c.r[14] = ret;
+    return st_pad_action(&c) ? int(c.r[0]) : -1;
+}
+
+// Rubbing to get Link free: asked by anyone but the slash, a mashed button answers yes; the slash never hears of it.
+static void test_rub() {
+    constexpr uint32_t kSlashRet = 0x02088964, kFrozenRet = 0x020DAF00, kPatchRet = 0x02044CC0;
+    addrs.pad_action_ret = kSlashRet;
+    start();
+    for (int i = 0; i < 10; i++) buttons(0, 0);
+    CHECK(!st::rub_asked());
+    st::set_rub(true);  // (a press before the game asks is not a rub)
+    CHECK(asked(kFrozenRet) == -1 && st::rub_asked());
+    st::set_rub(false);
+    CHECK(asked(kFrozenRet) == -1);  // (no press: the stylus alone)
+    for (const bool active : {true, false}) {
+        st::set_pad_active(active);
+        int yes = 0;
+        for (int f = 0; f < 60; f++) {  // one press, then nothing: a third of a second of rubbing
+            st::set_rub(f == 0);
+            buttons(0, 0);
+            yes += asked(kFrozenRet) == 1;
+        }
+        CHECK(yes >= 9 && yes <= 10);  // (an update every second frame)
+        yes = 0;
+        for (int f = 0; f < 60; f++) st::set_rub(f % 5 == 0), buttons(0, 0), yes += asked(kFrozenRet) == 1;
+        CHECK(yes == 60);  // (mashed, six a second: all the way)
+    }
+    st::set_pad_active(true);
+    st::set_rub(true);
+    CHECK(asked(kSlashRet) == 0);  // (no slash comes of it)
+    for (int i = 0; i < 10; i++) buttons(0, 0);
+    CHECK(!st::rub_asked());
+    asked(kSlashRet);
+    CHECK(!st::rub_asked());
+    st::set_pad_patched(true);  // (the patch's own call for a slash is not rubbing either)
+    CHECK(asked(kPatchRet) == -1 && !st::rub_asked());
+    st::set_pad_patched(false);
+}
+
 int main() {
     addrs.camera_yaw = 0x1000, addrs.pad_world_to_screen = 0x2000, addrs.pad_touch_update = 0x3000;
+
+    test_rub();
 
     // Nothing near: one tap 30 pixels in front of him, for one update (a longer one is a stylus to walk to).
     start();
@@ -270,6 +319,38 @@ int main() {
     CHECK(lands(press(), kLinkX + 10, kLinkY + 19 - 6));
     start(), add_enemy(0, 1), wr(kActorAt + 0x220, fcc("RUPE"), 4);
     CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // The room's own unseen logic, in front of him: not an enemy before the pot beside it, and alone nothing to walk to.
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    add_object(), place(kObjectAt, 1.1, 1.0);
+    CHECK(lands(press(), kLinkX + 18, kLinkY + 16 - 6));
+    start(), add_enemy(0, 0.6), wr(kActorAt + 0x220, fcc("MLCK"), 4), wr(kActorAt + 0x58, 0x401B, 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 30));
+    // An enemy without the mark is still struck when there is nothing else.
+    start(), add_enemy(0, 1), wr(kActorAt + 0x58, 3, 4);
+    CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+
+    // An enemy against his side or his back is struck; not one a step off there, on another level or without the mark. One
+    // ahead of him, as near, comes first, and so does a pot in front of him.
+    for (const auto& [x, z] : {std::pair{1.2, 0.0}, {-1.2, 0.0}, {0.0, -1.2}}) {
+        const int px = kLinkX + int(std::lround(x * kPixels)), py = kLinkY + int(std::lround(z * kPixels));
+        start(), add_enemy(x, z);
+        CHECK(lands(press(), px, py - 8));
+        start(), add_enemy(x * 1.6, z * 1.6);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 8, uint32_t(-6144), 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), wr(kActorAt + 0x58, 3, 4);
+        CHECK(lands(press(), kLinkX, kLinkY + 30));
+        start(), add_enemy(x, z), add_object(), place(kObjectAt, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 6));
+        start(), add_enemy(x * 0.5, z * 0.5);
+        const uint32_t ahead = kActorAt + 0x800;
+        wr(0x02320004, 0x02320108, 4), wr(0x02320104, ahead, 4);
+        for (uint32_t i = 0; i < 0x400; i += 4) wr(ahead + i, rd(kActorAt + i, 4), 4);
+        place(ahead, 0, 1);
+        CHECK(lands(press(), kLinkX, kLinkY + 16 - 8));
+    }
 
     // A rock in reach but off the touch screen: in front of him instead.
     start(), add_object(), place(kObjectAt, 0, 1);

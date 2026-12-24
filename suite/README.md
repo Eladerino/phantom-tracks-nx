@@ -47,6 +47,17 @@ Anything after `--` goes to the game: `PhantomTracks --game st --continue -- --f
 
 On Android, the same with `adb`: `adb shell am start -n com.phantomtracks.app/.LauncherActivity --es game st --ez continue true` (or `--ez start true`).
 
+## Launch Options (Linux)
+
+**Settings > Advanced > Launch options** starts the selected game through another program, as Steam's launch options do. `%command%` stands for the game:
+
+```
+obs-gamecapture %command%        capture the game in OBS with obs-vkcapture
+MANGOHUD=1 %command%             set an environment variable for the game
+```
+
+Each game has its own, and `--game st --continue` and `--start` use them too. Without `%command%`, options that begin with `-` are given to the game, and anything else goes in front of it. The line is run by `/bin/sh`, so a program it names must be installed on your system. Windows and Android don't have this setting.
+
 ## Data Isolation
 
 - **PC**: `%APPDATA%\PhantomTracks\games\<ph|st>\` (`~/.local/share/PhantomTracks/games/<ph|st>/` on Linux), with shared display defaults in `shared.ini`.

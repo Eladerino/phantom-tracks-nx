@@ -69,10 +69,10 @@ static void test_item_from_item_manager() {
     g_mem[kPlayer + 0x04] = 1346917453;
     c = frame();
     CHECK(c.item == 1 && c.profile == ntr::AimProfile::Path);
-    // The Whirlwind, as ever: Radial at 32 px, and it needs the microphone.
+    // The Whirlwind: Radial at 64 px (nearer, Link turns too slowly), and it needs the microphone.
     g_mem[kItemManager + 0x00] = 0;
     c = frame();
-    CHECK(c.item == 0 && c.profile == ntr::AimProfile::Radial && c.radius_px == 32 && c.needs_mic);
+    CHECK(c.item == 0 && c.profile == ntr::AimProfile::Radial && c.radius_px == 64 && c.needs_mic);
     // The import artefact: the dormant twin now holds the save's stored Boomerang (1), as it does through
     // the load window, while the live manager has the Whip (2) equipped. The adapter reads the live one.
     g_mem[kDormantManager + 0x00] = 1;

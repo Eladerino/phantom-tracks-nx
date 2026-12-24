@@ -505,7 +505,7 @@ void Achievements::tick(const ntr::Runtime& rt, uint64_t now_ms) {
             adv[i + 3] = uint8_t((w >> 24) & 0xFFu);
         }
 
-        // The progress the showcase draws (main.cpp draw_showcase): kept while the game is in Adventure.
+        // What the player has (progress()): kept while the game is in Adventure.
         progress_.valid = true;
         for (int i = 0; i < 4; i++) progress_.item_flags[i] = item_flags[i];
         progress_.adv15 = adv[15];

@@ -710,7 +710,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
                     s.option_delta = 1;
                     stops.push_back(s);
                 }
-            } else if (opt.kind == Option::Kind::Action) {
+            } else if (opt.kind == Option::Kind::Action || opt.kind == Option::Kind::Text) {
                 const SDL_FRect btn{ctrl_x + 36.0f, ry + 5.0f, 168.0f, 32.0f};
                 if (in_view(btn)) {
                     Stop s;
@@ -1756,7 +1756,8 @@ void Window::draw_splash(const View& view) {
     }
 }
 
-bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode) {
+bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode,
+                     int edit_option) {
     if (!renderer_) return false;
     suite_canvas_ = suite(view);
     SDL_SetWindowSize(window_, window_w, 720);
@@ -1773,8 +1774,11 @@ bool Window::capture(View& view, int page, const std::string& path, double splas
         splash_.t = splash_t;
         splash_.released = true;
     }
+    if (edit_option >= 0 && size_t(edit_option) < view.options.size())
+        edit_option_ = edit_option, edit_.set(view.options[size_t(edit_option)].value);
     auto stops = layout(view);
     draw(view, stops, false);
+    edit_option_ = -1;
     SDL_Surface* shot = SDL_RenderReadPixels(renderer_, nullptr);
     splash_active_ = false;
     if (!shot) return false;
@@ -2133,8 +2137,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
 
     // Legend & Presets at bottom of left card
     const char* stick_note = !vehicle ? "L3: Swap screens (hold: minimap)  ·  R3: Blow  ·  L3 + R3: Shout"
-                             : vset == ntr::VehicleSet::Train ? "LT / RT: Lever   ·   R stick / RMB: Look   ·   A: Tap"
-                                                              : "LT / RT: Go / Stop   ·   R stick / RMB: Look   ·   A: Cannon";
+                             : vset == ntr::VehicleSet::Train ? "LT / RT: Lever   ·   L stick / Mouse: Aim   ·   R stick / RMB: Look"
+                                                              : "LT / RT: Stop / Go   ·   L stick / Mouse: Aim   ·   R stick / RMB: Look";
     text(px + (left_w - text_width(stick_note, kSmall)) * 0.5f, card_y + card_h - 76.0f, stick_note, kSmall, kDim);
 
     const char* preset_lbls[4] = {"Nintendo Pad", "Xbox Pad", "Default Keys", "WASD Keys"};
@@ -2361,7 +2365,7 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
                 const float kx = on ? (stops[si].at.x + stops[si].at.w - 22.0f) : (stops[si].at.x + 4.0f);
                 round_rect({kx, stops[si].at.y + 4.0f, 18.0f, 18.0f}, 9, kText, 255);
             }
-        } else if (opt.kind == Option::Kind::Action) {
+        } else if (opt.kind == Option::Kind::Action || opt.kind == Option::Kind::Text) {
             for (size_t si = 0; si < stops.size(); si++) {
                 if (stops[si].option != int(i)) continue;
                 const bool hot = int(si) == hover_ || (keys_ && int(si) == focus_);
@@ -2650,8 +2654,142 @@ void Window::draw(const View& view, const std::vector<Stop>& stops, bool present
         round_border(tr, 8, accent, 255);
         text(tr.x + 16.0f, tr.y + 8.0f, fit(view.toast, kNote, tw - 32.0f), kNote, kText);
     }
+    if (edit_option_ >= 0) draw_edit(view);
     draw_splash(view);
     if (present) SDL_RenderPresent(renderer_);
+}
+
+// ---- The one-line text field (Option::Kind::Text): Save and Cancel, or Enter and Esc, or a controller's A and B.
+namespace {
+constexpr float kEditW = 720, kEditH = 236;
+SDL_FRect edit_panel(float w, float h) { return {(w - kEditW) / 2, (h - kEditH) / 2, kEditW, kEditH}; }
+SDL_FRect edit_button(float w, float h, int i) {  // 0 Save, 1 Cancel
+    const SDL_FRect p = edit_panel(w, h);
+    return {p.x + p.w - 24 - 120 - (i == 0 ? 0.0f : 132.0f), p.y + p.h - 52, 120, 34};
+}
+}  // namespace
+
+void Window::open_edit(const View& view, int option) {
+    if (option < 0 || size_t(option) >= view.options.size()) return;
+    edit_option_ = option;
+    edit_.set(view.options[size_t(option)].value);
+    edit_hover_ = -1;
+    drag_on_ = false;
+    SDL_StartTextInput(window_);  // (the on-screen keyboard too, where the system has one: a Steam Deck)
+}
+
+void Window::close_edit() {
+    if (edit_option_ < 0) return;
+    edit_option_ = -1;
+    SDL_StopTextInput(window_);
+}
+
+bool Window::edit_event(View& view, const SDL_Event& e, Action& out) {
+    const auto finish = [&](bool save) {
+        const int option = edit_option_;
+        close_edit();
+        if (!save || option < 0 || size_t(option) >= view.options.size()) return;
+        view.options[size_t(option)].value = ntr::launch_options::clean(edit_.text);
+        changed_option = option;
+        out = Action::Changed;
+    };
+    const auto button_at = [&](float wx, float wy) {
+        float x = wx, y = wy;
+        SDL_RenderCoordinatesFromWindow(renderer_, wx, wy, &x, &y);
+        for (int i = 0; i < 2; i++)
+            if (inside(edit_button(w_, h_, i), x, y)) return i;
+        return -1;
+    };
+    switch (e.type) {
+        case SDL_EVENT_TEXT_INPUT:
+            if (e.text.text) edit_.insert(e.text.text);
+            return true;
+        case SDL_EVENT_KEY_DOWN: {
+            const bool command = (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+            switch (e.key.key) {
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER: finish(true); break;
+                case SDLK_ESCAPE: finish(false); break;
+                case SDLK_BACKSPACE: edit_.backspace(); break;
+                case SDLK_DELETE: edit_.del(); break;
+                case SDLK_LEFT: edit_.left(); break;
+                case SDLK_RIGHT: edit_.right(); break;
+                case SDLK_HOME: edit_.home(); break;
+                case SDLK_END: edit_.end(); break;
+                case SDLK_V:
+                    if (command)
+                        if (char* clip = SDL_GetClipboardText()) {
+                            edit_.insert(clip);
+                            SDL_free(clip);
+                        }
+                    break;
+                default: break;
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            if (!pad_echo_.accept(e.gbutton.button, uint32_t(e.gbutton.which), SDL_GetTicks())) return true;
+            const int b = map_sdl_pad(static_cast<SDL_GamepadButton>(e.gbutton.button));
+            if (b == ntr::kPadSouth || b == ntr::kPadStart) finish(true);
+            else if (b == ntr::kPadEast) finish(false);
+            else if (b == ntr::kPadLeft) edit_.left();
+            else if (b == ntr::kPadRight) edit_.right();
+            return true;
+        }
+        case SDL_EVENT_MOUSE_MOTION: edit_hover_ = button_at(e.motion.x, e.motion.y); return true;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (e.button.button == SDL_BUTTON_LEFT)
+                if (const int hit = button_at(e.button.x, e.button.y); hit >= 0) finish(hit == 0);
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_WHEEL:
+        case SDL_EVENT_DROP_FILE:
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: return true;
+        default: return false;  // (quit, the window's size, a controller plugged in: as ever)
+    }
+}
+
+void Window::draw_edit(const View& view) {
+    if (size_t(edit_option_) >= view.options.size()) return;
+    const Option& opt = view.options[size_t(edit_option_)];
+    const uint32_t accent = active_accent(view);
+    round_rect({0, 0, w_, h_}, 0, kBg, 190);
+    const SDL_FRect p = edit_panel(w_, h_);
+    round_rect(p, 12, kCardBg, 255);
+    round_border(p, 12, kBorder, 255);
+    text(p.x + 24, p.y + 18, opt.label + " - " + view.title, kButton, kText);
+
+    const SDL_FRect box{p.x + 24, p.y + 56, p.w - 48, 38};
+    round_rect(box, 6, kBg, 255);
+    round_border(box, 6, accent, 255);
+    const float room = box.w - 24;
+    // Longer than the field: from the first character that leaves the caret in view.
+    size_t from = 0;
+    const auto width = [&](size_t a, size_t b) { return text_width(edit_.text.substr(a, b - a), kBody); };
+    while (from < edit_.caret && width(from, edit_.caret) > room) {
+        from++;
+        while (from < edit_.caret && (static_cast<unsigned char>(edit_.text[from]) & 0xC0) == 0x80) from++;
+    }
+    const SDL_Rect clip{int(box.x + 10), int(box.y), int(box.w - 20), int(box.h)};
+    SDL_SetRenderClipRect(renderer_, &clip);
+    text(box.x + 12, box.y + 11, edit_.text.substr(from), kBody, kText);
+    round_rect({box.x + 12 + width(from, edit_.caret), box.y + 9, 2, 20}, 0, accent, 255);
+    SDL_SetRenderClipRect(renderer_, nullptr);
+
+    float y = box.y + box.h + 12;
+    for (size_t at = 0; at < opt.help.size();) {
+        const size_t nl = std::min(opt.help.find('\n', at), opt.help.size());
+        text(p.x + 24, y, fit(opt.help.substr(at, nl - at), kSmall, p.w - 48), kSmall, kMuted);
+        y += 20, at = nl + 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        const SDL_FRect b = edit_button(w_, h_, i);
+        const bool hot = edit_hover_ == i;
+        const char* label = i == 0 ? "Save" : "Cancel";
+        round_rect(b, 6, hot ? kCardHover : kBg, 255);
+        round_border(b, 6, i == 0 ? accent : kBorder, 255);
+        text(b.x + (b.w - text_width(label, kNote)) / 2, b.y + 9, label, kNote, i == 0 ? accent : kText);
+    }
 }
 
 void Window::render_build_progress(const View& view, const BuildProgress& bp) {
@@ -2893,6 +3031,10 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
             changed_option = s.option;
             return Action::Changed;
         }
+        if (opt.kind == Option::Kind::Text) {
+            open_edit(view, s.option);
+            return Action::None;
+        }
         if (opt.kind == Option::Kind::Action) {
             changed_option = s.option;
             return Action::Changed;
@@ -3101,6 +3243,7 @@ void Window::focus_default(const std::vector<Stop>& stops) {
 
 Action Window::run(View& view) {
     if (!renderer_) return Action::Quit;
+    close_edit();
     changed_option = -1;
     view.dropped_rom_path.clear();
     if (suite(view) && !suite_canvas_) { suite_canvas_ = true; fit_window(); }
@@ -3154,6 +3297,13 @@ Action Window::run(View& view) {
                                  SDL_GetTicks() - picker_start_ < 300;
         if (!SDL_WaitEventTimeout(&e, seam_moving ? 16 : 50)) continue;
         do {
+            if (edit_option_ >= 0) {
+                Action a = Action::None;
+                if (edit_event(view, e, a)) {
+                    if (a != Action::None) return a;
+                    continue;
+                }
+            }
             if (e.type == SDL_EVENT_QUIT) return Action::Quit;
             if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
                 e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -3417,7 +3567,7 @@ Action Window::run(View& view) {
             }
         } while (SDL_PollEvent(&e));
         // Left-stick navigation (with repeat) when not listening for a button bind.
-        if (listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 && !pads_.empty()) {
+        if (edit_option_ < 0 && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 && !pads_.empty()) {
             int dx = 0, dy = 0;
             constexpr int kDead = 16000;
             for (SDL_Gamepad* pad : pads_) {

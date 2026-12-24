@@ -221,32 +221,45 @@ void test_menu_navigation_and_actions() {
     // L switches Collection -> Items.
     Menu::In in;
     in.pressed = ntr::KeyL;
-    auto out = m.step(in, inv, false);
+    auto out = m.step(in, inv);
     CHECK(out.action == Action::None && m.tab() == Tab::Items);
 
     // Move Down from slot 0 (Whirlwind) -> slot 3 (Bow), then A equips Bow.
     in.pressed = ntr::KeyDown;
-    m.step(in, inv, false);
+    m.step(in, inv);
     CHECK(m.cursor() == 3);
     in.pressed = ntr::KeyA;
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::Equip && out.item == kBow);
 
-    // Tap Rail Map tab, verify A opens Rail Map on land (the land Menu bar's button), not on the train.
+    // Tap Rail Map tab, verify A opens Rail Map (the Menu bar's button, on land and on the train).
     in = {};
     in.tap = true;
     const Box rail_tab = tab_box(int(Tab::RailMap));
     in.tap_x = rail_tab.x + 10;
     in.tap_y = rail_tab.y + 10;
-    m.step(in, inv, false);
+    m.step(in, inv);
     CHECK(m.tab() == Tab::RailMap);
 
     in = {};
     in.pressed = ntr::KeyA;
-    out = m.step(in, inv, true);
-    CHECK(out.action == Action::None);
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::OpenRailMap);
+
+    // The Save tab: Save, and Quit under it (Down and A, or a tap); opened again, back on Save.
+    m.open(Tab::Saves);
+    CHECK(m.step(in, inv).action == Action::OpenSave);
+    Menu::In move;
+    move.pressed = ntr::KeyDown;
+    m.step(move, inv);
+    CHECK(m.cursor() == 1 && m.step(in, inv).action == Action::AskQuit);
+    m.open(Tab::Saves);
+    CHECK(m.cursor() == 0);
+    in = {};
+    in.tap = true;
+    in.tap_x = button_box(Tab::Saves, 1).x + 5;
+    in.tap_y = button_box(Tab::Saves, 1).y + 5;
+    CHECK(m.step(in, inv).action == Action::AskQuit);
 
     // Tap back arrow closes menu.
     in = {};
@@ -254,13 +267,13 @@ void test_menu_navigation_and_actions() {
     const Box back = back_box();
     in.tap_x = back.x + 5;
     in.tap_y = back.y + 5;
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::Close);
 
     // B or Android back closes menu.
     in = {};
     in.back = true;
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::Close);
 }
 
@@ -278,22 +291,22 @@ void test_collection_song_selection() {
     // Pressing A on learned song 0 plays Awakening.
     Menu::In in;
     in.pressed = ntr::KeyA;
-    auto out = m.step(in, inv, false);
+    auto out = m.step(in, inv);
     CHECK(out.action == Action::PlaySong && out.song == 0);
 
     // Down moves to song 1 (Healing, unlearned): A does nothing.
     in.pressed = ntr::KeyDown;
-    m.step(in, inv, false);
+    m.step(in, inv);
     CHECK(m.cursor() == 1);
     in.pressed = ntr::KeyA;
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::None && out.song == -1);
 
     // Up twice wraps around 0 -> 4 (Discovery).
     in.pressed = ntr::KeyUp;
-    m.step(in, inv, false);
+    m.step(in, inv);
     CHECK(m.cursor() == 0);
-    m.step(in, inv, false);
+    m.step(in, inv);
     CHECK(m.cursor() == 4);
 
     // Tap once selects song 2 (Birds), tap again plays it.
@@ -302,9 +315,9 @@ void test_collection_song_selection() {
     const Box birds = song_box(2);
     in.tap_x = birds.x + 10;
     in.tap_y = birds.y + 10;
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(m.cursor() == 2 && out.action == Action::None);
-    out = m.step(in, inv, false);
+    out = m.step(in, inv);
     CHECK(out.action == Action::PlaySong && out.song == 2);
 }
 
@@ -331,6 +344,33 @@ void test_pending_song_queue() {
     CHECK(!p.pending());
 }
 
+void test_potion_drinking() {
+    using namespace st::showcase;
+    Inventory inv;
+    inv.valid = true;
+    inv.im = 0x02100100u;
+    inv.hearts = 8;
+    inv.max_hearts = 24;
+    inv.potions = {1, 0};  // slot 0: Red Potion, slot 1: empty
+
+    Menu m;
+    m.open(Tab::Items);
+    m.set_cursor(kItemCount);
+    Menu::In in;
+    in.pressed = ntr::KeyA;
+    auto out = m.step(in, inv);
+    CHECK(out.action == Action::DrinkPotion && out.potion_slot == 0);
+    m.set_cursor(kItemCount + 1);
+    out = m.step(in, inv);
+    CHECK(out.action == Action::None);
+
+    // (the train's bar has no potions)
+    m.set_cursor(kItemCount);
+    inv.on_train = true;
+    out = m.step(in, inv);
+    CHECK(out.action == Action::None);
+}
+
 }  // namespace
 
 int main() {
@@ -342,6 +382,7 @@ int main() {
     test_menu_navigation_and_actions();
     test_collection_song_selection();
     test_pending_song_queue();
+    test_potion_drinking();
     std::printf("test_st_showcase: %d checks passed\n", g_checks);
     return 0;
 }

@@ -94,6 +94,7 @@ public final class DsPad extends View {
 
     private final Activity activity;
     private final SharedPreferences prefs;
+    private final boolean menuBottomLeft;  // the game's Menu button is there (Phantom Hourglass)
     private final List<Control> controls = new ArrayList<>();
     private final SparseArray<Control> fingers = new SparseArray<>();  // pointer id -> control it holds
     private final SparseArray<Integer> dpadBits = new SparseArray<>();  // pointer id -> direction on the D-pad
@@ -139,6 +140,7 @@ public final class DsPad extends View {
         super(activity);
         this.activity = activity;
         prefs = activity.getSharedPreferences(cfg.prefsName, Activity.MODE_PRIVATE);
+        menuBottomLeft = cfg.boatControls;
         // Left bar: the D-pad, L, Select, and the menu and Top-screen buttons above.
         controls.add(new Control(KIND_DPAD, 0, 0, "dpad", "", "dpad", LEFT, 0.24f, 0.62f, 0.17f));
         controls.add(new Control(KIND_SHOULDER, NativeInput.L, 0, "l", "L", "shoulders", LEFT, 0.16f, 0.30f, 0.06f));
@@ -406,10 +408,11 @@ public final class DsPad extends View {
 
     // The picture, as frontend/src/layout.hpp places it: its width (landscape) or bottom edge (portrait: at the top, a
     // small margin, one or two DS screens the width of the phone).
-    private float pictureWidth() {
-        final float content = bothShown ? 384f : 192f, across = wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f;
-        return across * Math.min(getWidth() / across, getHeight() / content);
-    }
+    private float pictureWidth() { return pictureAcross() * pictureScale(); }
+
+    private float pictureAcross() { return wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f; }
+
+    private float pictureScale() { return Math.min(getWidth() / pictureAcross(), getHeight() / (bothShown ? 384f : 192f)); }
 
     private float portraitTop() {
         final float h = getHeight(), w = getWidth();
@@ -499,8 +502,16 @@ public final class DsPad extends View {
             else buttons.add(box);
         }
         final float[] r = MapPlace.place(getHeight(), defaultMapHeight(), mapMargin(),
-                (getWidth() - pictureWidth()) / 2f, buttons, dpad);
+                (getWidth() - pictureWidth()) / 2f, buttons, dpad, gameButton());
         return new RectF(r[0], r[1], r[2], r[3]);
+    }
+
+    // Phantom Hourglass's Menu button, in the picture's bottom-left corner: 56 x 28 of the DS's pixels. (Also while the
+    // top screen is shown, so the minimap does not jump when a tap on it swaps the screens.) Spirit Tracks': on the right.
+    private float[] gameButton() {
+        if (!menuBottomLeft) return null;
+        final float ds = pictureScale(), left = (getWidth() - pictureWidth()) / 2f, bottom = (getHeight() + 192f * ds) / 2f;
+        return new float[] {left, bottom - 28f * ds, left + 56f * ds, bottom};
     }
 
     private RectF mapRect(Control c) {
@@ -648,6 +659,25 @@ public final class DsPad extends View {
         NativeInput.nativeSetMap(x, y, mw, mh);
     }
 
+    private int sentLeftClear = -1;
+
+    // Tells the frontend how far in the buttons shown at the upper left reach: a gauge the game has there (Phantom
+    // Hourglass's fishing) is drawn beside them, not under them. Not the row along the top: only the gauge's top end
+    // reaches it, and further in the gauge would be far from the edge.
+    private void sendLeftClear() {
+        final float w = getWidth(), h = getHeight();
+        float in = 0;
+        for (Control c : controls) {
+            if (c.kind == KIND_MAP || !visible(c) || away(c)) continue;
+            final float r = radius(c) * (c.kind == KIND_SHOULDER ? 1.9f : 1f), x = cx(c), y = cy(c);
+            if (x < w * 0.25f && y - r < h * 0.46f && y + r > h * 0.12f) in = Math.max(in, x + r);
+        }
+        final int px = Math.round(in);
+        if (px == sentLeftClear) return;
+        sentLeftClear = px;
+        NativeInput.nativeSetLeftClear(px);
+    }
+
     private void drawMap(Canvas canvas, Control c, int alpha) {
         final RectF rr = editing ? mapRect(c) : mapShownRect(c);
         final float corner = rr.height() * 0.06f;
@@ -687,11 +717,31 @@ public final class DsPad extends View {
     private int screenPolls;
     private boolean away;
 
+    // At sea in Phantom Hourglass, a wide picture has the game's lever, Route and Menu button under these: a group that
+    // covers one of them is away as a whole, so a tap on Stop stops the ship. Beside the picture they stay.
+    private static final int VEHICLE_BOAT = 1;  // ntr::VehicleMode::Boat
+    private boolean atSea;
+
+    private boolean coversShip(String group) {
+        final float ds = pictureScale(), wide = pictureWidth();
+        for (Control c : controls)
+            if (group.equals(c.group) && visible(c) && ShipButtons.covers(cx(c), cy(c), radius(c) * HIT_GROW,
+                    (getWidth() - wide) / 2f, (getHeight() - 192f * ds) / 2f, wide, ds)) return true;
+        return false;
+    }
+
     private boolean away(Control c) {
+        if (atSea && !portrait() && !bothShown && ("face".equals(c.group) || "startselect".equals(c.group))
+                && coversShip(c.group)) return true;
         return away && (c.kind == KIND_DPAD || "face".equals(c.group) || "shoulders".equals(c.group));
     }
 
     private void pollScreen() {
+        final boolean sea = NativeInput.nativeVehicleMode() == VEHICLE_BOAT;
+        if (sea != atSea && (!sea || (fingers.size() == 0 && !stick.held()))) {  // (never while a control is held)
+            atSea = sea;
+            invalidate();
+        }
         final boolean on = hideInMenus() && NativeInput.nativeStylusScreen();
         screenPolls = on ? Math.min(AWAY_POLLS, screenPolls + 1) : 0;
         final boolean now = on && (away || (screenPolls >= AWAY_POLLS && fingers.size() == 0 && !stick.held()));
@@ -778,6 +828,7 @@ public final class DsPad extends View {
     protected void onDraw(Canvas canvas) {
         ensureLayout();
         sendMap();
+        sendLeftClear();
         if (editing || areaEditing) canvas.drawColor(0x66000000);
         final int full = Math.round(255 * opacity());
         for (Control c : controls) {

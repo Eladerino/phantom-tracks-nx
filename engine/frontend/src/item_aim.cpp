@@ -63,6 +63,14 @@ ItemAim::In ItemAim::read(const AimCtx& ctx, const AimRaw& raw, const AimTuning&
         return true;
     };
     if (!past(raw.rx, raw.ry, in.ax, in.ay, in.am) && raw.a_held && !rt_on_) past(raw.lx, raw.ly, in.ax, in.ay, in.am);
+    if (in.am > 0) {
+        keys_ = false;
+    } else if (raw.kx != 0 || raw.ky != 0) {
+        const float m = std::hypot(raw.kx, raw.ky);
+        in.ax = raw.kx / m, in.ay = raw.ky / m, in.am = 1.0f, in.keys = true;
+    } else if (std::hypot(raw.lx, raw.ly) > tune.dead_zone) {
+        keys_ = false;  // (the left stick walks again)
+    }
     // The mouse is the aim once it moves over the touch screen or a button of it is down there; a stick pushed takes
     // the aim back.
     bool mouse_moved = false;
@@ -70,10 +78,11 @@ ItemAim::In ItemAim::read(const AimCtx& ctx, const AimRaw& raw, const AimTuning&
         mouse_src_ = false;
     } else {
         mouse_moved = std::hypot(raw.mouse_x - mouse_last_x_, raw.mouse_y - mouse_last_y_) > 0.5f;
-        if (mouse_moved || raw.mouse_left || raw.mouse_right) mouse_src_ = true;
+        if (mouse_moved || raw.mouse_left || raw.mouse_right) mouse_src_ = true, keys_ = false;
         mouse_last_x_ = raw.mouse_x, mouse_last_y_ = raw.mouse_y;
     }
     if (in.am > 0) mouse_src_ = false;
+    if (in.keys) keys_ = true;
     last_am_ = in.am;
     in.mouse = mouse_src_, in.mx = raw.mouse_x, in.my = raw.mouse_y;
     in.mouse_draw = in.mouse && (mouse_moved || raw.mouse_left || raw.mouse_right);
@@ -116,7 +125,8 @@ AimOut ItemAim::step(const AimCtx& ctx, const AimRaw& raw, const AimTuning& tune
     }
     use_ = in.use, quick_ = in.quick;
     // A Path stroke still only its seed has the pen up, but Link stands as he does while it draws.
-    out.suppress_move = (!pen_.idle() || (profile_ == AimProfile::Path && drawing_)) && !ctx.move_while_down;
+    // The direction keys aiming: they are not Link's, the pen down or up.
+    out.suppress_move = keys_ || ctx.stand || ((!pen_.idle() || (profile_ == AimProfile::Path && drawing_)) && !ctx.move_while_down);
     return out;
 }
 
@@ -128,7 +138,8 @@ float clamp_y(float y) { return std::clamp(y, 0.0f, 191.0f); }
 // Radial (the Bow, the Whirlwind; Bombs with `throws`): the aim turns around the origin - the stick's way (kept for
 // the rest of a hold once turned, so a stick springing back as the trigger is let go does not swing the shot), the
 // mouse's from the origin, else the way Link faces. RT held: the pen down there, following the aim; let go: it lifts
-// (the shot). The Whirlwind keeps the pen down and blows blow_frames first. Bombs: RT taps where the aim is, as far as
+// (the shot). The Whirlwind turns Link only while the pen is down, and not at once: the direction keys hold it down as
+// they aim, and let go it stays until he faces the aim (turn_frames at most), then blows blow_frames. Bombs: RT taps where the aim is, as far as
 // the stick is pushed (the mouse: where it is, up to the reach); LT drops one at Link's feet.
 void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& out) {
     const float ox = c.throws ? c.anchor_x : c.origin_x, oy = c.throws ? c.anchor_y : c.origin_y;
@@ -137,6 +148,13 @@ void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& 
         const float dx = in.mx - ox, dy = in.my - oy;
         mouse_d = std::hypot(dx, dy);
         if (mouse_d > 2.0f) dir_x_ = dx / mouse_d, dir_y_ = dy / mouse_d, dir_kept_ = true;
+    } else if (in.keys) {
+        // Keys have only eight directions: they turn the aim that way a little at a time, so that any angle can be had.
+        if (!dir_kept_) dir_x_ = c.facing_x, dir_y_ = c.facing_y;
+        const float off = std::atan2(dir_x_ * in.ay - dir_y_ * in.ax, dir_x_ * in.ax + dir_y_ * in.ay);
+        const float turn = std::clamp(off, -t.key_turn, t.key_turn), cs = std::cos(turn), sn = std::sin(turn);
+        const float x = dir_x_ * cs - dir_y_ * sn, y = dir_x_ * sn + dir_y_ * cs;
+        dir_x_ = x, dir_y_ = y, dir_kept_ = true;
     } else if (in.am > 0) {
         dir_x_ = in.ax, dir_y_ = in.ay, dir_kept_ = true;
     } else if (!dir_kept_) {
@@ -151,7 +169,7 @@ void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& 
 
     if (in.cancel && (in.use || !pen_.idle())) {  // B: the pen up where it is, the blow stopped
         pen_.cancel();
-        blow_left_ = 0, hold_cancelled_ = in.use;
+        blow_left_ = turn_left_ = 0, hold_cancelled_ = in.use;
     }
     if (!in.use) hold_cancelled_ = false;
     bool want = false;
@@ -160,13 +178,15 @@ void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& 
         if (in.quick_pressed)  // (a drop: just under Link, where he stands)
             pen_.tap(int(std::lround(c.anchor_x)), int(std::lround(clamp_y(c.anchor_y + 4.0f))));
     } else {
-        if (c.needs_mic && in.use_released && pen_.pen_down() && !hold_cancelled_) blow_left_ = t.blow_frames;
-        want = (in.use && !hold_cancelled_) || blow_left_ > 0;
+        if (c.needs_mic && in.use_released && pen_.pen_down() && !hold_cancelled_) blow_left_ = t.blow_frames, turn_left_ = t.turn_frames;
+        if (in.use || dir_x_ * c.facing_x + dir_y_ * c.facing_y > 0.97f) turn_left_ = 0;  // (within about 14 degrees)
+        want = (in.use && !hold_cancelled_) || blow_left_ > 0 || (c.needs_mic && in.keys);
     }
     out.touch = pen_.step(want, ax, ay);
-    out.blow = blow_left_ > 0 && out.touch.on;
-    if (blow_left_ > 0) blow_left_--;
-    if (!in.use && pen_.idle() && blow_left_ == 0) dir_kept_ = in.mouse;  // (the next hold starts from the facing)
+    out.blow = blow_left_ > 0 && turn_left_ == 0 && out.touch.on;
+    if (turn_left_ > 0) turn_left_--;
+    else if (blow_left_ > 0) blow_left_--;
+    if (!in.use && pen_.idle() && blow_left_ == 0) dir_kept_ = in.mouse || keys_;  // (the next hold starts from the facing)
 
     AimHud& h = out.hud;
     h.shown = true;

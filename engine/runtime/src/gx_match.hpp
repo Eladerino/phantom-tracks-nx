@@ -117,9 +117,11 @@ double middle_depth_of(const std::vector<Entry>& e);
 // jumped ahead and back at each of the game's own scenes. So the newer scene's vertex lists in chunks that align with
 // nothing are left out of `out` (their matrix, colour and texture commands stay, so the state after them is right),
 // and the older scene's chunks that align with nothing are put back in where they were, with the state they had.
-// That is done gap by gap between aligned chunks, only where it is exact: each older chunk sets its matrix whole and
-// restores only matrices that aligned chunks stored in both scenes (the camera), changes no matrix mode, stack
-// position or lights, and goes before a newer chunk that sets its matrix whole. A gap where it cannot be done is left
+// That is done gap by gap between aligned chunks, only where it is exact: each older chunk sets its matrix whole, or
+// pops back to and pushes again a matrix that aligned chunks pushed in both scenes (a row of trees drawn from the
+// camera), restores only matrices that aligned chunks stored in both scenes (the camera), changes no matrix mode,
+// stack position or lights, and goes before a newer chunk that sets its matrix whole. Chunks one vertex list runs
+// through (a skinned model) are put back together. A gap where it cannot be done is left
 // as it is (hiding a newer thing whose older one cannot be drawn would make it blink), and so is a scene whose
 // aligned chunks hold less than half of it. `out` then has another length than `b`.
 struct Blend {

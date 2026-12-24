@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <utility>
 
 #include "ntr/runtime.hpp"
 
@@ -140,6 +141,15 @@ std::array<Write, 1> equip_writes(const Inventory& inv, int item, int& count) {
     return w;
 }
 
+const char* potion_name(int potion_kind) {
+    switch (potion_kind) {
+        case 1: return "Red Potion";
+        case 2: return "Purple Potion";
+        case 3: return "Yellow Potion";
+        default: return "";
+    }
+}
+
 std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32, int item, uint32_t ui_counters,
                                  uint32_t items_vtable, int& count) {
     std::array<Write, 2> w{};
@@ -161,13 +171,14 @@ const char* tab_name(Tab t) {
         case Tab::Collection: return "Collection";
         case Tab::Map: return "Map";
         case Tab::RailMap: return "Rail Map";
+        case Tab::Travel: return "Fast Travel";
         case Tab::Saves: return "Save";
         default: return "";
     }
 }
 
 // ---- layout (640 x 360 canvas pixels, matching PH Adventure Menu) ------------------------------------------------------
-Box tab_box(int tab) { return {74 + tab * 100, 4, 98, 28}; }
+Box tab_box(int tab) { return {66 + tab * 85, 4, 83, 28}; }
 
 Box slot_box(int slot) {
     int cx, cy;
@@ -190,11 +201,10 @@ Box song_box(int song) {
 }
 
 Box button_box(Tab tab, int i) {
-    (void)i;
     switch (tab) {
         case Tab::Map: return {230, 266, 180, 28};
         case Tab::RailMap: return {230, 266, 180, 28};
-        case Tab::Saves: return {230, 266, 180, 28};
+        case Tab::Saves: return {230, 212 + i * 38, 180, 28};
         default: return {};
     }
 }
@@ -204,8 +214,8 @@ Box back_box() { return {16, 322, 28, 32}; }
 int buttons_on(Tab tab) {
     switch (tab) {
         case Tab::Map:
-        case Tab::RailMap:
-        case Tab::Saves: return 1;
+        case Tab::RailMap: return 1;
+        case Tab::Saves: return 2;
         default: return 0;
     }
 }
@@ -225,6 +235,13 @@ void Menu::open(Tab tab) {
     tab_ = tab;
     repeat_ = 0;
     held_dir_ = 0;
+    cursor_[size_t(Tab::Saves)] = 0;  // (never left on Quit)
+}
+
+void Menu::set_travel(ntr::travel::View v) {
+    travel_ = std::move(v);
+    int& c = cursor_[size_t(Tab::Travel)];
+    if (c >= int(travel_.places.size()) || !ntr::travel::usable(travel_, c)) c = ntr::travel::first_row(travel_);
 }
 
 void Menu::move(int dir) {
@@ -245,13 +262,16 @@ void Menu::move(int dir) {
     } else if (tab_ == Tab::Collection) {
         if (dir == 1) c = (c + kTotalSongs - 1) % kTotalSongs;
         else if (dir == 2) c = (c + 1) % kTotalSongs;
+    } else if (tab_ == Tab::Travel) {
+        c = ntr::travel::move(travel_, c, dir);
     } else if (const int n = buttons_on(tab_); n > 1) {
+        if (tab_ == Tab::Saves && (dir == 1 || dir == 2)) dir += 2;  // (one under the other)
         if (dir == 3) c = (c + n - 1) % n;
         else if (dir == 4) c = (c + 1) % n;
     }
 }
 
-Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
+Menu::Out Menu::step(const In& in, const Inventory& inv) {
     Out out;
     if (!open_) return out;
 
@@ -263,6 +283,9 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                 if (c < kItemCount && inv.has_item(kItemSlots[size_t(c)])) {
                     out.action = Action::Equip;
                     out.item = kItemSlots[size_t(c)];
+                } else if (c >= kItemCount && c < kSlots && !inv.on_train && inv.potions[size_t(c - kItemCount)] > 0) {
+                    out.action = Action::DrinkPotion;
+                    out.potion_slot = c - kItemCount;
                 }
                 break;
             case Tab::Collection:
@@ -272,11 +295,14 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                 }
                 break;
             case Tab::Map: out.action = Action::OpenMap; break;
-            case Tab::RailMap:
-                // (by the land Menu bar's Rail Map button; the train's bar is not measured yet)
-                if (!on_train) out.action = Action::OpenRailMap;
+            case Tab::RailMap: out.action = Action::OpenRailMap; break;
+            case Tab::Travel:
+                if (ntr::travel::usable(travel_, c)) {
+                    out.action = Action::Travel;
+                    out.destination = travel_.places[size_t(c)].id;
+                }
                 break;
-            case Tab::Saves: out.action = Action::OpenSave; break;
+            case Tab::Saves: out.action = c == 1 ? Action::AskQuit : Action::OpenSave; break;
             default: break;
         }
     };
@@ -345,6 +371,13 @@ Menu::Out Menu::step(const In& in, const Inventory& inv, bool on_train) {
                     set_cursor(s);
                     if (again) act();  // (second tap on the selected song plays it)
                 }
+            }
+        }
+        if (tab_ == Tab::Travel) {
+            if (const int r = ntr::travel::row_at(travel_, in.tap_x, in.tap_y); r >= 0) {
+                const bool again = cursor() == r;
+                set_cursor(r);
+                if (again) act();  // (a second tap on the chosen place goes there)
             }
         }
         for (int b = 0; b < buttons_on(tab_); b++) {

@@ -19,6 +19,8 @@ extern "C" int ph_freecam_angle_1_4(NtrCpu* c);  // ph_freecam.cpp
 extern "C" int ph_freecam_angle_3_5(NtrCpu* c);  // ph_freecam.cpp
 extern "C" int ph_freecam_screen_angle(NtrCpu* c);  // ph_freecam.cpp
 extern "C" int ph_freecam_grab_angle(NtrCpu* c);  // ph_freecam.cpp
+extern "C" void ph_slate_update(NtrCpu* c);  // ph_fast_travel_hooks.cpp
+extern "C" int ph_slate_frog(NtrCpu* c);  // ph_fast_travel_hooks.cpp
 
 #include <atomic>
 #include <cstdint>
@@ -101,6 +103,8 @@ void* find_hook(const char* name) {
         {"ph_camera_planes", reinterpret_cast<void*>(&ph_camera_planes)},
         {"ph_camera_test", reinterpret_cast<void*>(&ph_camera_test)},
         {"ph_camera_update", reinterpret_cast<void*>(&ph_camera_update)},
+        {"ph_slate_update", reinterpret_cast<void*>(&ph_slate_update)},
+        {"ph_slate_frog", reinterpret_cast<void*>(&ph_slate_frog)},
         {"ph_freecam_restore", reinterpret_cast<void*>(&ph_freecam_restore)},
         {"ph_freecam_aim", reinterpret_cast<void*>(&ph_freecam_aim)},
         {"ph_freecam_touch_angle", reinterpret_cast<void*>(&ph_freecam_touch_angle)},
@@ -116,6 +120,11 @@ void* find_hook(const char* name) {
         {"ntr_nitro_save_context", reinterpret_cast<void*>(&ntr_nitro_save_context)},
         {"ntr_nitro_load_context", reinterpret_cast<void*>(&ntr_nitro_load_context)},
         {"ntr_nitro_init_context", reinterpret_cast<void*>(&ntr_nitro_init_context)},
+        {"ntr_arm7_save_context", reinterpret_cast<void*>(&ntr_arm7_save_context)},
+        {"ntr_arm7_load_context", reinterpret_cast<void*>(&ntr_arm7_load_context)},
+        {"ntr_arm7_init_context", reinterpret_cast<void*>(&ntr_arm7_init_context)},
+        {"ntr_arm7_irq_handler", reinterpret_cast<void*>(&ntr_arm7_irq_handler)},
+        {"ntr_arm7_nested_switch", reinterpret_cast<void*>(&ntr_arm7_nested_switch)},
         {"ph_text_obj_init", reinterpret_cast<void*>(&ph_text_obj_init)},
         {"ph_text_obj_deinit", reinterpret_cast<void*>(&ph_text_obj_deinit)},
         {"ph_text_clear", reinterpret_cast<void*>(&ph_text_clear)},
@@ -131,6 +140,7 @@ void* find_hook(const char* name) {
         {"ph_pad_interact", reinterpret_cast<void*>(&ph_pad_interact)},
         {"ph_pad_dialog", reinterpret_cast<void*>(&ph_pad_dialog)},
         {"ph_rub_clash", reinterpret_cast<void*>(&ph_rub_clash)},
+        {"ph_rub_frozen", reinterpret_cast<void*>(&ph_rub_frozen)},
         {"ph_shop_ware", reinterpret_cast<void*>(&ph_shop_ware)},
         {"ph_pad_push", reinterpret_cast<void*>(&ph_pad_push)},
         {"ph_pad_push_hold", reinterpret_cast<void*>(&ph_pad_push_hold)},

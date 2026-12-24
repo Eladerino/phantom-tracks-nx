@@ -206,7 +206,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(SpriteShader);\n\n   
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(CompositorShader);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n"
   "    glUseProgram(CompositorShader);\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeil\"), GPU2D.Num == 0 && FfccWideExtra && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uWideScene\"), GPU2D.Num == 0 && FfccWideExtra && ffcc_wide_scene > 0 && ffcc_wide_block == 0 && ffcc_seam_k < 0); // ph patch\n    glUniform2i(glGetUniformLocation(CompositorShader, \"uIris\"), GPU2D.Num == 0 ? FfccIris[0] : 0, GPU2D.Num == 0 ? FfccIris[1] : 0); // ph patch\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextHud\"), 1, ffcc_text_hud);\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextRect\"), 1, GPU2D.Num == 0 ? ffcc_text_rect : ffcc_text_none);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n"
-  "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n    // ffcc patch: the HUD of engine A. A cluster of touching sprites at the left or right edge of the screen is scaled\n    // (FfccHudScale %) about the screen's corner, and with FfccHudEdges moved out to the edge of the wide picture.\n    {\n        float hud[128][4];\n        for (int i = 0; i < 128; i++) { hud[i][0] = hud[i][1] = hud[i][2] = 0; hud[i][3] = 1; }\n        if (GPU2D.Num == 0 && !window) ffcc_text_rect[0] = ffcc_text_rect[2] = 0;\n        if (GPU2D.Num == 0 && !window && (FfccHudEdges || FfccHudScale != 100))\n        {\n            const int n = NumSprites;\n            int x0[128], y0[128], x1[128], y1[128], par[128];\n            bool ok[128];\n            for (int i = 0; i < n; i++)\n            {\n                auto& sp = SpriteConfig.uOAM[i];\n                par[i] = i;\n                x0[i] = sp.Position[0]; y0[i] = sp.Position[1] & 0xFF;  // (melonDS keeps the wrapped copy: -92 is 164)\n                if (y0[i] >= 224) y0[i] -= 256;\n                x1[i] = x0[i] + sp.BoundSize[0]; y1[i] = y0[i] + sp.BoundSize[1];\n                ok[i] = sp.OBJMode != 2 && x1[i] > 0 && x0[i] < 256 && y1[i] > 0 && y0[i] < 192;\n            }\n            auto find = [&](int a) { while (par[a] != a) a = par[a] = par[par[a]]; return a; };\n            for (int i = 0; i < n; i++)\n                for (int j = i + 1; j < n; j++)\n                    if (ok[i] && ok[j] && x0[i] <= x1[j] + 1 && x0[j] <= x1[i] + 1 && y0[i] <= y1[j] + 1 && y0[j] <= y1[i] + 1)\n                        par[find(j)] = find(i);\n            int cx0[128], cy0[128], cx1[128], cy1[128];\n            for (int i = 0; i < n; i++) { cx0[i] = cy0[i] = 1 << 20; cx1[i] = cy1[i] = -(1 << 20); }\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                cx0[r] = std::min(cx0[r], x0[i]); cy0[r] = std::min(cy0[r], y0[i]);\n                cx1[r] = std::max(cx1[r], x1[i]); cy1[r] = std::max(cy1[r], y1[i]);\n            }\n            const float scale = FfccHudScale / 100.0f;\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                if (cx1[r] - cx0[r] > 150 || cy1[r] - cy0[r] > 110) continue;\n                const bool left = cx0[r] <= 4, right = cx1[r] >= 252;\n                if (left == right) continue;\n                const bool top = cy0[r] <= 24, bottom = !top && cy1[r] >= 168;\n                hud[i][0] = left ? 0.0f : 256.0f;\n                hud[i][1] = top ? 0.0f : bottom ? 192.0f : (cy0[r] + cy1[r]) * 0.5f;\n                hud[i][2] = FfccHudEdges ? (left ? -(float)FfccWideExtra : (float)FfccWideExtra) : 0.0f;\n                hud[i][3] = scale;\n                // The item icon is up: the pickup text is beside it. (The HUD cluster is 145 pixels wide, a dialog's speaker\n                // portrait, also at the bottom left, only 64: its text must stay where the dialog put it.)\n                if (left && bottom && cy0[r] < 152 && cx1[r] - cx0[r] >= 100)\n                {\n                    ffcc_text_hud[0] = 0; ffcc_text_hud[1] = 192; ffcc_text_hud[2] = hud[i][2]; ffcc_text_hud[3] = scale;\n                    ffcc_text_rect[0] = 0; ffcc_text_rect[1] = (float)cy0[r]; ffcc_text_rect[2] = 200; ffcc_text_rect[3] = 162;\n                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n    }\n")
+  "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n    // ffcc patch: the HUD of engine A. A cluster of touching sprites at the left or right edge of the screen is scaled\n    // (FfccHudScale %) about the screen's corner, and with FfccHudEdges moved out to the edge of the wide picture.\n    {\n        float hud[128][4];\n        for (int i = 0; i < 128; i++) { hud[i][0] = hud[i][1] = hud[i][2] = 0; hud[i][3] = 1; }\n        if (GPU2D.Num == 0 && !window) ffcc_text_rect[0] = ffcc_text_rect[2] = 0;\n        if (GPU2D.Num == 0 && !window && (FfccHudEdges || FfccHudScale != 100))\n        {\n            const int n = NumSprites;\n            int x0[128], y0[128], x1[128], y1[128], par[128];\n            bool ok[128];\n            for (int i = 0; i < n; i++)\n            {\n                auto& sp = SpriteConfig.uOAM[i];\n                par[i] = i;\n                x0[i] = sp.Position[0]; y0[i] = sp.Position[1] & 0xFF;  // (melonDS keeps the wrapped copy: -92 is 164)\n                if (y0[i] >= 224) y0[i] -= 256;\n                x1[i] = x0[i] + sp.BoundSize[0]; y1[i] = y0[i] + sp.BoundSize[1];\n                ok[i] = sp.OBJMode != 2 && x1[i] > 0 && x0[i] < 256 && y1[i] > 0 && y0[i] < 192;\n            }\n            auto find = [&](int a) { while (par[a] != a) a = par[a] = par[par[a]]; return a; };\n            for (int i = 0; i < n; i++)\n                for (int j = i + 1; j < n; j++)\n                    if (ok[i] && ok[j] && x0[i] <= x1[j] + 1 && x0[j] <= x1[i] + 1 && y0[i] <= y1[j] + 1 && y0[j] <= y1[i] + 1)\n                        par[find(j)] = find(i);\n            int cx0[128], cy0[128], cx1[128], cy1[128];\n            for (int i = 0; i < n; i++) { cx0[i] = cy0[i] = 1 << 20; cx1[i] = cy1[i] = -(1 << 20); }\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                cx0[r] = std::min(cx0[r], x0[i]); cy0[r] = std::min(cy0[r], y0[i]);\n                cx1[r] = std::max(cx1[r], x1[i]); cy1[r] = std::max(cy1[r], y1[i]);\n            }\n            const float scale = FfccHudScale / 100.0f;\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n                const int r = find(i);\n                if (cx1[r] - cx0[r] > 150 || cy1[r] - cy0[r] > 110) continue;\n                const bool left = cx0[r] <= 4, right = cx1[r] >= 252;\n                if (left == right) continue;\n                const bool top = cy0[r] <= 24, bottom = !top && cy1[r] >= 168;\n                hud[i][0] = left ? 0.0f : 256.0f;\n                hud[i][1] = top ? 0.0f : bottom ? 192.0f : (cy0[r] + cy1[r]) * 0.5f;\n                hud[i][2] = FfccHudEdges ? (left ? (float)(ffcc_column_in(cy0[r], cx1[r]) - FfccWideExtra) : (float)FfccWideExtra) : 0.0f;\n                hud[i][3] = scale;\n                // The item icon is up: the pickup text is beside it. (The HUD cluster is 145 pixels wide, a dialog's speaker\n                // portrait, also at the bottom left, only 64: its text must stay where the dialog put it.)\n                if (left && bottom && cy0[r] < 152 && cx1[r] - cx0[r] >= 100)\n                {\n                    ffcc_text_hud[0] = 0; ffcc_text_hud[1] = 192; ffcc_text_hud[2] = hud[i][2]; ffcc_text_hud[3] = scale;\n                    ffcc_text_rect[0] = 0; ffcc_text_rect[1] = (float)cy0[r]; ffcc_text_rect[2] = 200; ffcc_text_rect[3] = 162;\n                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n    }\n")
 # The HUD clusters moved out to the wide picture's edges this frame (engine A), so the frontend can map a touch on one
 # back to the DS pixel the game sees: FfccHudMoved = x0, y0, x1, y1 (DS pixels, before the move), x offset.
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\n"
@@ -233,6 +233,18 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                hud[i][3] = scale;\n"
 # when it now touches something too big to move (the Menu button under a dialogue box).
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n"
   "                }\n            }\n            if (FfccHudSides) // ph patch\n            {\n                static int ph_prev_n = 0;\n                static int ph_prev[128][5];  // tile, palette, x, y, offset\n                if (!ph_hud_active) ph_prev_n = 0;\n                else\n                {\n                    for (int i = 0; i < n; i++)\n                    {\n                        if (!ok[i] || hud[i][2] != 0.0f) continue;\n                        const auto& sp = SpriteConfig.uOAM[i];\n                        for (int k = 0; k < ph_prev_n; k++)\n                        {\n                            if (ph_prev[k][0] != (int)sp.TileOffset || ph_prev[k][1] != (int)sp.PalOffset || ph_prev[k][2] != x0[i] || ph_prev[k][3] != y0[i]) continue;\n                            hud[i][0] = 0; hud[i][1] = 0; hud[i][2] = (float)ph_prev[k][4]; hud[i][3] = scale;\n                            if (FfccHudMovedCount < 32)\n                            {\n                                int* m = FfccHudMoved[FfccHudMovedCount++];\n                                m[0] = x0[i]; m[1] = y0[i]; m[2] = x1[i]; m[3] = y1[i]; m[4] = ph_prev[k][4];\n                            }\n                            break;\n                        }\n                    }\n                    ph_prev_n = 0;\n                    for (int i = 0; i < n; i++)\n                    {\n                        if (!ok[i] || hud[i][2] == 0.0f) continue;\n                        const auto& sp = SpriteConfig.uOAM[i];\n                        int* q = ph_prev[ph_prev_n++];\n                        q[0] = (int)sp.TileOffset; q[1] = (int)sp.PalOffset; q[2] = x0[i]; q[3] = y0[i]; q[4] = (int)hud[i][2];\n                    }\n                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n")
+# FfccHudEdgeMid 2 (ntr::set_hud_edge_controls, left_column): the sprites in the left 48 columns are one HUD group of
+# their own, however tall, hearts or not (Phantom Hourglass's fishing: the strain gauge, "Danger!", the back arrow).
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                    if (ok[i] && ok[j] && x0[i] <= x1[j] + 1"
+  "                    if (ok[i] && ok[j] && (FfccHudEdgeMid != 2 || (x1[i] <= 48) == (x1[j] <= 48)) && x0[i] <= x1[j] + 1")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                if (!ph_hud_active) continue; // ph patch: keep"
+  "                const bool column = FfccHudEdgeMid == 2 && cx1[r] <= 48; // ph patch: the left column (gx_hook.hpp)\n                if (!ph_hud_active && !column) continue; // ph patch: keep")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "(cy1[r] - cy0[r] > 110 && !(hanging && cx1[r] - cx0[r] <= 64))) continue;"
+  "(cy1[r] - cy0[r] > 110 && !column && !(hanging && cx1[r] - cx0[r] <= 64))) continue;")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "cy1[r] < 150 && !hanging && !edge_mid) continue;"
+  "cy1[r] < 150 && !hanging && !edge_mid && !column) continue;")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                bool left = cx0[r] <= 4, right = cx1[r] >= 252;\n                if (FfccHudSides"
+  "                bool left = cx0[r] <= 4 || column, right = cx1[r] >= 252;\n                if (FfccHudSides")
 # The 2018 Adreno 5xx driver (LG V30, Snapdragon 835: OpenGL ES 3.2 V@251.0) crashes inside its own buffer checks
 # (EsxContext::ValidateBufferBindings / BufferObjectDisableReorderCheck, a null pointer) on the compositor's second draw of
 # a frame, with the GPU and Compute renderers alike. Sending the queued work first (glFlush) avoids it; only on Adreno 5xx,
@@ -247,6 +259,11 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n    
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[0] = x0;\n            cfg.WinPos[1] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[0] = -FfccWideExtra; cfg.WinPos[1] = 256 + FfccWideExtra; } // ffcc patch: a letterbox spans the wide picture\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n"
   "        if (x0 <= x1)\n        {\n            cfg.WinPos[2] = x0;\n            cfg.WinPos[3] = x1;\n            if (FfccWideExtra && x0 <= 16 && x1 >= 240) { cfg.WinPos[2] = -FfccWideExtra; cfg.WinPos[3] = 256 + FfccWideExtra; } // ffcc patch\n")
+# FfccNoBars (ntr::set_no_letterbox): that letterbox window counts as open on every row, so the scene shows where the
+# bars above and below were (Phantom Hourglass's fishing as one picture).
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    if ((GPU2D.DispCnt & (1<<13)) && (GPU2D.Win0Active & 0x1))\n"
+  "    if ((GPU2D.DispCnt & (1<<13)) && ((GPU2D.Win0Active & 0x1) || (FfccNoBars && GPU2D.Win0Coords[0] <= 16 && GPU2D.Win0Coords[1] >= 240))) // ph patch\n")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudEdgeMid = 0;" "int FfccNoBars = 0; // ph patch: a letterbox window is open on every row (gx_hook.hpp)\nint FfccHudColumnIn = 0; // ph patch: the left column's gauge this far in from the edge (gx_hook.hpp)\nint FfccHudEdgeMid = 0;\nstatic int ffcc_column_in(int y0, int x1) { return FfccHudEdgeMid == 2 && x1 <= 48 && y0 < 150 ? FfccHudColumnIn : 0; }")
 # Layer jobs, for the Single screen layout (the design is LinkFarore's, PH-PC-Recomp runtime/src/gpu2d.c and
 # include/layers.h, GPL-2.0-or-later): pictures of chosen layers of one engine (BG0-3, the sprites; the backdrop kept
 # or see-through), made with the frame. The runtime sets them between frames (FfccLayerJob*, gx_hook.hpp); each time
@@ -369,16 +386,54 @@ ffcc_write_patched(ndscart_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCa
 # cycles), so with nothing else pending the two CPUs hand over every 64 cycles. FfccMaxIterationCycles makes
 # the cap a runtime option (sync_cycles, default 64 = melonDS's value); events still fire exactly on time,
 # since NextTarget takes the earlier of the cap and the next event.
+file(READ ${MS}/NDS.h nds_h_src)
+string(REPLACE "\r\n" "\n" nds_h_src "${nds_h_src}")
+# Opt-in scheduler shadow/native tap (zero state added to NDS; ODR-safe).
+ffcc_patch(nds_h_src NDS.h "    u32 Param;\n};\n"
+  "    u32 Param;\n};\n\nstruct NtrSchedTap\n{\n    void* ctx = nullptr;\n    void (*schedule)(void* ctx, u32 id, bool periodic, s32 delay, u32 funcid, u32 param,\n                     u32 curcpu, u64 arm9ts, u64 arm7ts, u64 deadline) = nullptr;\n    void (*schedule_dropped)(void* ctx, u32 id, bool periodic, s32 delay, u32 funcid, u32 param,\n                             u32 curcpu, u64 arm9ts, u64 arm7ts) = nullptr;\n    void (*cancel)(void* ctx, u32 id) = nullptr;\n    void (*dispatch)(void* ctx, u32 id, u64 timestamp, u64 deadline, u32 funcid, u32 param) = nullptr;\n    void (*pass_begin)(void* ctx, u64 timestamp, u32 mask) = nullptr;\n    void (*pass_end)(void* ctx, u32 mask) = nullptr;\n    void (*target)(void* ctx, u64 sys_timestamp, u64 result) = nullptr;\n    void (*sleep_pass_begin)(void* ctx, u64 sys_timestamp, u64 timestamp, u32 mask) = nullptr; // (then dispatch and pass_end)\n    void (*sleep_target)(void* ctx, u64 result) = nullptr;\n\n    void* own_ctx = nullptr;\n    bool (*own_schedule)(void* ctx, u32 id, bool periodic, s32 delay, u32 funcid, u32 param,\n                         u32 curcpu, u64 arm9ts, u64 arm7ts, u64* deadline, u32* pull_cpu) = nullptr;\n    void (*own_cancel)(void* ctx, u32 id) = nullptr;\n    u64 (*own_next_target)(void* ctx, u64 sys_timestamp) = nullptr;\n    void (*own_run_system)(void* ctx, u64 timestamp) = nullptr;\n    u64 (*own_next_target_sleep)(void* ctx) = nullptr;\n    void (*own_run_system_sleep)(void* ctx, u64 sys_timestamp, u64 timestamp) = nullptr;\n    void (*own_reset)(void* ctx) = nullptr;\n    void (*own_register_funcs)(void* ctx, u32 id, void* that, const EventFunc* funcs, u32 count) = nullptr;\n    void (*own_unregister_funcs)(void* ctx, u32 id) = nullptr;\n};\nextern NtrSchedTap NtrSched; // ffcc patch (ntr::sched hooks)\n")
+ffcc_patch(nds_h_src NDS.h "    void CancelEvent(u32 id);\n"
+  "    void CancelEvent(u32 id);\n    void RescheduleFor(u64 target) { Reschedule(target); } // ffcc patch (sched_native)\n")
+ffcc_write_patched(nds_h_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.h)
+
 file(READ ${MS}/NDS.cpp nds_src)
 string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
 ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
-  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
+  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\nNtrSchedTap NtrSched; // ffcc patch (ntr::sched hooks)\n")
 ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
   "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
 # mic_fast: the runtime (runtime.cpp) samples PH's silent microphone natively once a frame and sets
 # this; the ARM7 timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Option mic_fast.
 ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
   "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
+ffcc_patch(nds_src NDS.cpp "    SchedListMask = 0;\n"
+  "    SchedListMask = 0;\n    if (NtrSched.own_reset) NtrSched.own_reset(NtrSched.own_ctx); // ffcc patch (sched_native)\n")
+ffcc_patch(nds_src NDS.cpp "u64 NDS::NextTarget()\n{\n    u64 minEvent = UINT64_MAX;\n"
+  "u64 NDS::NextTarget()\n{\n    if (NtrSched.own_next_target) return NtrSched.own_next_target(NtrSched.own_ctx, SysTimestamp); // ffcc patch (sched_native)\n\n    u64 minEvent = UINT64_MAX;\n")
+ffcc_patch(nds_src NDS.cpp "    if (minEvent < max + kIterationCycleMargin)\n        return minEvent;\n\n    return max;\n"
+  "    u64 result = (minEvent < max + kIterationCycleMargin) ? minEvent : max; // ffcc patch (sched_compare)\n    if (NtrSched.target) NtrSched.target(NtrSched.ctx, SysTimestamp, result);\n    return result;\n")
+ffcc_patch(nds_src NDS.cpp "void NDS::RunSystem(u64 timestamp)\n{\n    SysTimestamp = timestamp;\n\n    u32 mask = SchedListMask;\n"
+  "void NDS::RunSystem(u64 timestamp)\n{\n    SysTimestamp = timestamp;\n\n    if (NtrSched.own_run_system) // ffcc patch (sched_native)\n    {\n        NtrSched.own_run_system(NtrSched.own_ctx, timestamp);\n        return;\n    }\n\n    if (NtrSched.pass_begin) NtrSched.pass_begin(NtrSched.ctx, timestamp, SchedListMask); // ffcc patch (sched_compare)\n\n    u32 mask = SchedListMask;\n")
+ffcc_patch(nds_src NDS.cpp "                EventFunc func = evt.Funcs[evt.FuncID];\n                func(evt.That, evt.Param);\n            }\n        }\n\n        mask >>= 1;\n    }\n}\n\nu64 NDS::NextTargetSleep()"
+  "                if (NtrSched.dispatch) NtrSched.dispatch(NtrSched.ctx, (u32)i, SysTimestamp, evt.Timestamp, evt.FuncID, evt.Param); // ffcc patch (sched_compare)\n\n                EventFunc func = evt.Funcs[evt.FuncID];\n                func(evt.That, evt.Param);\n            }\n        }\n\n        mask >>= 1;\n    }\n\n    if (NtrSched.pass_end) NtrSched.pass_end(NtrSched.ctx, SchedListMask); // ffcc patch (sched_compare)\n}\n\nu64 NDS::NextTargetSleep()")
+# Asleep (lid closed): the same choice, or the RTC would re-arm in one list and be looked for in the other.
+ffcc_patch(nds_src NDS.cpp "u64 NDS::NextTargetSleep()\n{\n    u64 minEvent = UINT64_MAX;\n"
+  "u64 NDS::NextTargetSleep()\n{\n    if (NtrSched.own_next_target_sleep) return NtrSched.own_next_target_sleep(NtrSched.own_ctx); // ffcc patch (sched_native)\n\n    u64 minEvent = UINT64_MAX;\n")
+ffcc_patch(nds_src NDS.cpp "    return minEvent;\n}\n\nvoid NDS::RunSystemSleep(u64 timestamp)\n{\n    u64 offset = timestamp - SysTimestamp;\n    SysTimestamp = timestamp;\n\n"
+  "    if (NtrSched.sleep_target) NtrSched.sleep_target(NtrSched.ctx, minEvent); // ffcc patch (sched_compare)\n    return minEvent;\n}\n\nvoid NDS::RunSystemSleep(u64 timestamp)\n{\n    u64 offset = timestamp - SysTimestamp;\n    SysTimestamp = timestamp;\n\n    if (NtrSched.own_run_system_sleep) // ffcc patch (sched_native)\n    {\n        NtrSched.own_run_system_sleep(NtrSched.own_ctx, timestamp - offset, timestamp);\n        return;\n    }\n\n    if (NtrSched.sleep_pass_begin) NtrSched.sleep_pass_begin(NtrSched.ctx, timestamp - offset, timestamp, SchedListMask); // ffcc patch (sched_compare)\n\n")
+ffcc_patch(nds_src NDS.cpp "                    SchedListMask &= ~(1<<i);\n\n                    EventFunc func = evt.Funcs[evt.FuncID];\n"
+  "                    SchedListMask &= ~(1<<i);\n                    if (NtrSched.dispatch) NtrSched.dispatch(NtrSched.ctx, (u32)i, SysTimestamp, evt.Timestamp, evt.FuncID, evt.Param); // ffcc patch (sched_compare)\n\n                    EventFunc func = evt.Funcs[evt.FuncID];\n")
+ffcc_patch(nds_src NDS.cpp "                SchedList[i].Timestamp += offset;\n            }\n        }\n\n        mask >>= 1;\n    }\n}\n"
+  "                SchedList[i].Timestamp += offset;\n            }\n        }\n\n        mask >>= 1;\n    }\n\n    if (NtrSched.pass_end) NtrSched.pass_end(NtrSched.ctx, SchedListMask); // ffcc patch (sched_compare)\n}\n")
+ffcc_patch(nds_src NDS.cpp "    }\n}\n\nvoid NDS::UnregisterEventFuncs(u32 id)\n"
+  "    }\n    if (NtrSched.own_register_funcs) NtrSched.own_register_funcs(NtrSched.own_ctx, id, that, evt.Funcs.data(), (u32)funcs.size()); // ffcc patch (sched_native)\n}\n\nvoid NDS::UnregisterEventFuncs(u32 id)\n")
+ffcc_patch(nds_src NDS.cpp "    for (int i = 0; i < MaxEventFunctions; i++)\n        evt.Funcs[i] = nullptr;\n}\n"
+  "    for (int i = 0; i < MaxEventFunctions; i++)\n        evt.Funcs[i] = nullptr;\n    if (NtrSched.own_unregister_funcs) NtrSched.own_unregister_funcs(NtrSched.own_ctx, id); // ffcc patch (sched_native)\n}\n")
+ffcc_patch(nds_src NDS.cpp "void NDS::ScheduleEvent(u32 id, bool periodic, s32 delay, u32 funcid, u32 param)\n{\n    if (SchedListMask & (1<<id))\n    {\n        Log(LogLevel::Debug, \"!! EVENT %d ALREADY SCHEDULED\\n\", id);\n"
+  "void NDS::ScheduleEvent(u32 id, bool periodic, s32 delay, u32 funcid, u32 param)\n{\n    if (NtrSched.own_schedule) // ffcc patch (sched_native)\n    {\n        u64 deadline = 0;\n        u32 pull_cpu = 0;\n        if (NtrSched.own_schedule(NtrSched.own_ctx, id, periodic, delay, funcid, param,\n                                  CurCPU, ARM9Timestamp >> ARM9ClockShift, ARM7Timestamp,\n                                  &deadline, &pull_cpu))\n            Reschedule(deadline);\n        return;\n    }\n\n    if (SchedListMask & (1<<id))\n    {\n        if (NtrSched.schedule_dropped) NtrSched.schedule_dropped(NtrSched.ctx, id, periodic, delay, funcid, param, CurCPU, ARM9Timestamp >> ARM9ClockShift, ARM7Timestamp); // ffcc patch (sched_compare)\n        Log(LogLevel::Debug, \"!! EVENT %d ALREADY SCHEDULED\\n\", id);\n")
+ffcc_patch(nds_src NDS.cpp "    SchedListMask |= (1<<id);\n\n    Reschedule(evt.Timestamp);\n"
+  "    SchedListMask |= (1<<id);\n\n    if (NtrSched.schedule) NtrSched.schedule(NtrSched.ctx, id, periodic, delay, funcid, param, CurCPU, ARM9Timestamp >> ARM9ClockShift, ARM7Timestamp, evt.Timestamp); // ffcc patch (sched_compare)\n\n    Reschedule(evt.Timestamp);\n")
+ffcc_patch(nds_src NDS.cpp "void NDS::CancelEvent(u32 id)\n{\n    SchedListMask &= ~(1<<id);\n}\n"
+  "void NDS::CancelEvent(u32 id)\n{\n    if (NtrSched.own_cancel) // ffcc patch (sched_native)\n    {\n        NtrSched.own_cancel(NtrSched.own_ctx, id);\n        return;\n    }\n\n    SchedListMask &= ~(1<<id);\n    if (NtrSched.cancel) NtrSched.cancel(NtrSched.ctx, id); // ffcc patch (sched_compare)\n}\n")
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 # RTC.cpp / SPU.cpp: event batching (options rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut
 # the ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most
@@ -395,8 +450,211 @@ ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++
 ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
 file(READ ${MS}/SPU.cpp spu_src)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
-ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
-  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
+# SPU.cpp: host-only master and per-channel gain scaling (audio_gain.hpp) plus event batching (spu_batch).
+# Guest mixer left/right (and SPU Capture) are never modified so guest state stays exact.
+ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n" [=[
+int FfccSpuBatch = 1; // ffcc patch (spu_batch)
+static bool FfccSpuInner = false;
+bool FfccAudioPerChannel = false; // ffcc patch (audio_gain)
+u32 FfccAudioMasterGainQ16 = 65536u;
+u32 FfccAudioChannelGainQ16[16] = {
+    65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u,
+    65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u, 65536u
+};
+void* FfccAudioContext = nullptr;
+void (*FfccAudioTickHook)(void*) = nullptr;
+void (*FfccAudioKeyOnHook)(void*, int ch, u32 src_addr) = nullptr;
+static inline s32 FfccScaleAudio(s32 sample, u32 gain_q16)
+{
+    return gain_q16 == 65536u ? sample : (s32)(((s64)sample * gain_q16) / 65536);
+}
+
+void SPU::Mix(u32 spucycles)
+{
+    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event
+    {
+        FfccSpuInner = true;
+        const int ffcc_n = FfccSpuBatch;
+        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);
+        FfccSpuInner = false;
+        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);
+        return;
+    }
+    if (FfccAudioTickHook) FfccAudioTickHook(FfccAudioContext); // ffcc patch (audio_gain)
+]=])
+ffcc_patch(spu_src SPU.cpp [=[
+    if (Cnt & (1<<15))
+    {
+        s32 ch0 = Channels[0].DoRun(spucycles);
+        s32 ch1 = Channels[1].DoRun(spucycles);
+        s32 ch2 = Channels[2].DoRun(spucycles);
+        s32 ch3 = Channels[3].DoRun(spucycles);
+
+        // TODO: addition from capture registers
+        Channels[0].PanOutput(ch0, left, right);
+        Channels[2].PanOutput(ch2, left, right);
+
+        if (!(Cnt & (1<<12))) Channels[1].PanOutput(ch1, left, right);
+        if (!(Cnt & (1<<13))) Channels[3].PanOutput(ch3, left, right);
+
+        for (int i = 4; i < 16; i++)
+        {
+            SPUChannel* chan = &Channels[i];
+
+            s32 channel = chan->DoRun(spucycles);
+            chan->PanOutput(channel, left, right);
+        }
+]=] [=[
+    s32 ffcc_hleft = 0, ffcc_hright = 0; // ffcc patch (audio_gain)
+    const bool ffcc_per_ch = FfccAudioPerChannel;
+    if (Cnt & (1<<15))
+    {
+        if (FfccAudioKeyOnHook)
+            for (int ffcc_i = 0; ffcc_i < 16; ffcc_i++)
+                if (Channels[ffcc_i].KeyOn) FfccAudioKeyOnHook(FfccAudioContext, ffcc_i, Channels[ffcc_i].SrcAddr);
+        s32 ch0 = Channels[0].DoRun(spucycles);
+        s32 ch1 = Channels[1].DoRun(spucycles);
+        s32 ch2 = Channels[2].DoRun(spucycles);
+        s32 ch3 = Channels[3].DoRun(spucycles);
+
+        // TODO: addition from capture registers
+        Channels[0].PanOutput(ch0, left, right);
+        Channels[2].PanOutput(ch2, left, right);
+        if (ffcc_per_ch)
+        {
+            Channels[0].PanOutput(FfccScaleAudio(ch0, FfccAudioChannelGainQ16[0]), ffcc_hleft, ffcc_hright);
+            Channels[2].PanOutput(FfccScaleAudio(ch2, FfccAudioChannelGainQ16[2]), ffcc_hleft, ffcc_hright);
+        }
+
+        if (!(Cnt & (1<<12)))
+        {
+            Channels[1].PanOutput(ch1, left, right);
+            if (ffcc_per_ch) Channels[1].PanOutput(FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]), ffcc_hleft, ffcc_hright);
+        }
+        if (!(Cnt & (1<<13)))
+        {
+            Channels[3].PanOutput(ch3, left, right);
+            if (ffcc_per_ch) Channels[3].PanOutput(FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]), ffcc_hleft, ffcc_hright);
+        }
+
+        for (int i = 4; i < 16; i++)
+        {
+            SPUChannel* chan = &Channels[i];
+
+            s32 channel = chan->DoRun(spucycles);
+            chan->PanOutput(channel, left, right);
+            if (ffcc_per_ch) chan->PanOutput(FfccScaleAudio(channel, FfccAudioChannelGainQ16[i]), ffcc_hleft, ffcc_hright);
+        }
+]=])
+ffcc_patch(spu_src SPU.cpp [=[
+        switch (Cnt & 0x0300)
+        {
+        case 0x0000: // left mixer
+            leftoutput = left;
+            break;
+        case 0x0100: // channel 1
+            {
+                s32 pan = 128 - Channels[1].Pan;
+                leftoutput = ((s64)ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0200: // channel 3
+            {
+                s32 pan = 128 - Channels[3].Pan;
+                leftoutput = ((s64)ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0300: // channel 1+3
+            {
+                s32 pan1 = 128 - Channels[1].Pan;
+                s32 pan3 = 128 - Channels[3].Pan;
+                leftoutput = (((s64)ch1 * pan1) >> 10) + (((s64)ch3 * pan3) >> 10);
+            }
+            break;
+        }
+
+        switch (Cnt & 0x0C00)
+        {
+        case 0x0000: // right mixer
+            rightoutput = right;
+            break;
+        case 0x0400: // channel 1
+            {
+                s32 pan = Channels[1].Pan;
+                rightoutput = ((s64)ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0800: // channel 3
+            {
+                s32 pan = Channels[3].Pan;
+                rightoutput = ((s64)ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0C00: // channel 1+3
+            {
+                s32 pan1 = Channels[1].Pan;
+                s32 pan3 = Channels[3].Pan;
+                rightoutput = (((s64)ch1 * pan1) >> 10) + (((s64)ch3 * pan3) >> 10);
+            }
+            break;
+        }
+]=] [=[
+        s32 ffcc_ch1 = ffcc_per_ch ? FfccScaleAudio(ch1, FfccAudioChannelGainQ16[1]) : ch1;
+        s32 ffcc_ch3 = ffcc_per_ch ? FfccScaleAudio(ch3, FfccAudioChannelGainQ16[3]) : ch3;
+        switch (Cnt & 0x0300)
+        {
+        case 0x0000: // left mixer
+            leftoutput = ffcc_per_ch ? ffcc_hleft : left;
+            break;
+        case 0x0100: // channel 1
+            {
+                s32 pan = 128 - Channels[1].Pan;
+                leftoutput = ((s64)ffcc_ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0200: // channel 3
+            {
+                s32 pan = 128 - Channels[3].Pan;
+                leftoutput = ((s64)ffcc_ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0300: // channel 1+3
+            {
+                s32 pan1 = 128 - Channels[1].Pan;
+                s32 pan3 = 128 - Channels[3].Pan;
+                leftoutput = (((s64)ffcc_ch1 * pan1) >> 10) + (((s64)ffcc_ch3 * pan3) >> 10);
+            }
+            break;
+        }
+
+        switch (Cnt & 0x0C00)
+        {
+        case 0x0000: // right mixer
+            rightoutput = ffcc_per_ch ? ffcc_hright : right;
+            break;
+        case 0x0400: // channel 1
+            {
+                s32 pan = Channels[1].Pan;
+                rightoutput = ((s64)ffcc_ch1 * pan) >> 10;
+            }
+            break;
+        case 0x0800: // channel 3
+            {
+                s32 pan = Channels[3].Pan;
+                rightoutput = ((s64)ffcc_ch3 * pan) >> 10;
+            }
+            break;
+        case 0x0C00: // channel 1+3
+            {
+                s32 pan1 = Channels[1].Pan;
+                s32 pan3 = Channels[3].Pan;
+                rightoutput = (((s64)ffcc_ch1 * pan1) >> 10) + (((s64)ffcc_ch3 * pan3) >> 10);
+            }
+            break;
+        }
+]=])
+ffcc_patch(spu_src SPU.cpp "    leftoutput = ((s64)leftoutput * MasterVolume) >> 7;\n    rightoutput = ((s64)rightoutput * MasterVolume) >> 7;\n"
+  "    if (FfccAudioMasterGainQ16 != 65536u) // ffcc patch (audio_gain)\n    {\n        leftoutput = FfccScaleAudio(leftoutput, FfccAudioMasterGainQ16);\n        rightoutput = FfccScaleAudio(rightoutput, FfccAudioMasterGainQ16);\n    }\n    leftoutput = ((s64)leftoutput * MasterVolume) >> 7;\n    rightoutput = ((s64)rightoutput * MasterVolume) >> 7;\n")
 ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
   "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
 ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
@@ -404,12 +662,51 @@ ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
 # 8 kHz mic auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7
 # busy-polls). The device answers inside Write, so finishing the transfer there changes no data the ARM7
 # reads. Option spi_instant.
+# DSi_SPI_TSC.h / SPI.h / SPI.cpp: instant touchscreen/mic transfers and opt-in ntr::spi compare/native hooks.
+file(READ ${MS}/DSi_SPI_TSC.h dsi_tsc_h_src)
+string(REPLACE "\r\n" "\n" dsi_tsc_h_src "${dsi_tsc_h_src}")
+ffcc_patch(dsi_tsc_h_src DSi_SPI_TSC.h "class DSi_TSC : public TSC\n{\npublic:\n"
+  "class DSi_TSC : public TSC\n{\n    friend class SPIHost; // ffcc patch (ntr::spi hooks)\npublic:\n")
+ffcc_write_patched(dsi_tsc_h_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/DSi_SPI_TSC.h)
+
+file(READ ${MS}/SPI.h spi_h_src)
+string(REPLACE "\r\n" "\n" spi_h_src "${spi_h_src}")
+ffcc_patch(spi_h_src SPI.h "class SPIDevice\n{\npublic:\n"
+  "class SPIDevice\n{\n    friend class SPIHost; // ffcc patch (ntr::spi hooks)\npublic:\n")
+ffcc_patch(spi_h_src SPI.h "class FirmwareMem : public SPIDevice\n{\npublic:\n"
+  "class FirmwareMem : public SPIDevice\n{\n    friend class SPIHost; // ffcc patch (ntr::spi hooks)\npublic:\n")
+ffcc_patch(spi_h_src SPI.h "class PowerMan : public SPIDevice\n{\npublic:\n"
+  "class PowerMan : public SPIDevice\n{\n    friend class SPIHost; // ffcc patch (ntr::spi hooks)\npublic:\n")
+ffcc_patch(spi_h_src SPI.h "class TSC : public SPIDevice\n{\npublic:\n"
+  "class TSC : public SPIDevice\n{\n    friend class SPIHost; // ffcc patch (ntr::spi hooks)\npublic:\n")
+ffcc_patch(spi_h_src SPI.h "    u16 ReadCnt() const { return Cnt; }\n"
+  "    u16 ReadCnt() const; // ffcc patch (ntr::spi hooks)\n")
+ffcc_patch(spi_h_src SPI.h "    SPIDevice* Devices[3];\n};\n\n}\n"
+  "    SPIDevice* Devices[3];\n\npublic:\n    void FillNtrState(struct NtrSpiState& out) const;\n    void NtrStoreNativeState(const struct NtrSpiFullState& in);\n    void NtrLoadNativeState(struct NtrSpiFullState& out) const;\n};\n\nstruct NtrSpiState\n{\n    u16 cnt;\n    u8 selected_dev;\n    bool busy;\n    bool enabled;\n    bool irq_enabled;\n    bool hold_cs;\n    u8 dev_data;\n    bool dev_hold;\n    u32 dev_data_pos;\n    u8 fw_cur_cmd;\n    u8 fw_status_reg;\n    u32 fw_addr;\n    u8 pm_index;\n    u8 pm_regs[8];\n    u8 pm_masks[8];\n    u8 tsc_control_byte;\n    u16 tsc_conv_result;\n    u16 tsc_touch_x;\n    u16 tsc_touch_y;\n    s16 tsc_mic_sample;\n};\n\nstruct NtrSpiFullState\n{\n    u16 cnt;\n    bool fw_hold;\n    u8 fw_cur_cmd;\n    u32 fw_data_pos;\n    u8 fw_data;\n    u8 fw_status_reg;\n    u32 fw_addr;\n    bool pm_hold;\n    u32 pm_data_pos;\n    u8 pm_index;\n    u8 pm_data;\n    u8 pm_regs[8];\n    u8 pm_masks[8];\n    bool tsc_hold;\n    u32 tsc_data_pos;\n    u8 tsc_data;\n    u8 tsc_control_byte;\n    u16 tsc_conv_result;\n    u8 tsc_mode;\n    u8 tsc_bank;\n    u8 tsc_index;\n    u8 tsc_bank3_regs[0x80];\n};\n\nstruct NtrSpiTap\n{\n    void* ctx = nullptr;\n    void (*read_cnt)(void* ctx, u16 val) = nullptr;\n    void (*write_cnt)(void* ctx, u16 val, const NtrSpiState* state) = nullptr;\n    void (*read_data)(void* ctx, u8 result, const NtrSpiState* state) = nullptr;\n    void (*write_data)(void* ctx, u8 val, bool started, u32 delay_cycles, u64 timestamp, const NtrSpiState* state) = nullptr;\n    void (*transfer_done)(void* ctx, u64 timestamp, bool irq_raised, const NtrSpiState* state) = nullptr;\n\n    bool native = false;\n    void (*native_write_cnt)(void* ctx, u16 val) = nullptr;\n    void (*native_write_data)(void* ctx, u8 val, u64 timestamp) = nullptr;\n    u8 (*native_read_data)(void* ctx) = nullptr;\n    void (*native_transfer_done)(void* ctx, u64 timestamp) = nullptr;\n    void (*native_reset)(void* ctx) = nullptr;\n\n    u64 melonds_write_cnt_calls = 0;\n    u64 melonds_write_data_calls = 0;\n    u64 melonds_read_data_calls = 0;\n    u64 melonds_transfer_done_calls = 0;\n};\nextern NtrSpiTap NtrSpi; // ffcc patch (ntr::spi hooks)\n\n}\n")
+ffcc_write_patched(spi_h_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.h)
+
 file(READ ${MS}/SPI.cpp spi_src)
 string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
-ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
-  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
-ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
-  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
+ffcc_patch(spi_src SPI.cpp "    StatusReg = 0x00;\n}\n"
+  "    StatusReg = 0x00;\n    Addr = 0; // ffcc patch (ntr::spi reset determinism)\n}\n")
+ffcc_patch(spi_src SPI.cpp "                u16 sample = (u16)NDS.Mic.ReadSample();\n"
+  "                s16 raw = NDS.Mic.ReadSample();\n                extern s16 NtrSpiLastMicSample;\n                NtrSpiLastMicSample = raw;\n                u16 sample = (u16)raw;\n")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::Reset()\n{\n    Cnt = 0;\n\n    for (int i = 0; i < SPIDevice_MAX; i++)\n    {\n        Devices[i]->Reset();\n    }\n}\n"
+  "NtrSpiTap NtrSpi; // ffcc patch (ntr::spi hooks)\ns16 NtrSpiLastMicSample = 0;\n\nvoid SPIHost::Reset()\n{\n    Cnt = 0;\n\n    for (int i = 0; i < SPIDevice_MAX; i++)\n    {\n        Devices[i]->Reset();\n    }\n    if (NtrSpi.native && NtrSpi.native_reset) NtrSpi.native_reset(NtrSpi.ctx);\n}\n\nvoid SPIHost::FillNtrState(NtrSpiState& out) const\n{\n    out.cnt = Cnt;\n    out.selected_dev = (Cnt >> 8) & 0x3;\n    out.busy = (Cnt & (1 << 7)) != 0;\n    out.enabled = (Cnt & (1 << 15)) != 0;\n    out.irq_enabled = (Cnt & (1 << 14)) != 0;\n    out.hold_cs = (Cnt & (1 << 11)) != 0;\n    const int dev = out.selected_dev;\n    if (dev < SPIDevice_MAX)\n    {\n        out.dev_data = Devices[dev]->Data;\n        out.dev_hold = Devices[dev]->Hold;\n        out.dev_data_pos = Devices[dev]->DataPos;\n    }\n    else\n    {\n        out.dev_data = 0;\n        out.dev_hold = false;\n        out.dev_data_pos = 0;\n    }\n    const auto* fw = GetFirmwareMem();\n    out.fw_cur_cmd = fw->CurCmd;\n    out.fw_status_reg = fw->StatusReg;\n    out.fw_addr = fw->Addr;\n    const auto* pm = GetPowerMan();\n    out.pm_index = pm->Index;\n    memcpy(out.pm_regs, pm->Registers, 8);\n    memcpy(out.pm_masks, pm->RegMasks, 8);\n    const auto* tsc = GetTSC();\n    out.tsc_control_byte = tsc->ControlByte;\n    out.tsc_conv_result = tsc->ConvResult;\n    out.tsc_touch_x = tsc->TouchX;\n    out.tsc_touch_y = tsc->TouchY;\n    out.tsc_mic_sample = NtrSpiLastMicSample;\n}\n\nvoid SPIHost::NtrStoreNativeState(const NtrSpiFullState& in)\n{\n    Cnt = in.cnt;\n    auto* fw = GetFirmwareMem();\n    fw->Hold = in.fw_hold;\n    fw->CurCmd = in.fw_cur_cmd;\n    fw->DataPos = in.fw_data_pos;\n    fw->Data = in.fw_data;\n    fw->StatusReg = in.fw_status_reg;\n    fw->Addr = in.fw_addr;\n    auto* pm = GetPowerMan();\n    pm->Hold = in.pm_hold;\n    pm->DataPos = in.pm_data_pos;\n    pm->Index = in.pm_index;\n    pm->Data = in.pm_data;\n    memcpy(pm->Registers, in.pm_regs, 8);\n    memcpy(pm->RegMasks, in.pm_masks, 8);\n    auto* tsc = GetTSC();\n    tsc->Hold = in.tsc_hold;\n    tsc->DataPos = in.tsc_data_pos;\n    tsc->Data = in.tsc_data;\n    tsc->ControlByte = in.tsc_control_byte;\n    tsc->ConvResult = in.tsc_conv_result;\n    if (NDS.ConsoleType != 0)\n    {\n        auto* dtsc = static_cast<DSi_TSC*>(tsc);\n        dtsc->TSCMode = in.tsc_mode;\n        dtsc->Bank = in.tsc_bank;\n        dtsc->Index = in.tsc_index;\n        memcpy(dtsc->Bank3Regs, in.tsc_bank3_regs, sizeof(dtsc->Bank3Regs));\n    }\n}\n\nvoid SPIHost::NtrLoadNativeState(NtrSpiFullState& out) const\n{\n    out.cnt = Cnt;\n    const auto* fw = GetFirmwareMem();\n    out.fw_hold = fw->Hold;\n    out.fw_cur_cmd = fw->CurCmd;\n    out.fw_data_pos = fw->DataPos;\n    out.fw_data = fw->Data;\n    out.fw_status_reg = fw->StatusReg;\n    out.fw_addr = fw->Addr;\n    const auto* pm = GetPowerMan();\n    out.pm_hold = pm->Hold;\n    out.pm_data_pos = pm->DataPos;\n    out.pm_index = pm->Index;\n    out.pm_data = pm->Data;\n    memcpy(out.pm_regs, pm->Registers, 8);\n    memcpy(out.pm_masks, pm->RegMasks, 8);\n    const auto* tsc = GetTSC();\n    out.tsc_hold = tsc->Hold;\n    out.tsc_data_pos = tsc->DataPos;\n    out.tsc_data = tsc->Data;\n    out.tsc_control_byte = tsc->ControlByte;\n    out.tsc_conv_result = tsc->ConvResult;\n    if (NDS.ConsoleType != 0)\n    {\n        const auto* dtsc = static_cast<const DSi_TSC*>(tsc);\n        out.tsc_mode = dtsc->TSCMode;\n        out.tsc_bank = dtsc->Bank;\n        out.tsc_index = dtsc->Index;\n        memcpy(out.tsc_bank3_regs, dtsc->Bank3Regs, sizeof(out.tsc_bank3_regs));\n    }\n    else\n    {\n        out.tsc_mode = 0;\n        out.tsc_bank = 0;\n        out.tsc_index = 0;\n        memset(out.tsc_bank3_regs, 0, sizeof(out.tsc_bank3_regs));\n    }\n}\n\nu16 SPIHost::ReadCnt() const\n{\n    if (NtrSpi.read_cnt) NtrSpi.read_cnt(NtrSpi.ctx, Cnt);\n    return Cnt;\n}\n")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteCnt(u16 val)\n{\n"
+  "void SPIHost::WriteCnt(u16 val)\n{\n    if (NtrSpi.native && NtrSpi.native_write_cnt)\n    {\n        NtrSpi.native_write_cnt(NtrSpi.ctx, val);\n        return;\n    }\n    NtrSpi.melonds_write_cnt_calls++;\n")
+ffcc_patch(spi_src SPI.cpp "    if (Cnt & (1<<7)) Log(LogLevel::Warn, \"!! CHANGING SPICNT DURING TRANSFER: %04X\\n\", val);\n}\n"
+  "    if (Cnt & (1<<7)) Log(LogLevel::Warn, \"!! CHANGING SPICNT DURING TRANSFER: %04X\\n\", val);\n    if (NtrSpi.write_cnt)\n    {\n        NtrSpiState s;\n        FillNtrState(s);\n        NtrSpi.write_cnt(NtrSpi.ctx, val, &s);\n    }\n}\n")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::TransferDone(u32 param)\n{\n    Cnt &= ~(1<<7);\n\n    if (Cnt & (1<<14))\n        NDS.SetIRQ(1, IRQ_SPI);\n}\n"
+  "void SPIHost::TransferDone(u32 param)\n{\n    if (NtrSpi.native && NtrSpi.native_transfer_done)\n    {\n        NtrSpi.native_transfer_done(NtrSpi.ctx, NDS.ARM7Timestamp);\n        return;\n    }\n    NtrSpi.melonds_transfer_done_calls++;\n\n    Cnt &= ~(1<<7);\n\n    bool irq = (Cnt & (1<<14)) != 0;\n    if (irq)\n        NDS.SetIRQ(1, IRQ_SPI);\n\n    if (NtrSpi.transfer_done)\n    {\n        NtrSpiState s;\n        FillNtrState(s);\n        NtrSpi.transfer_done(NtrSpi.ctx, NDS.ARM7Timestamp, irq, &s);\n    }\n}\n")
+ffcc_patch(spi_src SPI.cpp "u8 SPIHost::ReadData() const\n{\n"
+  "u8 SPIHost::ReadData() const\n{\n    if (NtrSpi.native && NtrSpi.native_read_data)\n    {\n        return NtrSpi.native_read_data(NtrSpi.ctx);\n    }\n    NtrSpi.melonds_read_data_calls++;\n")
+ffcc_patch(spi_src SPI.cpp "    if (!(Cnt & (1<<15))) return 0;\n    if (Cnt & (1<<7)) return 0; // checkme\n\n    int dev = (Cnt >> 8) & 0x3;\n    if (dev < SPIDevice_MAX)\n    {\n        return Devices[dev]->Read();\n    }\n\n    return 0;\n}\n"
+  "    u8 res = 0;\n    if ((Cnt & (1<<15)) && !(Cnt & (1<<7)))\n    {\n        int dev = (Cnt >> 8) & 0x3;\n        if (dev < SPIDevice_MAX)\n            res = Devices[dev]->Read();\n    }\n    if (NtrSpi.read_data)\n    {\n        NtrSpiState s;\n        FillNtrState(s);\n        NtrSpi.read_data(NtrSpi.ctx, res, &s);\n    }\n    return res;\n}\n")
+ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n    if (!(Cnt & (1<<15))) return;\n    if (Cnt & (1<<7)) return;\n"
+  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n    if (NtrSpi.native && NtrSpi.native_write_data)\n    {\n        NtrSpi.native_write_data(NtrSpi.ctx, val, NDS.ARM7Timestamp);\n        return;\n    }\n    NtrSpi.melonds_write_data_calls++;\n\n    if (!(Cnt & (1<<15)) || (Cnt & (1<<7)))\n    {\n        if (NtrSpi.write_data)\n        {\n            NtrSpiState s;\n            FillNtrState(s);\n            NtrSpi.write_data(NtrSpi.ctx, val, false, 0, NDS.ARM7Timestamp, &s);\n        }\n        return;\n    }\n")
+ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n    NDS.ScheduleEvent(Event_SPITransfer, false, delay, 0, 0);\n"
+  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        if (NtrSpi.write_data)\n        {\n            NtrSpiState s;\n            FillNtrState(s);\n            NtrSpi.write_data(NtrSpi.ctx, val, true, 0, NDS.ARM7Timestamp, &s);\n        }\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n    if (NtrSpi.write_data)\n    {\n        NtrSpiState s;\n        FillNtrState(s);\n        NtrSpi.write_data(NtrSpi.ctx, val, true, delay, NDS.ARM7Timestamp, &s);\n    }\n    NDS.ScheduleEvent(Event_SPITransfer, false, delay, 0, 0);\n")
 ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
 
 # The compute renderer, also on the phone (ph patch): OpenGL ES 3.2 shaders in GPU3D_Compute.cpp, and its shader header
@@ -659,18 +956,71 @@ foreach(f GPU3D_OpenGL.h GPU3D_Compute.h GPU_OpenGL.h GPU3D_Texcache.cpp)
   configure_file(${MS}/${f} ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/${f} COPYONLY)
 endforeach()
 
+# ARM.cpp: opt-in interpreter attribution census (engine/runtime/src/interp_census.hpp), gated by
+# FfccInterpCensus.ctx (null by default). Kept out of NDS.h/ARM.h so no other melonDS TU changes layout or ABI.
+file(READ ${MS}/ARM.cpp arm_src)
+string(REPLACE "\r\n" "\n" arm_src "${arm_src}")
+ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
+  "namespace melonDS\n{\n\n// ffcc patch: interpreter attribution census\nstruct FfccInterpCensusTap {\n    void* ctx = nullptr;\n    void (*execute)(void* ctx, u32 cpu, u32 entry_pc, u64 instructions) = nullptr;\n};\nFfccInterpCensusTap FfccInterpCensus{};\n")
+ffcc_patch(arm_src ARM.cpp "template <CPUExecuteMode mode>\nvoid ARMv5::Execute()\n{\n"
+  "template <CPUExecuteMode mode>\nvoid ARMv5::Execute()\n{\n    const bool ffcc_track = FfccInterpCensus.ctx != nullptr;\n    const u32 ffcc_entry_pc = ffcc_track ? (R[15] - ((CPSR & 0x20) ? 2 : 4)) : 0;\n    u64 ffcc_insns = 0;\n")
+ffcc_patch(arm_src ARM.cpp "            NDS.ARM9Timestamp = NDS.ARM9Target;\n            return;\n"
+  "            NDS.ARM9Timestamp = NDS.ARM9Target;\n            if (ffcc_track) FfccInterpCensus.execute(FfccInterpCensus.ctx, 9, ffcc_entry_pc, 0);\n            return;\n")
+ffcc_patch(arm_src ARM.cpp "                    AddCycles_C();\n            }\n\n            // TODO optimize this shit!!!\n            if (Halted)\n            {\n                if (Halted == 1 && NDS.ARM9Timestamp < NDS.ARM9Target)\n"
+  "                    AddCycles_C();\n            }\n            ffcc_insns++;\n\n            // TODO optimize this shit!!!\n            if (Halted)\n            {\n                if (Halted == 1 && NDS.ARM9Timestamp < NDS.ARM9Target)\n")
+ffcc_patch(arm_src ARM.cpp "    if (Halted == 2)\n        Halted = 0;\n}\ntemplate void ARMv5::Execute<CPUExecuteMode::Interpreter>();"
+  "    if (Halted == 2)\n        Halted = 0;\n    if (ffcc_track) FfccInterpCensus.execute(FfccInterpCensus.ctx, 9, ffcc_entry_pc, ffcc_insns);\n}\ntemplate void ARMv5::Execute<CPUExecuteMode::Interpreter>();")
+ffcc_patch(arm_src ARM.cpp "template <CPUExecuteMode mode>\nvoid ARMv4::Execute()\n{\n"
+  "template <CPUExecuteMode mode>\nvoid ARMv4::Execute()\n{\n    const bool ffcc_track = FfccInterpCensus.ctx != nullptr;\n    const u32 ffcc_entry_pc = ffcc_track ? (R[15] - ((CPSR & 0x20) ? 2 : 4)) : 0;\n    u64 ffcc_insns = 0;\n")
+ffcc_patch(arm_src ARM.cpp "            NDS.ARM7Timestamp = NDS.ARM7Target;\n            return;\n"
+  "            NDS.ARM7Timestamp = NDS.ARM7Target;\n            if (ffcc_track) FfccInterpCensus.execute(FfccInterpCensus.ctx, 7, ffcc_entry_pc, 0);\n            return;\n")
+ffcc_patch(arm_src ARM.cpp "                    AddCycles_C();\n            }\n\n            // TODO optimize this shit!!!\n            if (Halted)\n            {\n                if (Halted == 1 && NDS.ARM7Timestamp < NDS.ARM7Target)\n"
+  "                    AddCycles_C();\n            }\n            ffcc_insns++;\n\n            // TODO optimize this shit!!!\n            if (Halted)\n            {\n                if (Halted == 1 && NDS.ARM7Timestamp < NDS.ARM7Target)\n")
+ffcc_patch(arm_src ARM.cpp "        Halted = 2;\n    }\n}\n\ntemplate void ARMv4::Execute<CPUExecuteMode::Interpreter>();"
+  "        Halted = 2;\n    }\n    if (ffcc_track) FfccInterpCensus.execute(FfccInterpCensus.ctx, 7, ffcc_entry_pc, ffcc_insns);\n}\n\ntemplate void ARMv4::Execute<CPUExecuteMode::Interpreter>();")
+ffcc_write_patched(arm_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp)
+
+# ---- Software 3D renderer: save states ----
+# Its 3D is drawn on a thread of its own. melonDS starts that thread again after every save or load, also when the frame
+# was already finished; from then on it is a frame ahead of the emulation, and reads polygons while they are replaced (a
+# crash, or a half-drawn picture). FfccFramePending: a frame was started and FinishRendering() has not waited for it yet.
+# The class gains a member, so every file that sees it is compiled from melonds_patched (as for the texture cache above).
+file(READ ${MS}/GPU3D_Soft.h gpu3d_soft_h)
+ffcc_patch(gpu3d_soft_h GPU3D_Soft.h "    void EnableRenderThread();\n"
+  "    void EnableRenderThread();\n    void FfccResumeAfterSavestate(); // ffcc patch\n")
+ffcc_patch(gpu3d_soft_h GPU3D_Soft.h "    void RenderThreadFunc();\n"
+  "    void RenderThreadFunc();\n    bool FfccFramePending = false; // ffcc patch\n")
+ffcc_write_patched(gpu3d_soft_h ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.h)
+file(READ ${MS}/GPU3D_Soft.cpp gpu3d_soft_src)
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "    if (Threaded && Sema_RenderStart)\n    {\n"
+  "    if (Threaded && Sema_RenderStart)\n    {\n        FfccFramePending = true; // ffcc patch\n")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "SoftRenderer3D::SoftRenderer3D("
+  "void SoftRenderer3D::FfccResumeAfterSavestate() // ffcc patch\n{\n    if (FfccFramePending)\n        EnableRenderThread(); // (drawn again from the start)\n    else\n        Platform::Semaphore_Post(Sema_ScanlineCount, 192); // (its last lines may still be wanted)\n}\n\nSoftRenderer3D::SoftRenderer3D(")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "        Platform::Semaphore_Wait(Sema_RenderDone);\n}"
+  "        Platform::Semaphore_Wait(Sema_RenderDone);\n    FfccFramePending = false; // ffcc patch\n}")
+ffcc_patch(gpu3d_soft_src GPU3D_Soft.cpp "        // \"Render thread, you're up! Get moving.\"\n"
+  "        Platform::Semaphore_Reset(Sema_ScanlineCount); // ffcc patch: (no lines left over from the last frame)\n        FfccFramePending = true; // ffcc patch\n        // \"Render thread, you're up! Get moving.\"\n")
+ffcc_write_patched(gpu3d_soft_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.cpp)
+file(READ ${MS}/GPU_Soft.cpp gpu_soft_src)
+ffcc_patch(gpu_soft_src GPU_Soft.cpp "        rend3d->EnableRenderThread();"
+  "        rend3d->FfccResumeAfterSavestate(); // ffcc patch")
+ffcc_write_patched(gpu_soft_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_Soft.cpp)
+foreach(f GPU_Soft.h GPU2D_Soft.cpp)
+  configure_file(${MS}/${f} ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/${f} COPYONLY)
+endforeach()
+
 set(melonDS_VERSION "1.1")
 set(MELONDS_VERSION_SUFFIX "-ffcc")
 configure_file(${MS}/version.h.in ${CMAKE_CURRENT_BINARY_DIR}/melonds_gen/version.h)
 
 add_library(melonds_core STATIC
-  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${MS}/ARM.cpp ${MS}/ARMInterpreter.cpp
+  ${MS}/ARCodeFile.cpp ${MS}/ARDatabaseDAT.cpp ${MS}/AREngine.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp ${MS}/ARMInterpreter.cpp
   ${MS}/ARMInterpreter_ALU.cpp ${MS}/ARMInterpreter_Branch.cpp ${MS}/ARMInterpreter_LoadStore.cpp ${MS}/CP15.cpp
   ${MS}/CRC32.cpp ${MS}/DMA.cpp ${MS}/DMA_Timings.cpp ${MS}/DSi.cpp ${MS}/DSi_AES.cpp ${MS}/DSi_Camera.cpp
   ${MS}/DSi_DSP.cpp ${MS}/DSi_I2C.cpp ${MS}/DSi_I2S.cpp ${MS}/DSi_NAND.cpp ${MS}/DSi_NDMA.cpp ${MS}/DSi_NWifi.cpp
   ${MS}/DSi_SD.cpp ${MS}/DSi_SPI_TSC.cpp ${MS}/FATIO.cpp ${MS}/FATStorage.cpp ${MS}/GBACart.cpp
-  ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${MS}/GPU_Soft.cpp ${MS}/GPU2D.cpp ${MS}/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
-  ${MS}/GPU3D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
+  ${MS}/GBACartMotionPak.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU_Soft.cpp ${MS}/GPU2D.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU2D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp
+  ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Soft.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D_Texcache.cpp ${MS}/Mic.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDSCart.cpp ${MS}/ROMList.cpp
   ${MS}/FreeBIOS.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp ${MS}/Savestate.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp ${MS}/SPI_Firmware.cpp ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp
   ${MS}/Utils.cpp ${MS}/Wifi.cpp ${MS}/WifiAP.cpp
   ${MS}/DSP_HLE/UcodeBase.cpp ${MS}/DSP_HLE/AACUcode.cpp ${MS}/DSP_HLE/G711Ucode.cpp ${MS}/DSP_HLE/GraphicsUcode.cpp
