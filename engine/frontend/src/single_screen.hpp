@@ -573,6 +573,13 @@ inline void add_single_map_hit(const SingleViews& s, bool mini_on, HintHits& hit
     if (mini_on && s.mini_shown) hits.add(s.mini, HintAction::Map);
 }
 
+// The big map's "Back" (`bw` x `bh`), in its top right corner; on a phone held upright in its bottom right one: the
+// phone's FPS counter (FpsBadge.java, which takes the finger) starts over the top one there.
+inline Rect peek_back_rect(const Rect& map, float win_w, float win_h, float bw, float bh, float margin) {
+    const bool tall = win_h > win_w * 1.25f;  // (as compute_views)
+    return {map.x + map.w - bw - margin, tall ? map.y + map.h - bh - margin : map.y + margin, bw, bh};
+}
+
 // One finger's tap on a Map hit (the minimap, the Map pill, the peek's Back pill). The polled press in the frontends
 // never sees a vehicle's fingers (the touch zones take them all), so a finger is offered here first, before the zones
 // and the stylus. Only Map is claimed: Hide and everywhere else go on as they did. A drag past a fiftieth of the

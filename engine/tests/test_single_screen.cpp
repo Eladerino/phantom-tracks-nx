@@ -341,6 +341,10 @@ static void test_hints() {
     CHECK(close_to(p.mini.x + p.mini.w / 2, W / 2) && close_to(p.mini.y + p.mini.h / 2, H / 2));
     p = compute_single_views(1080, 2400, SingleScene::Peek, 0, 1);  // (a phone upright: its width)
     CHECK(p.mini.y >= p.picture.y && p.mini.y + p.mini.h <= p.picture.y + p.picture.h);  // (not over the phone's buttons)
+    // Back: clear of the phone's FPS counter where that starts (its middle at 0.9, 0.06 of the window).
+    const Rect up = peek_back_rect(p.mini, 1080, 2400, 120, 50, 16);
+    CHECK(up.y > 2400 * 0.06f + 100 && up.y + up.h < p.mini.y + p.mini.h && up.x + up.w < p.mini.x + p.mini.w);
+    CHECK(close_to(peek_back_rect({100, 50, 800, 600}, 1920, 1080, 120, 50, 16).y, 66));
     CHECK(p.mini.x > 0 && p.mini.w < 1080 && close_to(p.mini.w / p.mini.h, kSingleMapAspect));
     // The minimap's place is kept when it is not shown (the hints go beside it).
     SingleViews s = compute_single_views(W, H, SingleScene::Field, k169, 1, false);
