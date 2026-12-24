@@ -52,7 +52,7 @@ struct PhantomTarget {
     PhantomTargetKind kind = PhantomTargetKind::Switch;
     Vec3 pos;
     bool projected = false;  // sx, sy hold (also a little off the picture)
-    float sx = 0, sy = 0;    // touch-screen pixels
+    float sx = 0, sy = 0;    // touch-screen pixels (not projected: far outside, the way it lies from her)
 };
 
 // The game's side. Every call is made on the game's thread, once a frame at most.
@@ -134,6 +134,7 @@ private:
     void end_path(Vec3 to);  // ...and to the very spot
     void send(IPhantomControlAdapter& a, const PhantomContext& c, float dx, float dz);
     const PhantomTarget* nearest_pixel(float px, float py, float within) const;
+    const PhantomTarget* beside(IPhantomControlAdapter& a, const PhantomInput& in, const PhantomContext& c) const;
     void link_active(IPhantomControlAdapter& a, const PhantomInput& in, const PhantomContext& c, PhantomOutput& out);
     void zelda_direct(IPhantomControlAdapter& a, const PhantomInput& in, const PhantomContext& c, PhantomOutput& out);
     bool mouse(IPhantomControlAdapter& a, const PhantomInput& in, const PhantomContext& c, PhantomOutput& out);

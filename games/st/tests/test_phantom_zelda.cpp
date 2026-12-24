@@ -114,6 +114,12 @@ void reads() {
     CHECK(!can_control_phantom_now(g.a.context()));  // her ghost
     g.be(0x2D);
     CHECK(!can_control_phantom_now(g.a.context()));  // going in
+    g.set(kHer + 0x80, 0);  // asleep, far from the view: hers while she is on her feet, not as a ghost
+    g.be(0x02);
+    CHECK(can_control_phantom_now(g.a.context()));
+    g.be(0x0C);
+    CHECK(!can_control_phantom_now(g.a.context()));
+    g.set(kHer + 0x80, 1);
     g.be(0x14);
     CHECK(g.a.context().busy);                       // stunned
     g.be(0x21), g.f.cutscene = true, g.begin();                  // warping: the stick stays hers
@@ -203,6 +209,10 @@ void uses() {
     CHECK(t.size() == 1 && t[0].kind == K::Enemy);  // (an eye is a Warp Phantom's)
     t.clear(), g.set(kHer + 0x84, 0x90), g.a.targets(g.a.context(), t);
     CHECK(t.size() == 2 && t[0].kind == K::Eye && t[0].id == g.get(eye + 0x8C));
+    const uint32_t ex = g.get(eye + 4);
+    g.pos(eye + 4, -90, 0, 0), t.clear(), g.a.targets(g.a.context(), t);
+    CHECK(!t[0].projected && t[0].sx < -800 && std::fabs(t[0].sy - 96) < 5);  // too far to place: the way it lies
+    g.set(eye + 4, ex), t.clear(), g.a.targets(g.a.context(), t);
     if (t.empty()) return;
     g.a.warp_to(t[0]), g.a.end();
     CHECK(g.points() == 2 && std::fabs(g.px(1) - 5) < 0.01f && g.refs() == 1 && g.get(kRefs) == t[0].id);

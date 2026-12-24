@@ -355,6 +355,17 @@ void things() {  // A uses the thing the stick points to
     CHECK(r.out.marker.id == 2 && r.g.take() == "act steer " && r.g.last == 2);
     r.in.lx = 0, r.in.action = false, r.step();
     CHECK(r.out.has_marker && r.out.marker.id == 1);  // the nearest, the stick at rest
+    const float x = r.g.c.her.x, z = r.g.c.her.z;
+    r.g.things.clear(), r.g.add(3, K::Switch, x, z + 4), r.g.add(4, K::Switch, x, z - 2);
+    CHECK(r.step().marker.id == 4);  // (whichever side it is on)
+    r.g.take(), r.in.attack = true, r.step(2);
+    CHECK(r.g.take() == "act " && r.g.last == 4);  // B beside a switch strikes it
+    r.in.attack = false, r.step(), r.g.take();
+    r.g.add(5, K::Enemy, x + 2, z), r.in.attack = true, r.step(2);
+    CHECK(r.g.take() == "attack ");  // an enemy as near: she swings
+    r.in.attack = false, r.g.things.clear(), r.g.add(3, K::Switch, x, z + 4), r.step(), r.g.take();
+    r.in.attack = true, r.step();
+    CHECK(r.g.take() == "attack ");  // too far off
 }
 }  // namespace
 

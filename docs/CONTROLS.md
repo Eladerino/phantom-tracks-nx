@@ -338,7 +338,7 @@ Direct, while Zelda is in a Phantom:
 |---|---|---|
 | Swap Link and Zelda | Tap LT | R |
 | Walk the one you have | Left stick | Move keys |
-| Zelda: attack, light a torch, roll (hold) | B | The B key |
+| Zelda: attack, light a torch, strike a switch, roll (hold) | B | The B key |
 | Zelda: raise the shield | Hold LT | Hold Left Shift |
 | Warp Phantom: pick an eye and go | Y, right stick, A | Right-click the eye |
 | Link: call her | Hold LT, D-pad Down | G |

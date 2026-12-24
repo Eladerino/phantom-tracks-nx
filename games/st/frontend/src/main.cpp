@@ -2596,14 +2596,23 @@ private:
         const auto& o = phantom_out_;
         if (o.state == PhantomState::Off || o.form == ntr::remaster::PhantomForm::None) return;  // (paused: a menu, a warp)
         const bool seen = o.marker.sx >= 0 && o.marker.sx < 256 && o.marker.sy >= 0 && o.marker.sy < 192;
-        if (o.has_marker && o.marker.projected && (seen || o.aiming_eye)) {  // (an eye off the picture: at the edge it is past)
+        if (o.has_marker && (seen || o.aiming_eye)) {
             const char* verb = o.marker.kind == Kind::Eye       ? "Warp"
                                : o.marker.kind == Kind::Torch   ? "Light"
                                : o.marker.kind == Kind::Door    ? "Grab"
                                : o.marker.kind == Kind::Switch  ? "Hit"
                                : o.marker.kind == Kind::Phantom ? "Talk"
                                                                 : "Attack";
-            draw_label(bottom, extra, std::clamp(o.marker.sx, 16.0f, 240.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);
+            if (seen) {
+                draw_label(bottom, extra, std::clamp(o.marker.sx, 26.0f, 230.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);
+            } else {  // (an eye off the picture: an arrow at the edge it is past, clear of the hearts, the map and the badge)
+                const float dx = o.marker.sx - 128.0f, dy = o.marker.sy - 96.0f;
+                const bool side = std::fabs(dx) * 0.75f > std::fabs(dy);
+                const std::string s = side ? (dx < 0 ? std::string("< ") + verb : std::string(verb) + " >")
+                                           : std::string(dy < 0 ? "^ " : "v ") + verb;
+                const float x = std::clamp(o.marker.sx, 34.0f, 222.0f);
+                draw_label(bottom, extra, x, std::clamp(o.marker.sy, x > 140.0f ? 114.0f : 44.0f, 156.0f), s, true);
+            }
         }
         const bool hers = o.state != PhantomState::LinkActive;
         std::string who = hers ? std::string("Zelda: ") + ntr::remaster::phantom_form_name(o.form) : "Link";

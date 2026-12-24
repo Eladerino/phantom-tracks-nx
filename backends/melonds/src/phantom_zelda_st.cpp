@@ -102,7 +102,10 @@ PhantomAdapter::Context PhantomAdapter::context() {
     }
     const int s = state();
     c.form = her_form(m_);
-    c.possessing = c.zelda && in_phantom(m_) && s >= 0 && s != kGhost && !(s >= 0x2C && s <= 0x30);
+    // (Far from the view she is put to sleep, and the flag in_phantom reads is clear: her states on her feet and behind
+    // the shield are only ever a Phantom's.)
+    c.possessing = c.zelda && s >= 0 && s != kGhost && !(s >= 0x2C && s <= 0x30) &&
+                   (in_phantom(m_) || on_her_feet(s) || s == kGuard);
     const uint32_t on = m_.r32(kLand + kRiding);
     c.link_riding = c.possessing && ram(on) && m_.r32(on) == kZeldaRef;
     c.busy = taken(s);
@@ -120,6 +123,12 @@ void PhantomAdapter::targets(const Context& c, std::vector<Target>& out) {
         t.id = m_.r32(a + ref), t.kind = k;
         t.pos = {q12(m_.r32(a + 4)), q12(m_.r32(a + 8)), q12(m_.r32(a + 12))};
         t.projected = project(f_.cam, t.pos.x, t.pos.y + up, t.pos.z, t.sx, t.sy);
+        if (!t.projected && f_.cam.ok) {  // (too far off the picture to place: only the way it lies from her)
+            const float* v = f_.cam.m.c;
+            const float x = t.pos.x - c.her.x, z = t.pos.z - c.her.z;
+            const float px = x * v[0] + z * v[6], py = -(x * v[1] + z * v[7]), d = std::max(std::hypot(px, py), 1e-3f);
+            t.sx = 128.0f + px / d * 1000.0f, t.sy = 96.0f + py / d * 1000.0f;
+        }
         out.push_back(t);
     };
     each(m_, kActors, 0x90, 0x20, [&](uint32_t a, uint32_t id) {

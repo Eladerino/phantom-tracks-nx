@@ -11,6 +11,7 @@ float dist2(const Vec3& a, const Vec3& b) {
     const float dx = a.x - b.x, dz = a.z - b.z;
     return dx * dx + dz * dz;
 }
+constexpr float kBeside = 3.0f;      // units: a switch her attack strikes
 constexpr float kSendAhead = 6.0f;   // units: a send with nothing in the cone
 constexpr float kPenSpeed = 0.12f;   // units a frame at full tilt (about 7 a second)
 constexpr float kDragPixels = 8.0f;  // a right button moved less than this is a click
@@ -238,6 +239,26 @@ void PhantomControlController::choose_eye(IPhantomControlAdapter& a, const Phant
     }
 }
 
+// A crystal switch at her side, which her swing alone does not trigger (the game has her strike one she is sent to).
+// None with an enemy as near: then she swings.
+const PhantomTarget* PhantomControlController::beside(IPhantomControlAdapter& a, const PhantomInput& in,
+                                                      const PhantomContext& c) const {
+    const float mag = std::hypot(in.lx, in.ly);
+    float dx = 0, dz = 0;
+    if (mag > kDead) a.ground_dir(in.lx / mag, in.ly / mag, dx, dz);
+    const PhantomTarget* best = nullptr;
+    float best_d = kBeside;
+    for (const PhantomTarget& t : targets_) {
+        const float vx = t.pos.x - c.her.x, vz = t.pos.z - c.her.z, d = std::hypot(vx, vz);
+        if (d > kBeside || std::fabs(t.pos.y - c.her.y) > 2.0f) continue;
+        if (t.kind == PhantomTargetKind::Enemy || t.kind == PhantomTargetKind::Phantom) return nullptr;
+        if (t.kind != PhantomTargetKind::Switch || d > best_d) continue;
+        if (mag > kDead && d > 0.5f && vx * dx + vz * dz < 0) continue;  // (behind her)
+        best = &t, best_d = d;
+    }
+    return best;
+}
+
 void PhantomControlController::zelda_direct(IPhantomControlAdapter& a, const PhantomInput& in, const PhantomContext& c,
                                             PhantomOutput& out) {
     out.takes_stick = out.takes_attack = true;
@@ -279,7 +300,8 @@ void PhantomControlController::zelda_direct(IPhantomControlAdapter& a, const Pha
         if (in.attack != rolling_) a.roll(in.attack);
         rolling_ = in.attack;
     } else if (in.attack && !prev_.attack) {
-        a.attack();
+        if (const PhantomTarget* t = beside(a, in, c)) a.act_on(*t);
+        else a.attack();
         steering_ = false;
         return;
     }
@@ -290,7 +312,7 @@ void PhantomControlController::zelda_direct(IPhantomControlAdapter& a, const Pha
         return;
     }
     // The thing A uses: the way the stick points, else the nearest to her. (Aboard, A is only the jump.)
-    float dx = 0, dz = 1;
+    float dx = 0, dz = 0;
     if (mag > kDead) a.ground_dir(in.lx / mag, in.ly / mag, dx, dz);
     if (const PhantomTarget* t = c.link_riding ? nullptr : target_in_cone(targets_, c.her, dx, dz, 14.0f, mag > kDead ? 0.5f : -2.0f);
         t && t->kind != PhantomTargetKind::Eye) {
