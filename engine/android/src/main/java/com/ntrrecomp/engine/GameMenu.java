@@ -1365,6 +1365,11 @@ final class GameMenu {
             prefs.edit().putBoolean("pad_play", on).apply();
             NativeInput.nativeSetPadPlay(on);
         }).help(cfg.buttonActionsHelp);
+        if (ph)  // (ph_lock.hpp)
+            toggleRow(list, "controls.lock_on", null, prefs.getBoolean("lock_on", false), on -> {
+                prefs.edit().putBoolean("lock_on", on).apply();
+                NativeInput.nativeSetLockOn(on);
+            });
         if (NativeInput.nativeButtonTextRules())  // (Spirit Tracks: once it has rules, st_dialogue_rules.cpp)
             toggleRow(list, "controls.button_text", null, prefs.getBoolean("button_text", false), on -> {
                 prefs.edit().putBoolean("button_text", on).apply();

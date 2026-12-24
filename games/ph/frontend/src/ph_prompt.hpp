@@ -106,6 +106,7 @@ bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown,
 bool is_post(const Peek& peek, uint32_t at);
 uint32_t post_ahead(const Peek& peek, float px, float py, float pz, float facing, float reach);
 bool on_post(const Peek& peek);
+bool is_enemy(const Peek& peek, uint32_t actor);  // (not a shot of one)
 bool enemy_near(const Peek& peek, float px, float py, float pz);
 constexpr float kObjectTap = 0.35f;  // where a tap lands on a map object, above its place (LinkFarore's tap_cand)
 

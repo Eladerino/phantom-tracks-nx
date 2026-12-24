@@ -38,6 +38,7 @@ ph GRAPHICS main graphics.screen_filter choice Screen filter
 ph GRAPHICS main graphics.filter_strength choice Filter strength
 ph CONTROLS main controls.mode choice Controls
 ph CONTROLS main controls.pad_play toggle Button actions
+ph CONTROLS main controls.lock_on toggle Lock-on
 ph CONTROLS main controls.button_text toggle Button names in text
 ph CONTROLS main controls.button_icons toggle Button icons
 ph CONTROLS main controls.stick choice Left stick

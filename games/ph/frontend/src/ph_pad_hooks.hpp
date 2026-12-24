@@ -48,6 +48,13 @@ void set_buttons(uint32_t held, uint32_t pressed);
 // The analog stick (-1..1, y down; 0 0 at rest), before set_buttons: Link goes exactly that way, walking when it is
 // pushed a little; it also counts as the D-pad's direction (a roll, a long slash).
 void set_stick(float x, float y);
+// Locked on to something (ph_lock.hpp): how far away it is and the way there in the world (radians, 0 down the map), each
+// frame; null: not. Link faces it, whichever way he walks, a little slower but towards it; the sword goes its way and so
+// does what he throws; and link_facing() is that way, so an item is aimed there until the player aims it.
+struct Locked {
+    float angle = 0, distance = 0;
+};
+void set_lock(const Locked* to);
 // How far from Link the stylus would be for the stick at this tilt (0 to 1), in the game's q12 pixels: from a walk to a run,
 // the further the faster (LinkFarore's curve, PH-PC-Recomp), full speed from about 0.82 on.
 uint32_t stick_distance(float tilt);
@@ -154,6 +161,7 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_throw(NtrCpu* c);     // PlayerControl::func_020b049c (instead): is what he carries thrown, and where?
+extern "C" void ph_pad_face(NtrCpu* c);
 extern "C" int ph_pad_post(NtrCpu* c);
 extern "C" int ph_pad_put(NtrCpu* c);       // PlayerControl::func_020b05e8 (instead): is it put down, and where?
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)

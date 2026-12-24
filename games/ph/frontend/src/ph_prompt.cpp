@@ -211,6 +211,8 @@ uint32_t post_ahead(const Peek& peek, float px, float py, float pz, float facing
 
 bool on_post(const Peek& peek) { return link_state(peek) == 3 && peek(peek(kLinkState) + 4) == 10; }
 
+bool is_enemy(const Peek& peek, uint32_t actor) { return peek(actor + 0x12C) == 2 && !shot_type(peek(actor + 4)); }
+
 bool enemy_near(const Peek& peek, float px, float py, float pz) {
     const uint32_t am = peek(kActorManager);
     if (!in_ram(am)) return false;

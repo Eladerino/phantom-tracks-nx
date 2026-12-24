@@ -79,6 +79,11 @@ bool g_active = false;
 bool g_clean_keys = false;
 bool g_adventure_select = false;  // Select opens the adventure menu, not the game's Collection
 bool g_adventure_selected = false;  // ... and it was pressed  // the game reads its buttons as a clean dump does (a patched ROM's own checks set aside)
+bool g_locked = false;     // locked on (set_lock)
+int g_lock_angle = 0;      // ... the way there, the game's angle in the world
+float g_lock_far = 0;      // ... how far
+int g_walk_angle = -1;     // the way he walks, while he is turned to it (-1: he is not)
+constexpr float kLockPace = 0.8f;
 float g_stick_x = 0, g_stick_y = 0;  // the analog stick, when pushed past kStickDead (else 0 0)
 constexpr float kStickDead = 0.25f, kStickWalk = 0.6f;
 int g_item_picture = -1;            // the item whose big picture is to be loaded (load_item_picture); -1 none
@@ -370,10 +375,19 @@ bool tap(int& x, int& y) {
     return true;
 }
 
+void set_lock(const Locked* to) {
+    g_locked = to != nullptr;
+    if (to) g_lock_angle = int(std::lround(to->angle * (65536.0f / 6.2831853f))) & 0xFFFF, g_lock_far = to->distance;
+}
 uint32_t stick_distance(float tilt) {
     const float d = (34.0f + 56.0f * std::clamp(tilt, 0.0f, 1.0f)) / 80.0f, speed = std::min(1.0f, d * d);
     // (the game: speed = (distance / 80)^2, less 1 for a touch that has only just begun, as ours always has)
     return speed >= 1.0f ? kRun : uint32_t(std::lround(80.0f * std::sqrt(1.0f + speed) * 4096.0f));
+}
+// The same game speed (0 to 1), `pace` of it.
+static uint32_t slower(uint32_t dist, float pace) {
+    const float d = float(dist) / (4096.0f * 80.0f), speed = std::clamp(d * d - 1.0f, 0.0f, 1.0f) * pace;
+    return uint32_t(std::lround(80.0f * std::sqrt(1.0f + speed) * 4096.0f));
 }
 void set_stick(float x, float y) {
     const bool pushed = std::hypot(x, y) > kStickDead;
@@ -441,7 +455,10 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     const uint32_t pc = R(4);
     const bool walk = !hop && ((g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk));
     const bool smooth = stick && !hop && !(g_held & ntr::KeyY) && !gongoron_played(c);
-    ntr_wr32(c, pc + kTouchDist, smooth ? stick_distance(std::hypot(g_stick_x, g_stick_y)) : walk ? kWalk : kRun);
+    uint32_t dist = smooth ? stick_distance(std::hypot(g_stick_x, g_stick_y)) : walk ? kWalk : kRun;
+    // (locked on: a little slower round it or away from it)
+    if (g_locked && std::abs(int(int16_t(uint16_t(angle + camera_angle(c) - g_lock_angle)))) > 0x1800) dist = slower(dist, kLockPace);
+    ntr_wr32(c, pc + kTouchDist, dist);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
     int duration = 0;
     if (gongoron_played(c)) {
@@ -462,6 +479,7 @@ extern "C" int ph_pad_move(NtrCpu* c) {
 extern "C" int ph_pad_slash(NtrCpu* c) {
     if (!g_active || !take(kSlash, ntr::KeyB)) return 0;  // (0: "mov r0, #0", no stroke)
     g_slash_frame = g_frame;
+    if (g_locked) ntr_wr16(c, kPlayerAngle, uint32_t(g_lock_angle)), g_walk_angle = -1;  // (at it)
     const uint32_t kind = (g_held & kDpad) ? 3 : 2;
     ntr_wr32(c, R(5), kind);  // *pCardinal
     R(0) = 1;
@@ -503,9 +521,14 @@ static bool drop_asked(NtrCpu* c) {
     // has its place to go: standing, A stays the tap in front of him it always was, and no enemy is thrown one.
     const uint32_t type = ntr_rd32(c, held + kActorType);
     const bool light = type == kTypePot || type == kTypeBomb;
-    const bool target = (light ? a : type == kTypeForceGem) &&
+    const bool at_lock = light && a && g_locked && g_lock_far <= kThrowFar;  // (whichever way he walks)
+    if (at_lock) {
+        const float to = float(g_lock_angle) * (6.2831853f / 65536.0f);
+        tx = std::sin(to) * g_lock_far, tz = std::cos(to) * g_lock_far;
+    }
+    const bool target = at_lock || ((light ? a : type == kTypeForceGem) &&
                         ph::prompt::throw_target(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, held, world(0), world(4),
-                                                 world(8), float(look), tx, tz);
+                                                 world(8), float(look), tx, tz));
     if (!light && !target && a && way < 0) return false;
     a ? take(kInteract, ntr::KeyA) : take(kSlash, ntr::KeyB);
     if (a) take(kRoll, ntr::KeyA);
@@ -582,6 +605,21 @@ extern "C" int ph_pad_post(NtrCpu* c) {
     return 1;
 }
 
+// After Link's update: locked on, he looks at it. The way he walks is kept for the next one (face_back), where the game
+// turns him from it. At rest he stays as he looks.
+extern "C" void ph_pad_face(NtrCpu* c) {
+    g_walk_angle = -1;
+    if (!g_active || !g_locked || g_act.on() || g_frame - g_control_frame > 4 || g_frame - g_grab_frame <= 2 || holding_lever() ||
+        rub_clash() || frozen()) return;
+    if (ph::prompt::link_state([c](uint32_t a) { return ntr_rd32(c, a); }) != 0) return;
+    g_walk_angle = int(ntr_rd16(c, kPlayerAngle));
+    ntr_wr16(c, kPlayerAngle, uint32_t(g_lock_angle));
+}
+static void face_back(NtrCpu* c) {
+    if (g_walk_angle >= 0 && pad_angle() >= 0) ntr_wr16(c, kPlayerAngle, uint32_t(g_walk_angle));
+    g_walk_angle = -1;
+}
+
 // A: a touch just in front of Link, the way he faces - whoever or whatever is there. With the stick or the D-pad pushed it
 // is the roll (ph_pad_roll), unless the prompt names something that way and no enemy is near: then he stands a moment,
 // the tap is on that, and the stick waits (act_commit.hpp).
@@ -598,6 +636,8 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     // (his facing as the screen shows it: the world's angle less the camera's, as ph_pad_move adds it - the item-aware
     // aiming's default aim, ph_aim.cpp)
     g_facing = (int(ntr_rd16(c, kPlayerAngle)) - camera_angle(c)) & 0xFFFF;
+    if (g_locked) g_facing = (g_lock_angle - camera_angle(c)) & 0xFFFF;
+    face_back(c);
     // (holding a block or a lever: no tap - one off it lets it go; the direction and B do its moves, ph_pad_push,
     // ph_pad_lever)
     if (g_frame - g_grab_frame <= 2 || holding_lever()) {

@@ -392,6 +392,52 @@ static void test_posts() {
     padhooks::set_active(true);
 }
 
+// Locked on to something to his right, 3 units off: he looks at it after his update and walks as pushed in the next; the
+// sword and a throw go its way.
+static void test_locked() {
+    static uint8_t* pages[1 << 20] = {};
+    const auto face = [] {
+        NtrCpu c = {};
+        c.read_pages = c.write_pages = pages;
+        ph_pad_face(&c);
+        return rd(prompt::kPlayerAngle, 2);
+    };
+    const padhooks::Locked to{1.5707963f, 3.0f};
+    start(), link_is(0), padhooks::set_lock(nullptr);
+    for (int i = 0; i < 20; i++) frame(0, 0, 0, 0);
+    frame(0, 0, 0, 1);
+    const uint32_t run = rd(kPlayer + 0x58, 4);
+    CHECK(face() == 0);
+    padhooks::set_lock(&to);
+    CHECK(frame(0, 0, 0, 1).walks);
+    CHECK(rd(kPlayer + 0x58, 4) < run && rd(kPlayer + 0x6A, 2) == 0);  // (slower past it, still the way he is steered)
+    CHECK(face() == 0x4000);
+    frame(0, 0, 0, 1);
+    CHECK(rd(prompt::kPlayerAngle, 2) == 0);
+    CHECK(face() == 0x4000);
+    frame(0, 0, 1, 0);
+    CHECK(rd(kPlayer + 0x58, 4) == run);  // (towards it: a run)
+    float x = 0, y = 0;
+    CHECK(padhooks::link_facing(x, y) && x > 0.99f);
+    wr(prompt::kPlayerAngle, 0, 2);
+    for (int i = 0; i < 6; i++) frame(0, 0, 0, 0);
+    frame(ntr::KeyB, ntr::KeyB, 0, 0);
+    CHECK(slashes() && rd(prompt::kPlayerAngle, 2) == 0x4000);
+    // Not in the middle of something else.
+    link_is(4), wr(prompt::kPlayerAngle, 0, 2);
+    CHECK(face() == 0);
+    link_is(0), padhooks::set_active(false);
+    CHECK(face() == 0);
+    padhooks::set_active(true);
+    constexpr uint32_t kBomb = 0x424F4D42;
+    double tx = 0, tz = 0;
+    carry(kBomb, true);
+    CHECK(dropped(ntr::KeyA, 0, 0, tx, tz) == 1 && at(tx, tz, 3, 0));
+    CHECK(dropped(ntr::KeyA, 0, 1, tx, tz) == 1 && at(tx, tz, 3, 0));
+    padhooks::set_lock(nullptr);
+    CHECK(dropped(ntr::KeyA, 0, 0, tx, tz) == 1 && at(tx, tz, 0, 8));
+}
+
 // The stick's speed: the game's own rule for a touch just begun (its square, less 1) on the distance asked.
 static void test_speed() {
     const auto speed = [](float tilt) {
@@ -412,6 +458,7 @@ int main() {
     test_speed();
     test_kept();
     test_posts();
+    test_locked();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);
