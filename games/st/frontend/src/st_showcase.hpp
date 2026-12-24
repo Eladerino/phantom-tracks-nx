@@ -70,6 +70,9 @@ enum Item : int {
     kSandWand = 5,
     kItemCount = 6,
 };
+// The Spirit Flute is no item for the hand: owned by this bit of the flags' first word, taken out by the Menu bar.
+constexpr int kFluteFlag = 23;
+constexpr int kFluteSlot = 0x100;  // its id on the quick wheel (quick_wheel.hpp)
 
 constexpr std::array<int, kItemCount> kItemSlots = {
     kWhirlwind, kBoomerang, kWhip, kBow, kBombs, kSandWand,
@@ -120,6 +123,7 @@ struct Inventory {
 
     bool has_item(int item) const;
     bool has_song(int song) const;
+    bool has_flute() const;
     int stamp_count() const;
     int song_count() const;
     int letter_count() const;
@@ -152,7 +156,7 @@ std::array<Write, 2> icon_writes(const std::function<uint32_t(uint32_t)>& peek32
 enum class Tab : int { Items, Collection, Map, RailMap, Travel, Saves, Count };
 const char* tab_name(Tab t);
 
-enum class Action : int { None, Close, Equip, DrinkPotion, PlaySong, OpenMap, OpenRailMap, OpenSave, AskQuit, Travel };
+enum class Action : int { None, Close, Equip, DrinkPotion, TakeFlute, PlaySong, OpenCollection, OpenMap, OpenRailMap, OpenSave, AskQuit, Travel };
 
 struct Box {
     int x = 0, y = 0, w = 0, h = 0;
@@ -164,7 +168,12 @@ constexpr int kCanvasH = 360;
 
 Box tab_box(int tab);
 Box slot_box(int slot);         // Items tab: 6 field items (3 + 3) + 2 potion slots
-Box song_box(int song);         // Collection tab: 5 Spirit Flute songs (0..4 matching st::actions::Flute::start_song)
+// The Collection tab's list: the Spirit Flute itself (taken out, nothing played: a song stone or a Lokomo wants it so),
+// then its 5 songs (0..4 matching st::actions::Flute::start_song), then the game's own Collection (its letters, stamps and
+// treasures are looked at there). On the train there is no flute.
+constexpr int kFluteRow = 0, kSongRow = 1, kGameRow = kSongRow + kTotalSongs, kCollectionRows = kGameRow + 1;
+Box list_box(int row);
+inline Box song_box(int song) { return song < 0 || song >= kTotalSongs ? Box{} : list_box(kSongRow + song); }
 Box button_box(Tab tab, int i); // Map: 0 open; Rail Map: 0 open; Saves: 0 save, 1 quit
 Box back_box();                 // red back arrow, bottom left
 int buttons_on(Tab tab);

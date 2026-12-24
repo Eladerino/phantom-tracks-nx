@@ -824,6 +824,13 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
 }
 
 // ---- what the main thread and the game thread share ---------------------------------------------------------------
+// The PC always has a keyboard; a phone with no controller is played by touch.
+#ifdef __ANDROID__
+constexpr bool kHasKeyboard = false;
+#else
+constexpr bool kHasKeyboard = true;
+#endif
+
 struct Shared {
     bool europe = false;  // a BKIP (Europe) ROM: the menu also offers German and Italian
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code plays Link (no Button actions)
@@ -1273,6 +1280,8 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
+        // (the buttons' own ways of playing the touch screen - answers, wares, menu bars, blocks - are the keyboard's too)
+        const bool buttons_on = ntr::buttons_play(mode, s_.pad_connected.load(), kHasKeyboard);
         // Item-aware aiming (item_aim.hpp, st_aim.hpp): the item held ready used its own way, by the gamepad or the
         // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
         // way of its own (then the pointer, as before).
@@ -1368,6 +1377,7 @@ public:
         // only the touch screen's box: Zelda's banners on the top screen are warnings he drives under)
         bool dialogue = false, talking = false;  // (talking: Link in his talk states, words shown or not)
         bool message_box = false;                // (a message's box on the touch screen, whatever Link's state)
+        bool wordless = false;                   // (PlayerDemo 3 with no words up)
         if (!link_free) {
             bool text = false, message = false;
             for (int layer = 0; layer < 2; layer++) {
@@ -1381,7 +1391,9 @@ public:
             // (the Collection's letters are text boxes too)
             dialogue = text && (talking || (train && message)) && !map_open() && !st::menus::ui_back_arrow(touch_mode);
             message_box = message && !map_open();
+            wordless = state == kDemo3 && !text && !train && !map_open();
         }
+        listen_frames_ = wordless ? listen_frames_ + 1 : 0;
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
@@ -1507,7 +1519,7 @@ public:
             skip = scene_skip_.step(cutscene, objs, held, pressed);
             held &= ~skip.keys, pressed &= ~skip.keys;
         }
-        // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
+        // The selector for a conversation's choices (choice_select.hpp): with a controller or the keyboard, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. In a conversation or a
         // cutscene, the answers on the touch screen and the question shown too (another text box). Its keys are neither the
         // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick). In a cutscene or an
@@ -1521,7 +1533,12 @@ public:
             // (the save's question is no conversation: Link counts as free under it. Told by its boxes)
             const bool conversation = dialogue || cutscene;
             question_ = false;
-            if (pointer_on && s_.choice_select.load() && !flute_active &&
+            // (what Link got, held up: a box of no conversation, which A and B close - held_message)
+            ntr::HeldMessage hm;
+            hm.message = message_box, hm.link_free = link_free, hm.conversation = conversation;
+            hm.other_screen = game_bar || bar_opening || flute_active || item || st::menus::ui_back_arrow(touch_mode);
+            const bool got_item = ntr::held_message(hm);
+            if (buttons_on && s_.choice_select.load() && !flute_active &&
                 (conversation || (!train && !item && !map_open()))) {
                 // (the answers: their own boxes - bubbles - or lines of one box beside the question's)
                 std::vector<st::TextBox> top, bottom, bottom_lines;
@@ -1549,16 +1566,17 @@ public:
                 }
                 // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
                 // it is - a shop's wares, a map - and its A is its own)
-                if ((cutscene || dialogue) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
+                if ((cutscene || dialogue || got_item) && (!bottom.empty() || !top.empty()) && !pointer_.shown())
                     page = ntr::message_box(boxes), turn_page = true;
                 if (st::pad_debug() && (conversation || question_)) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
                 train_choice_keys_ = 0;
             }
-            if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            if (buttons_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
             else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
+            if (turn_page && got_item) held = ntr::held_message_keys(held), pressed = ntr::held_message_keys(pressed);
             // (erasing a file, or copying over one, starts on "No")
             const bool last_first = !answers.empty() && st::dialogue::may_lose_a_file() &&
                                     st::game_mode_file_select([this](uint32_t a) { return rt_->peek32(a); });
@@ -1573,14 +1591,14 @@ public:
             last_shop_ = shop_.active;
             if (choice_.active || shop_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
         }
-        // Push blocks (st_block.hpp, #310): with a controller, while Link holds a block (its arrows are up on the touch
+        // Push blocks (st_block.hpp, #310): with a controller or the keyboard, while Link holds a block (its arrows are up on the touch
         // screen), the stick or the D-pad taps the arrow that way - a square at a time - and B or A lets go by a tap
         // on free ground beside him (the DS's own B would leave him holding on, unable to walk). Its keys and the
         // stick are its own meanwhile; Select + D-pad still opens the game's screens.
         {
             st::block::Hold::Out bo;
             st::block::Hold::In bi;
-            if (!pointer_on) {
+            if (!buttons_on) {
                 block_.reset();
             } else if (!link_free || cutscene || train || dialogue || talking || item || aiming || flute_active ||
                        choice_.active || shop_.active || pointer_.shown()) {
@@ -1668,10 +1686,10 @@ public:
         }
         bool menu_bar = false;       // (a bar is open that the selector may play)
         {
-            const bool look = pointer_on && s_.choice_select.load();
+            const bool look = buttons_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free) || cutscene);
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free) || cutscene);
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;
@@ -1837,7 +1855,7 @@ public:
             rail_pointer_ = rail_push_ = false;
         }
         const bool was_pointing = pointer_.shown();
-        const st::actions::Pointer::Touch pt = pointer_.step(pin);
+        st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
         if (pin.back_only && !pin.item) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
@@ -1853,7 +1871,17 @@ public:
             sp.x = pt.x, sp.y = pt.y;
             std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
         }
-        const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x) : st::actions::Pointer::Touch{};
+        const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x, touching || pt.on) : st::actions::Pointer::Touch{};
+        // (another touch as the flute's rests: the pen goes up in between, or the game takes it for one long slide)
+        // (and B's back arrow is off the screen while the pipes are held: it is tapped once it is back)
+        if (ft.on) flute_gap_ = 2, flute_back_ = 0;
+        else if (flute_gap_ > 0) {
+            if (flute && pt.on && pt.x == st::actions::Pointer::kBackX && pt.y == st::actions::Pointer::kBackY) flute_back_ = 40;
+            flute_gap_--, touching = false, pt.on = false;
+        } else if (flute_back_ > 0) {
+            if (!flute || touching) flute_back_ = 0;
+            else if (--flute_back_ < 4) touching = true, tx = st::actions::Pointer::kBackX, ty = st::actions::Pointer::kBackY;
+        }
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
         st::set_pad_play(pad_play);
@@ -2085,6 +2113,13 @@ public:
                                (touching && !wheel_last_touch_ && st::menus::on_menu_button(tx, ty, left_handed))))
             minigame_menu_up_ = menu_button_up(left_handed);
         const bool minigame = minigame_scene && !minigame_menu_up_;
+        // A song stone asked for its song sings it again and again, Link held in a talk without words, until a tap - and the
+        // game has its Menu button up meanwhile: the flute is taken out there. So the menu and the quick wheel open there too,
+        // and B steps back. (The button is looked at as one of them is asked for.)
+        const bool listening = listen_frames_ > 20 && !cutscene && !seq_busy && !game_bar &&
+                               (open_key || pad_up_down || adv_key_down || (overlay_pressed & ntr::KeyB) || (pad_dpad & ~wheel_last_dpad_) ||
+                                (live && s_.wheel_key.load() && !wheel_last_key_)) &&
+                               menu_button_up(left_handed);
         bool wheel_open = false, wheel_tapped = false;
         {
             const uint32_t dpad_down = pad_dpad & ~wheel_last_dpad_;
@@ -2092,7 +2127,7 @@ public:
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && walking && !minigame && !pointing && !seq_busy && !dialogue && !talking &&
+                          !(overlay_held & ntr::KeySelect) && ((walking && !talking) || listening) && !minigame && !pointing && !seq_busy && !dialogue &&
                           !question_ && !zelda_stands && !choice_.active && !menu_.active && !shop_.active && !last_block_;
             const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
             if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
@@ -2158,7 +2193,7 @@ public:
         s_.adventure_usable = s_.adventure_menu.load() && !s_.europe && gl_;  // (no gl_: it would open unseen)
         const bool showcase_asked = s_.adventure_usable.load() && !menu_open_now && open_key != 0 &&
                                     !s_.adventure_open.load();
-        const bool showcase_quiet = !cutscene && !dialogue && !talking && !flute_active && !item && !seq_busy &&
+        const bool showcase_quiet = !cutscene && !dialogue && (!talking || listening) && !flute_active && !item && !seq_busy &&
                                     !shop_.active && !question_ && !map_open() && !minigame;
         travel_.set_now({train, !cutscene && !dialogue && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
                                     !save_flow_.active() && !menu_open_now,
@@ -2166,10 +2201,19 @@ public:
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
         // (a controller's D-pad Up too: not where Up moves something on the screen - a held block, too - nor Select + Up,
         // the Collection, nor where it is Phantom Zelda's key; and V on the keyboard)
-        const bool showcase_up = s_.adventure_usable.load() && !menu_open_now && !s_.adventure_open.load() && showcase_quiet && (train || link_free) &&
+        const bool showcase_up = s_.adventure_usable.load() && !menu_open_now && !s_.adventure_open.load() && showcase_quiet && (train || link_free || listening) &&
                                  (adv_key_down || (pad_up_down && !(held & ntr::KeySelect) && !zelda_up && (train || !pointing) && !choice_.active &&
                                                   !menu_.active && !last_block_));
-        const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || showcase_bar)) || showcase_up;
+        const bool showcase_want = (showcase_asked && showcase_quiet && (train || link_free || listening || showcase_bar)) || showcase_up;
+        if (listening && !showcase_want && !wheel_open && pad_play) {
+            if (overlay_pressed & ntr::KeyB) {  // (a tap anywhere: away from the stone)
+                seq_.tap(kW / 2, kH / 2, 3);
+                pressed &= ~uint32_t(ntr::KeyB), held &= ~uint32_t(ntr::KeyB);
+            } else if (open_key & ntr::KeyStart) {  // (the Adventure menu off: the game's own bar)
+                const ntr::TouchPoint at = st::menus::menu_button(left_handed);
+                seq_.tap(at.x, at.y, 3);
+            }
+        }
         if (showcase_bar || (showcase_want && game_bar)) showcase_from_bar_ = true;  // (the train's bar up, too)
         if (showcase_asked && !showcase_want)  // (why not: the log)
             std::fprintf(stderr, "showcase: not now (free %d train %d cutscene %d dialogue %d talking %d flute %d item %d "
@@ -2280,7 +2324,7 @@ public:
     }
 
     // The quick wheel's slots: only what Link has.
-    void wheel_slots(const st::showcase::Inventory& inv) {
+    void wheel_slots(const st::showcase::Inventory& inv, bool flute) {
         namespace adv = st::showcase;
         quick_wheel_slots_.clear();
         const auto add = [this](int id, bool potion, int bottle, int count, bool equipped, const char* name) {
@@ -2292,6 +2336,7 @@ public:
             if (inv.has_item(it)) add(it, false, -1, it == adv::kBow ? inv.arrows : it == adv::kBombs ? inv.bombs : -1, inv.equipped == it, adv::item_name(it));
         for (int b = 0; b < 2; b++)
             if (const int kind = inv.potions[size_t(b)]; kind > 0) add(kind, true, b, -1, false, adv::potion_name(kind));
+        if (flute && inv.has_flute()) add(adv::kFluteSlot, false, -1, -1, false, "Spirit Flute");
     }
 
     // An item in hand from the quick wheel, as the adventure menu does it.
@@ -2310,13 +2355,20 @@ public:
         if (n) std::fprintf(stderr, "quick wheel: %s in hand (frame %llu)\n", adv::item_name(item), (unsigned long long)frames_);
     }
 
+    // The Spirit Flute out, nothing played: its button on the game's Menu bar. (A song asked for earlier is not waiting.)
+    void take_flute(bool from_bar) {
+        pending_song_.cancel();
+        bar_press_.ask(seq_, int(st::menus::kFlute), from_bar, s_.left_handed.load());
+        std::fprintf(stderr, "menu: the Spirit Flute asked for (frame %llu)\n", (unsigned long long)frames_);
+    }
+
     // D-pad Left / Right: the item before or after.
     void quick_cycle(int dir) {
         namespace adv = st::showcase;
         const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
         const adv::Inventory inv = adv::read(peek, st::addresses().misc_adv_manager);
         if (!inv.valid) return;
-        wheel_slots(inv);
+        wheel_slots(inv, false);  // (the flute is not for the hand)
         wheel_equip(inv, ntr::QuickWheel::quick_cycle(quick_wheel_slots_, inv.equipped, dir));
     }
 
@@ -2327,7 +2379,7 @@ public:
         const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
         const adv::Inventory inv = adv::read(peek, st::addresses().misc_adv_manager);
         if (!inv.valid || !have_last_) return;
-        wheel_slots(inv);
+        wheel_slots(inv, true);
         quick_wheel_.open(quick_wheel_slots_, tapped);
         if (!quick_wheel_.is_open()) return;  // (nothing yet)
         const int count = int(quick_wheel_slots_.size());
@@ -2395,7 +2447,8 @@ public:
         showcase_touch_eaten_ = true;         // (nor a touch still down)
         next_ = {}, perf_end_ = {};  // (the time open is not a slow frame)
         std::fprintf(stderr, "quick wheel: closed (frame %llu)\n", (unsigned long long)frames_);
-        if (out.action == ntr::QuickWheelAction::Equip) wheel_equip(inv, out.item_id);
+        if (out.action == ntr::QuickWheelAction::Equip && out.item_id == adv::kFluteSlot) take_flute(false);
+        else if (out.action == ntr::QuickWheelAction::Equip) wheel_equip(inv, out.item_id);
         if (out.action == ntr::QuickWheelAction::DrinkPotion) drink_potion(out.potion_slot, inv.hearts >= inv.max_hearts, false);
     }
 
@@ -2442,6 +2495,8 @@ public:
                     if (st.frame == f) {
                         if (st.quit) quit = true;
                         if (!st.shot.empty()) shot(st.shot);
+                        if (!st.wshot.empty()) window_shot_ = st.wshot;
+                        if (st.tx >= 0) in.tap = true, in.tap_x = st.tx, in.tap_y = st.ty;  // (canvas pixels)
                     }
                     if (f >= st.frame && f < st.frame + st.frames) {
                         held |= st.buttons;
@@ -2507,16 +2562,18 @@ public:
         // Menu button first unless the bar is up already: the panel was opened from it): Save, Map, Rail Map, or the
         // Spirit Flute in its item row, whose song the queued one then plays (PendingSong). Each is tapped where the
         // game has it, right- or left-handed (BarPress), on land and on the train; but the train's bar has no flute: there
-        // the song waits for it.
+        // the menu offers none.
         int button = -1;
         switch (done) {
             case sc::Action::OpenSave: ask_save(showcase_from_bar_); break;
             case sc::Action::AskQuit: ask_save(false, true); break;
             case sc::Action::DrinkPotion: drink_potion(potion_slot, showcase_inv_.hearts >= showcase_inv_.max_hearts, showcase_from_bar_); break;
             case sc::Action::Travel: travel_.StartWarp(destination); break;
+            case sc::Action::OpenCollection: button = st::menus::kCollection; break;
             case sc::Action::OpenMap: button = st::menus::kMap; break;
             case sc::Action::OpenRailMap: button = st::menus::kRailMap; break;
-            case sc::Action::PlaySong: button = on_train ? -1 : int(st::menus::kFlute); break;
+            case sc::Action::TakeFlute: take_flute(showcase_from_bar_); break;
+            case sc::Action::PlaySong: button = int(st::menus::kFlute); break;  // (never on the train: Menu)
             default: break;
         }
         if (button >= 0) bar_press_.ask(seq_, button, showcase_from_bar_, s_.left_handed.load());
@@ -4166,6 +4223,8 @@ private:
         return t;
     }
     st::actions::Flute flute_;       // ...the Spirit Flute's drag
+    int flute_gap_ = 0;              // ...frames with the pen up after it, before another touch
+    int flute_back_ = 0;             // ...frames until B's tap on the back arrow is over
     st::showcase::PendingSong pending_song_;  // ...and a song queued before the flute opens
     st::showcase::Menu showcase_;             // ST Adventure Menu Showcase / Collection panel
     st::showcase::Inventory showcase_inv_;
@@ -4191,6 +4250,7 @@ private:
     std::vector<ntr::QuickWheelSlot> quick_wheel_slots_;
     ntr::QuickWheelInput wheel_input_;
     ntr::QuickWheelHold wheel_hold_;        // a touch held on the game's own button
+    int listen_frames_ = 0;                 // how long Link has been in a talk with no words (a song stone's)
     bool wheel_free_ = false;               // it can open now
     bool wheel_last_key_ = false, wheel_last_touch_ = false;
     int wheel_touch_x_ = 0, wheel_touch_y_ = 0;

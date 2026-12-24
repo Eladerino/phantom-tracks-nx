@@ -203,6 +203,21 @@ inline ChoiceBox message_box(const std::vector<ChoiceBox>& touch_screen) {
     return best;
 }
 
+// A message on the touch screen outside any conversation or cutscene, with Link held still: he holds up what he got (a
+// treasure, a chest's item, one handed over). Nothing else is played there, so A or B turns its page wherever the
+// player's buttons play messages at all, with no pointer needed for it.
+struct HeldMessage {
+    bool message = false;       // a message's box is on the touch screen
+    bool link_free = false;     // Link may walk
+    bool conversation = false;  // a conversation or a cutscene: A has its pages already
+    bool other_screen = false;  // a map, a full-screen page with a back arrow, a menu bar, the flute: played otherwise
+};
+inline bool held_message(const HeldMessage& m) {
+    return m.message && !m.link_free && !m.conversation && !m.other_screen;
+}
+// Its keys for ChoiceSelect::step, which knows A: B is an A there.
+inline uint32_t held_message_keys(uint32_t keys) { return (keys & KeyB) ? (keys & ~uint32_t(KeyB)) | KeyA : keys; }
+
 class ChoiceSelect {
 public:
     static constexpr uint32_t kMove = KeyUp | KeyDown | KeyLeft | KeyRight;

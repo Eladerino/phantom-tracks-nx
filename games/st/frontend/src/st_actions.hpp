@@ -53,8 +53,9 @@ constexpr int kOverlaySlots = 18;
 Screen screen_of(const uint32_t* loaded, int count, bool flute_running = false);
 
 // The Spirit Flute with buttons: Left / Right (or the stick) held drags its pipes, from the middle of the screen, so
-// the pipe on that side comes under Link's mouth (the pipes slide the other way: Right drags left). Let go: the drag
-// ends, the pipe stays. (Measured 2026-11-30: a 48-pixel drag moves about one pipe; the hand and the line on the top
+// the pipe on that side comes under Link's mouth (the pipes slide the other way: Right drags left). Let go: the touch
+// rests there for kRest frames, as a finger would - the game slides the flute back to the middle without one, before the
+// pipe is blown - and the next slide goes on from there. (Measured 2026-11-30: a 48-pixel drag moves about one pipe; the hand and the line on the top
 // screen show which.)
 class Flute {
 public:
@@ -66,8 +67,9 @@ public:
     static constexpr int kPipeCount = 6;
     static constexpr int kSongCount = 5;  // 0 Awakening, 1 Healing, 2 Birds, 3 Light, 4 Discovery
 
-    // One frame on the flute's screen: the touch to make (on while a direction is held). `stick_x`: -1..1.
-    Pointer::Touch step(uint32_t held, float stick_x);
+    // One frame on the flute's screen: the touch to make (on while a direction is held, and resting after).
+    // `stick_x`: -1..1; `other`: another touch is wanted (a finger, the mouse, B's back arrow): this one ends.
+    Pointer::Touch step(uint32_t held, float stick_x, bool other = false);
     // One frame for the 6-pipe accessibility bar (`target_pipe`: 0..5, -1 none) or active auto-play song.
     PipeResult step_pipe(int target_pipe);
     void start_song(int song_index);
@@ -76,10 +78,12 @@ public:
     void reset();
 
     static constexpr int kY = 130;  // (on the pipes, clear of the back arrow)
+    static constexpr int kRest = 90;
 
 private:
     bool dragging_ = false;
     float x_ = 128.0f;
+    int rest_ = 0;  // frames the touch still rests
 
     int song_idx_ = -1;
     int song_note_ = 0;

@@ -61,6 +61,13 @@ inline const char* virtual_stylus_mode_name(VirtualStylusMode v) {
     return "Fallback";
 }
 
+// Whether buttons play what the game wants touched: a conversation's answers, a shop's wares, the menu bars, a held
+// block. `controls`: the Input mode setting (0 Auto, 1 Controller, 2 Touch). In Auto a keyboard's do as well as a
+// controller's; without either (a phone) the screen is touched.
+inline bool buttons_play(int controls, bool pad, bool keyboard) {
+    return controls == 1 || (controls == 0 && (pad || keyboard));
+}
+
 // What the game's host sees this frame.
 struct InputModeSignals {
     bool main_menu = false;      // the title or the file select: whatever else seems on, the touch screen is played
