@@ -1080,6 +1080,10 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "fishing_assist", v);
                     host.onRefresh();
                 });
+                toggleRow(rows, "Gongoron on buttons (PH)", sp.getBoolean("goron_direct", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "goron_direct", v);
+                    host.onRefresh();
+                });
                 toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
                     host.onRefresh();

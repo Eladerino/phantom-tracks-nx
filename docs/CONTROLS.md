@@ -59,7 +59,7 @@ Fixed gamepad inputs, never remapped:
 | M (hold) | Blow |
 | N (hold) | Shout |
 | C | DS lid: tap to close and open, hold to keep it shut |
-| R | Phantom Zelda (Spirit Tracks) |
+| R | Phantom Zelda (Spirit Tracks); Link and Gongoron (Phantom Hourglass) |
 | V | The Adventure menu, open and close |
 | F | The quick wheel, on foot |
 
@@ -199,6 +199,23 @@ D-pad, the stick or a tap, and press A (or tap it again). The others show as ???
 
 It is the game's own warp, and your buttons and touches wait until you arrive.
 When it cannot be used, the tab says why.
+
+## Phantom Hourglass: Gongoron
+
+In the Goron Temple and against Dongorongo, with **Gongoron on buttons** switched on (off by default). Everywhere
+else, and with it off, these buttons do what they always do.
+
+| Action | Gamepad | Keyboard |
+|---|---|---|
+| Swap Link and Gongoron | Tap LT | R |
+| Walk or roll the one you have | Left stick | Move keys |
+| Gongoron: roll at the nearest enemy that way, and jump at them | B | The B key |
+
+With no enemy in reach B rolls him straight on, for as long as it is held; pressing it in a roll does not stop the roll.
+Dongorongo is hurt only from the side: his head bounces Gongoron off. While Gongoron rolls the right stick rests. A tap
+on his portrait still swaps.
+
+LT does this only if it is not mapped to a DS button, and R only if it is not mapped to something else.
 
 ## Phantom Hourglass: the ship
 

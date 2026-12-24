@@ -48,6 +48,13 @@ void set_buttons(uint32_t held, uint32_t pressed);
 // The analog stick (-1..1, y down; 0 0 at rest), before set_buttons: Link goes exactly that way, walking when it is
 // pushed a little; it also counts as the D-pad's direction (a roll, a long slash).
 void set_stick(float x, float y);
+// Gongoron's strike (gongoron_ph.hpp), before each frame: at `target` (an actor) a tap on them, once when `fresh`, and
+// the stick rests while the game rolls him there. With no target (0), or one that cannot be tapped, a run held that way
+// in the world (0x10000 a turn), long enough at once for him to roll, whatever the stick says. Angle -1: no strike.
+void set_strike(int angle, uint32_t target = 0, bool fresh = false);
+uint32_t strike_refused();  // the strike's target, when it is off the touch screen or under one of its buttons; else 0
+// The way the land camera looks (0x10000 a turn), as the movement last had it; -1: not known yet.
+int last_camera();
 // A's tap in front of Link (ph_pad_interact): true, and where (DS pixels), while the touch screen should be touched.
 bool tap(int& x, int& y);
 // Where Link was on the touch screen when he last could move (DS pixels); false: not known yet.
@@ -98,6 +105,7 @@ inline GrabStep lever_step(int way, int facing) { return grab_step(way, facing) 
 // So a run held on the buttons counts its frames as the game counts a touch's: 0 on the first, then 2 a frame (`last`:
 // the frame before's; -1: not running then). Anything else is 0: his walk stays a walk (from 4 on, the game takes the
 // walk's distance for full speed).
+constexpr int kGoronRolls = 21;
 inline int goron_touch_duration(int last, bool run) {
     if (!run || last < 0) return 0;
     return last < 0x7FFD ? last + 2 : 0x7FFF;

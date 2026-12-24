@@ -87,6 +87,7 @@ struct MenuState {
     int sail_speed = 0;        // Sailing speed: 0 Normal, 1 1.5x, 2 2x
     bool sea_cam_invert = false;  // the sea camera turns the other way (ph_boat.hpp)
     bool fishing_assist = false;  // A held plays the fish once it is hooked (ph_minigames.hpp)
+    bool goron_direct = false;    // Gongoron on buttons (gongoron_ph.hpp)
     bool free_sailing = true;     // Phantom Hourglass: direct free sailing (ph_sailing.hpp; USA only)
     bool free_cam = false;     // the right stick orbits the camera on land
     bool adventure_menu = true;   // the game's Menu button, Select and the bar's Collection open one menu with tabs
@@ -186,7 +187,7 @@ enum MenuRowId {
     kRowInfoBuild, kRowInfoRom, kRowInfoFps, kRowInfoButtons, kRowInfoMenu, kRowUnpaced, kRowDevTab,
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing,
+    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron,
     kMenuRowCount
 };
 

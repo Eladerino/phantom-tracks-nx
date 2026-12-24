@@ -20,7 +20,7 @@
 //                        [--scale 2|4|6|8] [--continue] [--wide] [--wide21] [--wide1610] [--textures off|smooth|xbr2|xbr3|xbr4|hq2|hq3|hq4]
 //                        [--fixes 0-3] [--language auto|en|fr|de|it|es] [--hd-text] [--setup] [--no-launcher]
 //                        [--pad-mode auto|controller|touch] [--virtual-stylus off|fallback|always] [--interpolate] [--frame-rate off|60|120|144|165|240] [--fps-probe] [--gx-probe] [--gx-check] [--gx-dump-at-frame N]
-//                        [--dev] [--load-state FILE] [--warp COURSE [MAP [ENTRANCE]]] [--join-screens]
+//                        [--dev] [--load-state FILE] [--warp COURSE [MAP [ENTRANCE]]] [--join-screens] [--goron-direct]
 // --dev (or dev=1 in settings.ini): the developer-only test state library on the menu's Dev category ("Jump to": the
 // *.state files in the data folder's teststates/, each labelled by a .txt beside it or its file name). Never shown
 // otherwise. --load-state FILE: loads that state as the game starts (a path, or a name in teststates/), for scripted
@@ -147,6 +147,7 @@
 #include "ph_sea_chart.hpp"
 #include "ph_assist.hpp"
 #include "ph_pad_hooks.hpp"
+#include "gongoron_ph.hpp"
 #include "rom_art.hpp"
 #include "ph_rub.hpp"
 #include "background.hpp"
@@ -421,6 +422,7 @@ struct Settings {
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
     bool fishing_assist = false;  // A held plays the hooked fish (ph_minigames.hpp)
+    bool goron_direct = false;    // Gongoron on buttons: LT or R swaps, B rolls at an enemy (gongoron_ph.hpp)
     bool free_sailing = true;     // PH enhancement: free sailing (ph_sailing.hpp; USA only)
     bool free_cam = false;        // PH enhancement: free land camera
     bool adventure_menu = true;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
@@ -525,6 +527,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "sail_speed") s.sail_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "sea_cam_invert") s.sea_cam_invert = v == "1";
         else if (k == "fishing_assist") s.fishing_assist = v == "1";
+        else if (k == "goron_direct") s.goron_direct = v == "1";
         else if (k == "free_sailing") s.free_sailing = v != "0";
         else if (k == "free_cam") s.free_cam = v == "1";
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
@@ -609,6 +612,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "sail_speed=" << s.sail_speed << "\n";
     f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
     f << "fishing_assist=" << (s.fishing_assist ? 1 : 0) << "\n";
+    f << "goron_direct=" << (s.goron_direct ? 1 : 0) << "\n";
     f << "free_sailing=" << (s.free_sailing ? 1 : 0) << "\n";
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
@@ -810,6 +814,8 @@ struct Shared {
     std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
     std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
     std::atomic<bool> fishing_assist{false};      // Settings::fishing_assist (ph_minigames.hpp)
+    std::atomic<bool> goron_direct{false};        // Settings::goron_direct (gongoron_ph.hpp)
+    std::atomic<bool> goron_key{false}, goron_lt{true};  // R on the keyboard is held; LT is no DS button
     std::atomic<bool> free_sailing{true};         // Settings::free_sailing (ph_sailing.hpp)
     std::atomic<int> sail_speed{0};               // Settings::sail_speed (ph_assist.hpp)
     std::atomic<bool> free_cam{false};            // Settings::free_cam (ph_freecam.hpp)
@@ -1027,6 +1033,7 @@ public:
         have_last_ = false;
         ph::hd_text_reset();
         menu_sel_.reset(), menu_yield_.reset();
+        goron_.reset(), goron_game_ = {}, goron_out_ = {};
         s_.achievements.on_state_loaded();
     }
 
@@ -1467,6 +1474,14 @@ public:
             last_shop_ = shop_.active;
             if (choice_.active || shop_.active) vraw_.lx = vraw_.ly = 0.0f;
         }
+        // Gongoron on buttons (goron_step): not with an item, a menu, a scene or the pointer up. Rolling, the right stick
+        // rests - the pointer it brings up is a touch, and would end the roll - but for the free camera, which is none.
+        goron_step(pad_play && link_free && !message && !cutscene && !item && !aiming && !boat_on && !seq_busy &&
+                       !overlay_input && !choice_.active && !shop_.active && !menu_.active && !pointer_.shown() &&
+                       !s_.adventure_open.load() && rt_->peek32(ph::freecam::kGameMode) == 2 &&
+                       rt_->peek32(ph::freecam::kUiMode) == 1,
+                   stick_x, stick_y, pad_dpad, held, pressed);
+        const bool no_summon = right_rests || goron_out_.takes_camera;
         // The selector for the touch screen's menu bars (menu_select.hpp, ph_menus.hpp): with a controller and Choices
         // with D-pad on, while the Menu bar (land or boat) or the Items bar is open - known by its sprites, as measured
         // - the D-pad moves a highlight between its buttons, A taps the button, B taps the bar's close arrow. Link
@@ -1529,7 +1544,7 @@ public:
             ntr::MenuYield::In yi;
             if (live && field_summon && !boat_on && !free_cam_steer)  // (at sea the right stick is the view's, and the pointer the
                                                       // cannon's sight; the free camera's on land)
-                yi.right_x = float((right_rests ? 0 : s_.right_x.load())) / 1000.0f, yi.right_y = float((right_rests ? 0 : s_.right_y.load())) / 1000.0f;
+                yi.right_x = float((no_summon ? 0 : s_.right_x.load())) / 1000.0f, yi.right_y = float((no_summon ? 0 : s_.right_y.load())) / 1000.0f;
             yi.pointer_up = pointer_.shown() && pointer_.summoned(), yi.looking = can, yi.bar = match.panel != nullptr;
             yi.select = (held & ntr::KeySelect) != 0;
             yi.held = ntr::MenuSelect::buttons_held(held, held_buttons), yi.pressed = pressed;
@@ -1674,7 +1689,7 @@ public:
         if (live) {
             if (!choice_.active && !shop_.active) pin.stick_x = stick_x, pin.stick_y = stick_y;
             if (!boat_on && !free_cam_steer)  // (the free camera's right stick is not the pointer's)
-                pin.right_x = float((right_rests ? 0 : s_.right_x.load())) / 1000.0f, pin.right_y = float((right_rests ? 0 : s_.right_y.load())) / 1000.0f;
+                pin.right_x = float((no_summon ? 0 : s_.right_x.load())) / 1000.0f, pin.right_y = float((no_summon ? 0 : s_.right_y.load())) / 1000.0f;
         }
         // (the chart, free sailing: the D-pad's Left and Right go from harbour to harbour - ph_sea_chart.hpp)
         if (sea_chart && pointer_.shown()) {
@@ -2467,7 +2482,7 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) shop_pictures_.reset(), in_shop_.reset();
-        if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset();
+        if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), goron_.reset(), goron_out_ = {};
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
             boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
             cannon_shown_ = false, s_.cannon_active = false;
@@ -2753,6 +2768,37 @@ private:
         if ((fishing_wide_ || range_cam_) && view.gpu) vs.hud_edges = vs.hud_sides = true;
         ph::set_wide_extra(fishing_wide_ ? vs.wide_extra : set_extra);
         rt_->set_video(vs);
+    }
+
+    // Gongoron on buttons, one frame: LT or R swaps, B is his strike. Off, or with nothing to control, the buttons and the
+    // sticks are left as they are. `free`: the player may act in the field.
+    void goron_step(bool free, float stick_x, float stick_y, uint32_t pad_dpad, uint32_t& held, uint32_t& pressed) {
+        const bool on = s_.goron_direct.load();
+        if (on) {
+            ph::gongoron::GongoronAdapter::Frame f;
+            f.build_ok = true;  // (the USA and Europe releases, the only ones started: ph_game.cpp)
+            f.free = free, f.course = ph::warp::current_course(), f.camera = ph::padhooks::last_camera(), f.refused = ph::padhooks::strike_refused();
+            goron_game_.begin({[this](uint32_t a) { return rt_->peek32(a); }, [this](uint32_t a, uint32_t v) { rt_->poke32(a, v); }}, f);
+        }
+        ntr::remaster::CompanionInput in;
+        in.swap = (vraw_.lt > 0.5f && s_.goron_lt.load()) || s_.goron_key.load();
+        in.attack = (held & ntr::KeyB) != 0;
+        // (the arrow keys walk as the stick does; a controller's D-pad does not)
+        const uint32_t way = held & ~pad_dpad;
+        const auto keys = [&](uint32_t less, uint32_t more) { return float((way & more) != 0) - float((way & less) != 0); };
+        in.lx = std::clamp(stick_x + keys(ntr::KeyLeft, ntr::KeyRight), -1.0f, 1.0f);
+        in.ly = std::clamp(stick_y + keys(ntr::KeyUp, ntr::KeyDown), -1.0f, 1.0f);
+        in.rx = vraw_.rx, in.ry = vraw_.ry;
+        const ntr::remaster::CompanionOutput was = goron_out_;
+        goron_out_ = goron_.step(goron_game_, in, on);
+        if (goron_out_.striking) ph::padhooks::set_strike(goron_game_.strike_angle(), goron_game_.strike_target(), goron_game_.strike_fresh());
+        else ph::padhooks::set_strike(-1);
+        if (goron_out_.takes_attack) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
+        const auto& o = goron_out_;
+        if (ph::padhooks::debug() && (o.kind != was.kind || o.active != was.active || o.takes_camera != was.takes_camera || o.striking != was.striking))
+            std::fprintf(stderr, "pad: companion %s, %s has the controls%s%s (frame %llu)\n", ntr::remaster::companion_kind_name(o.kind),
+                         o.active ? "he" : "Link", o.striking ? ", strikes" : "", o.takes_camera ? ", right stick rests" : "",
+                         (unsigned long long)frames_);
     }
 
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
@@ -3578,6 +3624,7 @@ private:
             ms.sail_speed = view.sail_speed;
             ms.sea_cam_invert = view.sea_cam_invert;
             ms.fishing_assist = view.fishing_assist;
+            ms.goron_direct = view.goron_direct;
             ms.free_cam = view.free_cam;
             ms.adventure_menu = view.adventure_menu;
             ms.rumble = view.rumble;
@@ -3927,6 +3974,10 @@ private:
     size_t last_choice_boxes_ = 0, last_choice_lines_ = 0, last_choice_answers_ = 0;  // (the debug log's: log_choices)
     ntr::MenuSelect menu_sel_;   // the selector for the touch screen's menu bars (menu_select.hpp, ph_menus.hpp)
     ntr::MenuSelect::Out menu_;  // ... this frame
+    // Gongoron on buttons (companion_control.hpp, gongoron_ph.hpp).
+    ntr::remaster::CompanionControlController goron_;
+    ph::gongoron::GongoronAdapter goron_game_;
+    ntr::remaster::CompanionOutput goron_out_;
     ntr::MenuYield menu_yield_;  // the pointer brought by the right stick has the bar meanwhile (menu_select.hpp)
     bool last_menu_wanted_ = false;
     int last_menu_focus_ = -1;
@@ -4884,6 +4935,7 @@ int main(int argc, char** argv) {
     bool dev_arg = false;
     fs::path load_state_arg;
     std::string warp_arg;          // --warp COURSE
+    bool goron_direct_arg = false;  // --goron-direct: Gongoron on buttons, for this run (a scripted test starts with it off)
     int warp_map_arg = 0, warp_entrance_arg = 0;
     bool join_screens_arg = false;
     bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
@@ -4908,6 +4960,7 @@ int main(int argc, char** argv) {
         else if (a == "--scale" && has) scale_arg = std::atoi(argv[++i]);
         else if (a == "--fullscreen") fullscreen_arg = true;
         else if (a == "--unpaced") unpaced = true;
+        else if (a == "--goron-direct") goron_direct_arg = true;
         else if (a == "--dev") dev_arg = true;
         else if (a == "--load-state" && has) load_state_arg = argv[++i];
         else if (a == "--warp" && has) {
@@ -5102,6 +5155,7 @@ int main(int argc, char** argv) {
     if (testing) settings.adventure_menu = false;  // (and their Start is the game's own, unless --adventure-menu)
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
+    if (goron_direct_arg) settings.goron_direct = true;
     if (pad_mode_arg >= 0) settings.pad_mode = pad_mode_arg;
     if (virtual_stylus_arg >= 0) settings.virtual_stylus = virtual_stylus_arg;
     if (adventure_arg) settings.adventure_menu = true;
@@ -5451,6 +5505,7 @@ int main(int argc, char** argv) {
         ms.sail_speed = settings.sail_speed;
         ms.sea_cam_invert = settings.sea_cam_invert;
         ms.fishing_assist = settings.fishing_assist;
+        ms.goron_direct = settings.goron_direct;
         ms.free_sailing = settings.free_sailing;
         ms.free_cam = settings.free_cam;
         ms.adventure_menu = settings.adventure_menu;
@@ -5568,6 +5623,7 @@ int main(int argc, char** argv) {
         settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
         settings.sea_cam_invert = ms.sea_cam_invert;
         settings.fishing_assist = ms.fishing_assist;
+        settings.goron_direct = ms.goron_direct;
         settings.free_sailing = ms.free_sailing;
         settings.free_cam = ms.free_cam;
         settings.adventure_menu = ms.adventure_menu;
@@ -6495,6 +6551,7 @@ int main(int argc, char** argv) {
         shared.boat = settings.boat;
         shared.sea_cam_invert = settings.sea_cam_invert;
         shared.fishing_assist = settings.fishing_assist;
+        shared.goron_direct = settings.goron_direct;
         shared.free_sailing = settings.free_sailing;
         shared.sail_speed = settings.sail_speed;
         shared.free_cam = settings.free_cam;
@@ -6537,6 +6594,12 @@ int main(int argc, char** argv) {
             shared.right_x = menu_open ? 0 : int(std::clamp(rx, -1.0f, 1.0f) * 1000.0f);
             shared.right_y = menu_open ? 0 : int(std::clamp(ry, -1.0f, 1.0f) * 1000.0f);
             shared.trigger_l = menu_open ? 0 : int(std::clamp(tl, 0.0f, 1.0f) * 1000.0f);
+            {  // (the swap to Gongoron: LT and the keyboard's R, where the player gave them no other job)
+                const ntr::ButtonMap& m = settings.buttons;
+                shared.goron_lt = pad_button_bit(m, ntr::kPadLeftTrigger) == 0;
+                shared.goron_key = !menu_open && keys[SDL_SCANCODE_R] && key_bit(m, SDL_SCANCODE_R) == 0 &&
+                                   m.blow_key != SDL_SCANCODE_R && m.lid_key != SDL_SCANCODE_R;
+            }
             shared.trigger_r = menu_open ? 0 : int(std::clamp(tr, 0.0f, 1.0f) * 1000.0f);
             float mdx = 0, mdy = 0;
             SDL_GetRelativeMouseState(&mdx, &mdy);  // (since the last call: taken every loop, kept while playing)
@@ -6776,6 +6839,8 @@ int main(int argc, char** argv) {
             settings.sea_cam_invert = want != 0, changed = true;
         if (const int want = ntr::pad::fishing_assist.exchange(-1); want >= 0 && (want != 0) != settings.fishing_assist)
             settings.fishing_assist = want != 0, changed = true;
+        if (const int want = ntr::pad::goron_direct.exchange(-1); want >= 0 && (want != 0) != settings.goron_direct)
+            settings.goron_direct = want != 0, changed = true;
         if (const int want = ntr::pad::free_sailing.exchange(-1); want >= 0 && (want != 0) != settings.free_sailing)
             settings.free_sailing = want != 0, changed = true;
         if (const int want = ntr::pad::free_cam.exchange(-1); want >= 0 && (want != 0) != settings.free_cam)

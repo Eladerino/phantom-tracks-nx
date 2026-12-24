@@ -438,7 +438,7 @@ void carried_rows() {
         CHECK(d.button_icons && find(d, kRowButtonIcons) && find(d, kRowButtonIcons)->chosen == 1);
         CHECK(!d.one_camera && find(d, kRowTwoScreen) && find(d, kRowTwoScreen)->chosen == 0);
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0 && !d.goron_direct);
     }
 
     MenuState s;
@@ -500,6 +500,7 @@ void carried_rows() {
     CHECK(find(s, kRowSailSpeed)->chosen == 2);
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
     CHECK(find(s, kRowFishing)->chosen == 0 && choose_row(kRowFishing, 1, s) == MenuResult::Changed && s.fishing_assist);
+    CHECK(find(s, kRowGoron)->chosen == 0 && choose_row(kRowGoron, 1, s) == MenuResult::Changed && s.goron_direct);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
     CHECK(choose_row(kRowAdventureMenu, 0, s) == MenuResult::Changed && !s.adventure_menu);
     CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::Changed && s.adventure_menu);
@@ -550,7 +551,7 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowFreeCam), int(kRowRumble)})
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowGoron), int(kRowFreeCam), int(kRowRumble)})
         CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
 

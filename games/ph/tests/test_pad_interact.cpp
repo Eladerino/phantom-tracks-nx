@@ -105,6 +105,19 @@ static bool taps(double d, double deg) {
     return std::abs(x - 128 - 16 * d * std::sin(r)) <= 1.01 && std::abs(y - 96 - 16 * d * std::cos(r)) <= 1.01;
 }
 
+// Whether a strike at that actor taps there, on this tick.
+static bool strike_taps(uint32_t target, int wx, int wy, bool fresh = true) {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[4] = kPlayer, c.r[13] = 0x02350000, c.r[5] = 0x02360000;
+    int x = 0, y = 0;
+    while (padhooks::tap(x, y)) {}
+    padhooks::set_buttons(0, 0), padhooks::set_strike(0x4000, target, fresh);
+    ph_pad_interact(&c);
+    return padhooks::tap(x, y) && x == wx && y == wy;
+}
+
 int main() {
     library["isle_main"].push_back({1, {{3, 3, 4}, {6, 5, 6}}});
     padhooks::set_active(true), padhooks::set_map_types(&types), padhooks::set_release(false);
@@ -172,6 +185,21 @@ int main() {
     CHECK(taps(2.5, 20));
     padhooks::set_release(false);
     CHECK(taps(1.2, 0));
+
+    // Gongoron's strike (set_strike): one tap on whom it is for, and none off the screen, on a button, or as Link.
+    start(), actor(2, 3, 90), actor(2, 20, 90), actor(2, 5.5, 180);
+    wr(0x027E0FCC, 0x02100300, 4), wr(0x027E0FD8, 0x02100100, 4), wr(0x02100104, 0x02100300, 4);
+    const uint32_t near_ = 0x02300800, far_ = near_ + 0x400, portrait = near_ + 0x800;
+    CHECK(strike_taps(near_, 176, 96) && padhooks::strike_refused() == 0);
+    CHECK(!strike_taps(near_, 176, 96, false));  // (the same strike still: no second tap)
+    CHECK(strike_taps(near_, 176, 96));
+    CHECK(!strike_taps(far_, 0, 0) && padhooks::strike_refused() == far_);
+    CHECK(!strike_taps(portrait, 0, 0) && padhooks::strike_refused() == portrait);
+    padhooks::set_strike(-1);
+    CHECK(padhooks::strike_refused() == 0);
+    wr(0x027E0FCC, 0x02100200, 4);
+    CHECK(!strike_taps(near_, 176, 96));
+    padhooks::set_strike(-1);
 
     if (failures) std::fprintf(stderr, "test_pad_interact: %d failures\n", failures);
     else std::printf("test_pad_interact: all passed\n");

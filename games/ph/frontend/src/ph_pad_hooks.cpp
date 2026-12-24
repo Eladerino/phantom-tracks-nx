@@ -95,6 +95,11 @@ uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not tap then: a tap away from it lets go)
 int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
 uint64_t g_goron_frame = 0;      // ... and the frame it was given on
+int g_strike = -1;               // his strike's way (set_strike), -1 none
+uint32_t g_strike_at = 0;        // whom it is for (an actor), 0 nobody: a roll that way
+enum class StrikeTap { None, Asked, Done, Off };  // the tap on them: to do, done (the game does the rest), not possible
+StrikeTap g_strike_tap = StrikeTap::None;
+int g_camera = -1;               // the camera's angle at the last movement (last_camera)
 uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
 uint64_t g_frozen_frame = 0;     // the last frame LinkStateDamage's frozen branch ran (USA)
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
@@ -297,6 +302,15 @@ bool link_facing(float& x, float& y) {
 }
 
 bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
+void set_strike(int angle, uint32_t target, bool fresh) {
+    g_strike = angle < 0 ? -1 : angle & 0xFFFF;
+    if (g_strike < 0) target = 0;
+    if (!target) g_strike_tap = StrikeTap::None;
+    else if (fresh || target != g_strike_at) g_strike_tap = StrikeTap::Asked;
+    g_strike_at = target;
+}
+uint32_t strike_refused() { return g_strike_tap == StrikeTap::Off ? g_strike_at : 0; }
+int last_camera() { return g_camera; }
 bool frozen() { return g_frozen_frame != 0 && g_frame - g_frozen_frame <= 4; }  // (the same tick)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 bool holding_lever() { return g_lever_frame != 0 && g_frame - g_lever_frame <= 2; }
@@ -345,6 +359,9 @@ extern "C" int ph_rub_frozen(NtrCpu*) {
     return 0;
 }
 
+// The touch screen's own buttons while he is played: Menu, the portrait, the item.
+static bool on_button(int x, int y) { return (y >= 164 && x < 64) || (y < 28 && ((x >= 104 && x < 152) || x >= 216)); }
+
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
 // the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how
 // long it is held, which is what makes him roll; Link's touch stays a new one each frame.
@@ -352,20 +369,27 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     if (!g_active) return 0;
     bl(c, A->move_site, A->init_touch_movement);
     // The stick's exact way (0 down the screen, 0x4000 right), else the D-pad's.
-    const bool stick = g_stick_x != 0 || g_stick_y != 0;
-    const int angle = pad_angle();
-    if (angle < 0 || (g_held & ntr::KeySelect)) {
+    const bool stick = g_stick_x != 0 || g_stick_y != 0, strike = g_strike >= 0 && gongoron_played(c);
+    // (a strike at someone is a tap on them, ph_pad_interact: the game rolls him there and jumps, and a stylus held
+    // anywhere would call it off)
+    if (strike && (g_strike_tap == StrikeTap::Asked || g_strike_tap == StrikeTap::Done)) {
+        g_goron_run = -1;
+        return 1;
+    }
+    const int angle = strike ? g_strike : pad_angle();
+    if (angle < 0 || (!strike && (g_held & ntr::KeySelect))) {
         g_goron_run = -1;
         return 1;
     }
     const uint32_t pc = R(4);
-    const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
+    const bool walk = !strike && ((g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk));
     ntr_wr32(c, pc + kTouchDist, walk ? kWalk : kRun);
-    ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
+    ntr_wr16(c, pc + kTouchAngle, uint32_t(strike ? angle : angle + camera_angle(c)) & 0xFFFF);
     int duration = 0;
     if (gongoron_played(c)) {
         if (walk || g_frame - g_goron_frame > 3) g_goron_run = -1;  // (or a while since: the stylus, a scene)
         duration = goron_touch_duration(g_goron_run, !walk);
+        if (strike) duration = std::max(duration, kGoronRolls);
         g_goron_run = walk ? -1 : duration;
         g_goron_frame = g_frame;
     } else {
@@ -415,13 +439,8 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y, g_link_frame = g_frame;
     // (his facing as the screen shows it: the world's angle less the camera's, as ph_pad_move adds it - the item-aware
     // aiming's default aim, ph_aim.cpp)
-    g_facing = (int(ntr_rd16(c, kPlayerAngle)) - camera_angle(c)) & 0xFFFF;
-    // (holding a block or a lever: no tap - one off it lets it go; the direction and B do its moves, ph_pad_push,
-    // ph_pad_lever)
-    if (g_frame - g_grab_frame <= 2 || holding_lever()) return 1;
-    if ((g_held & kDpad) || !take(kInteract, ntr::KeyA)) return 1;
-    if (g_debug) std::fprintf(stderr, "pad: A taken at the touch check\n");
-    const int stored = int(ntr_rd16(c, kPlayerAngle)), cam = camera_angle(c);
+    g_camera = camera_angle(c) & 0xFFFF;
+    g_facing = (int(ntr_rd16(c, kPlayerAngle)) - g_camera) & 0xFFFF;
     // A tap on a point of the world, where it is on the touch screen; false when it is not on it.
     int tx = 0, ty = 0;
     const auto tap_at = [&](uint32_t wx, uint32_t wy, uint32_t wz) {
@@ -434,6 +453,27 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
         g_tap_x = tx, g_tap_y = ty, g_tap_frames = kTapFrames;
         return true;
     };
+    // Gongoron's strike at an enemy: a tap on them, as with the stylus - near them he jumps, and only that hurts some
+    // (Dongorongo's side). Where the touch screen has a button, or off it: a roll that way instead (ph_pad_move).
+    if (g_strike_tap == StrikeTap::Asked) {
+        const uint32_t a = g_strike_at;
+        const int32_t up = std::clamp(int32_t(ntr_rd32(c, a + kActorHitbox + 4)), 1024, 8192);
+        g_strike_tap = StrikeTap::Off;
+        for (const int32_t h : {up, int32_t(0)})  // (their middle, or their feet when a button is over that)
+            if (g_strike_tap == StrikeTap::Off && gongoron_played(c) &&
+                tap_at(ntr_rd32(c, a + kActorPos), ntr_rd32(c, a + kActorPos + 4) + uint32_t(h), ntr_rd32(c, a + kActorPos + 8)) &&
+                !on_button(tx, ty))
+                g_strike_tap = StrikeTap::Done;
+        if (g_strike_tap == StrikeTap::Off) g_tap_frames = 0;
+        if (g_debug) std::fprintf(stderr, "pad: strike %s %d,%d\n", g_strike_tap == StrikeTap::Done ? "taps" : "rolls, not a tap at", tx, ty);
+        return 1;
+    }
+    // (holding a block or a lever: no tap - one off it lets it go; the direction and B do its moves, ph_pad_push,
+    // ph_pad_lever)
+    if (g_frame - g_grab_frame <= 2 || holding_lever()) return 1;
+    if ((g_held & kDpad) || !take(kInteract, ntr::KeyA)) return 1;
+    if (g_debug) std::fprintf(stderr, "pad: A taken at the touch check\n");
+    const int stored = int(ntr_rd16(c, kPlayerAngle)), cam = camera_angle(c);
     // What the prompt would name (ph_prompt's choose, the acting half of LinkFarore's design, whose showing half is the
     // prompt), or the enemy he faces. The USA release only: the map objects' types are its library's (ph_mapobj.hpp).
     // A candle or a windmill is blown at, which a tap does not do.
