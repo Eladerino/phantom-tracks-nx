@@ -21,6 +21,7 @@ namespace g = ph::gongoron;
 namespace {
 constexpr uint32_t kLink = 0x02100000, kDatas = 0x02100100, kHisData = 0x02100300, kLinkData = 0x02100200;
 constexpr uint32_t kStates = 0x02100400, kState = 0x02100500, kMgr = 0x02100800, kTable = 0x02100900, kActors = 0x02110000;
+constexpr uint32_t kHud = 0x02100A00, kParts = 0x02100B00, kPortrait = 0x02100C00;
 uint32_t q(double v) { return uint32_t(int32_t(std::lround(v * 4096))); }
 
 struct Game {
@@ -53,6 +54,7 @@ struct Game {
         w[0x027E0FCC] = kHisData, w[0x027E0FDC] = kStates, w[0x027E0FE4] = kMgr, w[kMgr + 0x10] = kTable;
         for (uint32_t i = 0; i < 7; i++) w[kStates + 4 * i] = kState + 0x40 * i;
         state(0), add(0x504C444D, 0, 0, 0, 9);
+        w[0x027E103C] = kHud, w[kHud + 0x24] = 2u << 16, w[kHud] = kParts, w[kParts + 0x30] = kPortrait, w[kPortrait + 0xA0] = 1u << 24;
         f.build_ok = f.free = true, f.course = g::kDongorongo, f.camera = 0;
     }
 };
@@ -95,6 +97,24 @@ void states() {
     CHECK(p.ask().is_busy_or_locked);
     p.state(6);
     CHECK(p.ask().is_busy_or_locked);
+}
+
+// The game's portrait hidden or not there: no swap, though he can be played.
+void no_portrait() {
+    const auto quiet = [](auto&& change) {
+        Game x;
+        change(x);
+        const bool can = can_control_companion_now(x.ask());
+        x.a.ask_swap();
+        return can && x.writes == 0;
+    };
+    CHECK(!quiet([](Game&) {}));
+    CHECK(quiet([](Game& x) { x.w[kPortrait + 0xA0] = 0x00FFFFFF; }));  // (its neighbours do not count)
+    CHECK(quiet([](Game& x) { x.w[kHud + 0x24] = 0; }));
+    CHECK(quiet([](Game& x) { x.w[kHud + 0x24] = 4u << 16; }));
+    CHECK(quiet([](Game& x) { x.w[0x027E103C] = 0; }));
+    CHECK(quiet([](Game& x) { x.w[kHud] = 0; }));
+    CHECK(quiet([](Game& x) { x.w[kParts + 0x30] = 0; }));
 }
 
 void swap() {
@@ -151,7 +171,7 @@ void strike() {
 }  // namespace
 
 int main() {
-    gate(), states(), swap(), strike();
+    gate(), states(), no_portrait(), swap(), strike();
     if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
     std::puts("gongoron: ok");
     return 0;

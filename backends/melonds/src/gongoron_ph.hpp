@@ -7,6 +7,8 @@
 // release is let through.
 //   gPlayerLink          -> +0x5D: "swap asked for" (a byte). PlayerLink's update makes its own checks (his health, what
 //                        he is doing, the story's flags), swaps or not, and clears it.
+//   data_027e103c        -> the HUD: +0x26 its kind (1 to 3 have the portrait), +0 its parts, there +0x30 the portrait,
+//                        +0xA3 of that: shown. Hidden, a tap there does nothing, and neither does our swap.
 //   gPlayerControlData   -> the character played now
 //   gPlayerControlDatas  -> {Link's, Gongoron's}; no Gongoron: 0
 //   gLinkState, gLinkStates: the state now, and the table: 0 stand and walk, 3 follow, 4 roll, 5 hurt, 6 scene. For
@@ -52,6 +54,7 @@ public:
     bool strike_fresh() const { return fresh_; }
 
 private:
+    bool portrait() const;
     uint32_t r32(uint32_t a) const { return m_.rd(a & ~3u); }
 
     Mem m_;

@@ -231,7 +231,9 @@ With no enemy in reach B rolls him straight on, for as long as it is held; press
 Dongorongo is hurt only from the side: his head bounces Gongoron off. While Gongoron rolls the right stick rests. A tap
 on his portrait still swaps.
 
-LT does this only if it is not mapped to a DS button, and R only if it is not mapped to something else.
+LT does this only if it is not mapped to a DS button, and R only if it is not mapped to something else. The
+swap works while the game shows its own portrait for it: not before Gongoron has joined, and not once the bridge is down
+in the boss fight, where Link goes on alone. There LT is still Lock-on's and the item's.
 With Lock-on on as well, a tap of LT swaps and holding it locks Link on; Gongoron himself does not lock on.
 
 ## Phantom Hourglass: the ship

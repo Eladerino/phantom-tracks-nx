@@ -12,6 +12,8 @@ using ntr::remaster::CompanionKind;
 constexpr uint32_t kPlayerPos = 0x027E0F94, kPlayerAngle = 0x027E0FAC, kPlayerLink = 0x027E0FC8;
 constexpr uint32_t kControlData = 0x027E0FCC, kControlDatas = 0x027E0FD8;
 constexpr uint32_t kLinkState = 0x027E0FD0, kLinkStates = 0x027E0FDC, kActorManager = 0x027E0FE4;
+constexpr uint32_t kHud = 0x027E103C, kHudMode = 0x24, kHudPortrait = 0x30;  // (the mode: the byte at +0x26)
+constexpr uint32_t kPortraitShown = 0xA0;  // (the byte at +0xA3)
 constexpr uint32_t kSwapWord = 0x5C, kSwapBit = 0x100;  // (the byte at +0x5D)
 constexpr uint32_t kType = 0x04, kPos = 0x48, kHitboxSize = 0x88, kCategory = 0x12C, kEnemy = 2;
 constexpr uint32_t kDummy = 0x504C444D;  // 'PLDM'
@@ -59,9 +61,20 @@ CompanionContext GongoronAdapter::companion() {
     return c;
 }
 
+// The game's portrait is up, so a tap on it would count. It hides it where a swap would spoil things: once Dongorongo is
+// beaten the first time and the bridge is down, it is Link who has to cross.
+bool GongoronAdapter::portrait() const {
+    const uint32_t hud = r32(kHud);
+    if (!ram(hud)) return false;
+    const uint32_t mode = (r32(hud + kHudMode) >> 16) & 0xFF, parts = r32(hud);
+    if (mode < 1 || mode > 3 || !ram(parts)) return false;
+    const uint32_t p = r32(parts + kHudPortrait);
+    return ram(p) && (r32(p + kPortraitShown) >> 24) != 0;
+}
+
 void GongoronAdapter::ask_swap() {
     const uint32_t link = r32(kPlayerLink);
-    if (!ram(link)) return;
+    if (!ram(link) || !portrait()) return;
     const uint32_t v = r32(link + kSwapWord);
     if (!(v & 0xFF00)) m_.wr(link + kSwapWord, v | kSwapBit);
 }
