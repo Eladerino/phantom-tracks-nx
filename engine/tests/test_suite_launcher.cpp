@@ -17,6 +17,8 @@ static void test_updater() {
     assert(clean_version("v0.2.0-dirty") == "0.2.0");
     assert(compare_versions("0.1.0-pre1", "0.1.0-pre2") < 0);
     assert(compare_versions("0.1.0-pre2", "0.1.0") < 0);
+    assert(compare_versions("0.1.2", clean_version("v0.2.0-test (11d0a8b)")) < 0);  // (a test build: no way back)
+    assert(compare_versions("0.2.0", clean_version("v0.2.0-test (11d0a8b)")) > 0);
     assert(compare_versions("0.2.0", "0.1.9") > 0);
     assert(compare_versions("0.1.0", "0.1.0") == 0);
 
