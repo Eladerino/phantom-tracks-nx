@@ -417,7 +417,7 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
@@ -521,6 +521,7 @@ void carried_rows() {
     CHECK(find(s, kRowSailSpeed)->chosen == 2);
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
     CHECK(find(s, kRowFishing)->chosen == 0 && choose_row(kRowFishing, 1, s) == MenuResult::Changed && s.fishing_assist);
+    CHECK(find(s, kRowAutoHourglass)->chosen == 0 && choose_row(kRowAutoHourglass, 1, s) == MenuResult::Changed && s.auto_hourglass);
     CHECK(find(s, kRowGoron)->chosen == 0 && choose_row(kRowGoron, 1, s) == MenuResult::Changed && s.goron_direct);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
     CHECK(choose_row(kRowAdventureMenu, 0, s) == MenuResult::Changed && !s.adventure_menu);
@@ -559,7 +560,7 @@ void carried_rows() {
             return MenuTab::Count;
         };
         CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game &&
-              tab_of(kRowFishing) == MenuTab::Game);
+              tab_of(kRowFishing) == MenuTab::Game && tab_of(kRowAutoHourglass) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
@@ -574,7 +575,7 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowGoron), int(kRowRumble)}) CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowGoron), int(kRowRumble)}) CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
     CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 

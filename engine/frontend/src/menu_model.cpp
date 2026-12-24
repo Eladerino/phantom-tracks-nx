@@ -244,6 +244,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
                              tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
                                 "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
+        out.push_back(toggle(kRowAutoHourglass, "fight.auto_hourglass", tr("Auto hourglass", "Reloj de arena automático"),
+                             s.auto_hourglass,
+                             tr("In the last fights, with the Phantom Sphere ready: LT (a quick tap, with Lock-on), the R key or a tap on its icon stops time, "
+                                "the hourglass drawn for you.",
+                                "En los últimos combates, con la esfera espectral lista: LT (un toque breve, con Fijar objetivo), la tecla R o un toque en su icono "
+                                "detienen el tiempo; el reloj de arena se dibuja solo.")));
         out.push_back(toggle(kRowGoron, "goron.direct", tr("Gongoron on buttons", "Gongoron con botones"), s.goron_direct,
                              tr("Where Gongoron is with you: a tap of LT or R swaps with him, and B rolls him at an enemy. No tap on his portrait needed.",
                                 "Donde Gongoron te acompaña: un toque de LT o R cambia con él, y B lo hace rodar contra un enemigo. Sin tocar su retrato.")));
@@ -576,10 +582,10 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     const bool ph = s.game == MenuGame::PhantomHourglass;
     MenuRow r = choice(kRowPadMode, "controls.mode", tr("Input mode", "Modo de entrada"),
                        {tr("Auto", "Auto"), tr("Controller", "Mando"), tr("Touch", "Táctil")}, s.pad_mode,
-                       tr("Auto: a controller in use gives the pointer and hides the on-screen buttons. Controller and "
-                          "Touch keep one way.",
-                          "Auto: un mando activo muestra el puntero y oculta los botones en pantalla. Mando y Táctil "
-                          "fijan un solo modo."));
+                       tr("Auto is right for keyboard, controller and touch. Controller always shows the pointer. Touch turns "
+                          "off the pointer, item aiming, and playing choices, shops, menu bars and blocks with buttons.",
+                          "Auto sirve para teclado, mando y táctil. Mando siempre muestra el puntero. Táctil desactiva el "
+                          "puntero, apuntar objetos y usar con botones las respuestas, tiendas, barras de menú y bloques."));
     r.section = tr("INPUT", "ENTRADA");
     out.push_back(std::move(r));
     r = toggle(kRowPadPlay, "controls.pad_play", tr("Button actions", "Acciones con botones"),
@@ -1235,6 +1241,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
         case kRowFishing: s.fishing_assist = c == 1; break;
+        case kRowAutoHourglass: s.auto_hourglass = c == 1; break;
         case kRowGoron: s.goron_direct = c == 1; break;
         case kRowFreeSailing:
             if (c == 1 && s.europe) return MenuResult::None;

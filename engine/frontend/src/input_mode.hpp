@@ -61,6 +61,13 @@ inline const char* virtual_stylus_mode_name(VirtualStylusMode v) {
     return "Fallback";
 }
 
+// Whether buttons play what the game wants touched: a conversation's answers, a shop's wares, the menu bars, a held
+// block. `controls`: the Input mode setting (0 Auto, 1 Controller, 2 Touch). In Auto a keyboard's do as well as a
+// controller's; without either (a phone) the screen is touched.
+inline bool buttons_play(int controls, bool pad, bool keyboard) {
+    return controls == 1 || (controls == 0 && (pad || keyboard));
+}
+
 // What the game's host sees this frame.
 struct InputModeSignals {
     bool main_menu = false;      // the title or the file select: whatever else seems on, the touch screen is played
@@ -155,13 +162,13 @@ inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g,
 
 // The same with no controller (the pointer not in use): the keyboard alone. On the Collection's pages, which only a touch
 // works, the pointer waits for the keyboard too - it is drawn once a direction is pressed (Pointer::visible), so a mouse
-// player never sees it - unless Controls or Virtual stylus says no pointer. Elsewhere B alone taps the back arrow.
-// `controls`: the setting (0 Auto, 1 Controller, 2 Touch); `arrow`: the screen has a back arrow; `collection`: it is one of
+// player never sees it - unless Virtual stylus is Off. Elsewhere B alone taps the back arrow.
+// `buttons`: they play here (buttons_play: not on a phone, nor with Input mode Touch); `arrow`: the screen has a back arrow; `collection`: it is one of
 // the Collection's.
-inline PointerWant keyboard_want(PointerWant w, bool pointer_on, int controls, VirtualStylusMode setting, bool arrow,
+inline PointerWant keyboard_want(PointerWant w, bool pointer_on, bool buttons, VirtualStylusMode setting, bool arrow,
                                  bool collection) {
     if (pointer_on) return w;
-    if (collection && controls == 0 && setting != VirtualStylusMode::Off) w.needed = true, w.back_only = false;
+    if (collection && buttons && setting != VirtualStylusMode::Off) w.needed = true, w.back_only = false;
     else w.back_only = w.back_only || arrow;
     return w;
 }

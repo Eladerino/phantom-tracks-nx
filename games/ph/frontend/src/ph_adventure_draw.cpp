@@ -392,7 +392,11 @@ void draw_collection(const Painter& P, const Inventory& inv) {
         const int n = inv.ship_parts[size_t(k)];
         P.text(x + 20, y + 12, std::to_string(n) + "/9", n ? kCream : kDim);
     }
-    P.hints({{{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
+    // the game's own Collection: a spirit is chosen there
+    const Box b = button_box(Tab::Collection, 0);
+    P.plank(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h), inv.has(kSpiritPower) || inv.has(kSpiritWisdom) || inv.has(kSpiritCourage) ? "Choose a spirit" : "The game's Collection");
+    P.corners(b, 4);
+    P.hints({{{"A"}, "Open"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});
 }
 
 void draw_map(const Painter& P, const Inventory& inv, const Scene& sc) {
@@ -448,11 +452,13 @@ void draw_sea(const Painter& P, const Menu& m, const Inventory& inv, const Scene
         P.text(366, y, on ? frog_place(k) : "???", on ? kGold : kDim);
         if (!on) P.text(594, y, "Not found yet", kDim, 2);
     }
-    for (int b = 0; b < 2; b++) {
+    static const char* const kButtons[4] = {"Sea Chart", "Cyclone Slate", "Salvage", "Fish"};
+    for (int b = 0; b < buttons_on(Tab::SeaChart); b++) {
+        if (!button_shown(Tab::SeaChart, b, inv, sc.at_sea)) continue;
         const Box bx = button_box(Tab::SeaChart, b);
-        const bool usable = b == 0 || (sc.at_sea && inv.has(kCycloneSlate));
+        const bool usable = b != 1 || (sc.at_sea && inv.has(kCycloneSlate));
         P.plank(float(bx.x), float(bx.y), float(bx.x + bx.w), float(bx.y + bx.h));
-        P.text(float(bx.x + bx.w / 2), float(bx.y + bx.h / 2), b == 0 ? "Sea Chart" : "Cyclone Slate", usable ? kInk : kDim, 1);
+        P.text(float(bx.x + bx.w / 2), float(bx.y + bx.h / 2), kButtons[b], usable ? kInk : kDim, 1);
         if (m.cursor() == b) P.corners(bx, 4);
     }
     P.hints({{{"A"}, "Open"}, {{"L", "R"}, "Tabs"}, {{"B"}, "Close"}});

@@ -113,6 +113,9 @@ final class MenuRows {
         add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
                 "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
                         + "You set the hook.", false, PH, "");
+        add("fight.auto_hourglass", GAME, MAIN, "", "Auto hourglass", TOGGLE,
+                "In the last fights, with the Phantom Sphere ready: LT on a controller (a quick tap, with Lock-on) or a tap on its icon stops "
+                        + "time, the hourglass drawn for you.", false, PH, "");
         add("goron.direct", GAME, MAIN, "", "Gongoron on buttons", TOGGLE,
                 "Where Gongoron is with you: a tap of LT or R swaps with him, and B rolls him at an enemy. "
                         + "No tap on his portrait needed.", false, PH, "");
@@ -215,8 +218,9 @@ final class MenuRows {
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "INPUT", "Input mode", CHOICE,
-                "Auto: a controller in use brings the pointer for menus and hides the on-screen buttons; a touch "
-                        + "brings them back. Controller and Touch keep one way.");
+                "Auto is right for keyboard, controller and touch: a controller in use hides the on-screen buttons, a "
+                        + "touch brings them back. Controller always shows the pointer. Touch turns off the pointer, "
+                        + "item aiming, and playing choices, shops, menu bars and blocks with buttons.");
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
         add("controls.lock_on", CONTROLS, MAIN, "", "Lock-on", TOGGLE,
                 "LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a controller, "

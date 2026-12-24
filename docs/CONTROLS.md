@@ -104,10 +104,15 @@ quick action, and an LT set as a DS button stays that button.
 Push blocks: in Phantom Hourglass, A on a block holds it, pushing toward it pushes, away pulls, and
 sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while its arrows are up the left stick or
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
-lets go (with a controller; the touch screen's own arrows still work by touch).
+lets go (with a controller or the keyboard, not in Input mode Touch; the touch screen's own arrows still work by touch).
 
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
 something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.
+
+**Auto hourglass** (Phantom Hourglass; Game settings, off by default): in the last fights, Bellum in the temple and on the
+Ghost Ship, once the Phantom Sphere is ready, LT (no item held ready) or R on the keyboard taps its icon and the hourglass
+is drawn for you; so it is when you tap the icon yourself. The fight goes on while it is drawn (under a second), and a
+blow can still break it off. With Lock-on on too, a quick tap of LT draws and LT held locks on. LT does nothing here if you mapped it to a DS button, nor R if you gave it another job.
 
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
 Free camera (off by default, USA only, both games) puts the camera on the right stick on land: all the way round
@@ -117,6 +122,10 @@ The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
 opens the game's map, chart, Cyclone Slate or save screen, and B, Start, V or the phone's Back closes it.
+In Phantom Hourglass "The game's Collection" on the Collection tab ("Choose a spirit" once there is one) opens the game's
+own screen, where the spirits are chosen. At sea the Sea Chart tab also has Salvage and Fish, once Link has the salvage arm
+or the rod: the same as those buttons in the game's Menu bar.
+In Spirit Tracks "The game's Collection" on the Collection tab opens the game's own screen, for the letters and stamps.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
@@ -136,14 +145,22 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
-With the keyboard alone (Controls on Auto, no gamepad) the same pointer comes up on the Collection's pages - the letters,
-the stamp book, the treasure, the spirits - once a direction key is pressed: A opens, B goes back.
+**Input mode**, also under Controls:
+
+- **Auto** (the default) is right for keyboard, controller and touch. On a PC the keys alone play conversation choices,
+  shops, the menu bars and Spirit Tracks' held blocks, as a controller does. The pointer comes only with a controller
+  connected, and on the Collection's pages (letters, stamps, treasure, spirits) once a direction key is pressed: A
+  opens, B goes back. A phone with no controller is played by touch.
+- **Controller:** the same, and the pointer is there with no controller connected too.
+- **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
+  Hourglass's fishing: those are touched or clicked.
 
 To skip a scene in either game, press Start: "Skip" comes up in the corner for a moment. Press Start again
 while it is there (a second press within half a second does not count). In Spirit Tracks' file select, the
 questions about erasing a file or copying over one start on "No".
 
-Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
+Conversation choices in both games: D-pad or left stick highlights, A chooses. A turns a message's page; A or B closes
+the box of an item Link holds up in Spirit Tracks. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
 then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector
@@ -185,7 +202,7 @@ with the mouse you can click a target anywhere in the picture.
 ### The quick wheel (on foot, USA releases)
 
 A ring of the items and potions Link has, with the game's own pictures. What he does not have yet is not there. The
-game waits while it is open.
+game waits while it is open. In Spirit Tracks the Spirit Flute is on it too: taking it brings the flute out.
 
 | | Open | Choose | Take | Close |
 |---|---|---|---|---|
@@ -357,9 +374,16 @@ left with B, a page at a time.
 
 ### Spirit Flute
 
+To take the flute out, on foot: "Spirit Flute" at the head of the Adventure menu's Collection tab (Select opens it
+there), or the flute on the quick wheel. Nothing is played, so this is the way at a song stone or with a Lokomo. A song in
+the list under it takes the flute out and plays that song. On the train there is no flute, as in the game.
+
+A song stone sings over and over once Link looks at it. While it does, the Adventure menu, the quick wheel and (with the
+Adventure menu off) Start for the game's own Menu bar all work, to take the flute out; B steps back from the stone.
+
 | Input | Does |
 |---|---|
-| Left or Right, or left stick | Slide between pipes (pointer assist on) |
+| Left or Right, or left stick | Slide between pipes (pointer assist on); let go and the flute stays there for a moment, to blow that pipe or to slide on |
 | L, R, X, or R3 | Blow the current pipe |
 | 1 to 6 held | That exact pipe, selected and blown |
 | M | Blow |
