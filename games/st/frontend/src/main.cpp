@@ -76,6 +76,7 @@
 #include "auto_settle.hpp"
 #include "cameras.hpp"
 #include "single_layers.hpp"
+#include "focus_ring.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
 #include "single_screen.hpp"
@@ -1242,6 +1243,7 @@ public:
         }
         if (aim_.by_keys()) held &= ~ntr::Pointer::kDpad, pressed &= ~ntr::Pointer::kDpad;  // (they aim: they do not walk Link)
         aim_hud_ = aim.hud, aim_active_ = aiming;
+        ntr::set_no_letterbox(single_seam_ || single_far_);  // (Single's one camera fills the window: no cutscene bars)
         s_.aim_active = aiming;
         if (item && !pointer_.shown())
             if (int lx = 0, ly = 0; st::link_on_screen(lx, ly)) pointer_.place(float(lx), float(ly));
@@ -2545,14 +2547,14 @@ private:
         if (lit) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
             const int n = ntr::choice_highlight(b, bottom, extra, rects, moves, count);
-            for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+            draw_choice(rects, n);
             return true;
         }
         if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {
             ntr::HighlightRect rects[ntr::kHighlightRects];
             const bool flat = shop_sel_.highlighted_flat();
             const int n = ntr::choice_highlight(w, bottom, extra, rects, flat ? moves : nullptr, flat ? count : 0);
-            for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+            draw_choice(rects, n);
             return true;
         }
         if (aim_active_) return ntr::draw_aim_hud(*gl_, bottom, extra, aim_hud_), true;  // (the item-aware aiming's marks)
@@ -3069,6 +3071,7 @@ private:
         ffcc_seam_k = seam || far_view ? cam_view.k : -1;
         ntr::set_even_veil(single && view.layout == Layout::Single);
         ntr::set_full_bars(single && view.layout == Layout::Single);
+        ring_h_ = single && view.layout == Layout::Single ? float(h) : 0.0f;
         ffcc_seam_raw_read = single_seam_ || far_view ? 1 : 0;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
@@ -3142,7 +3145,9 @@ private:
                                   hud_bot ? frame_hud_count : 0, &v.bottom);
             }
             if (!v.top_shown && (view.subtitles || (single && map_message_.on())) && !(single && message_.shown)) {
-                gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui);
+                // (Single: a remark over the scene - Zelda's on the train - in a box of its own, at the top)
+                gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui,
+                                                  single && single_.scene == ntr::SingleScene::Field ? -0.035f : 0.0f);
             }
             if (!flute_single)
                 draw_pointer(v.bottom, layer_wide(1) ? extra : 0, hint_keys, hud_bot ? frame_hud.data() : nullptr,
@@ -3918,6 +3923,12 @@ private:
     ntr::MessageOverMap map_message_;  // a message over the other screen's map: its words as subtitles
     bool single_hints_ = false;      // the field's key hints are shown (with the HUD, no message)
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
+    // A selector's highlight: the gold ring in Single (focus_ring.hpp; `rects[0]` is the thing itself), else its frame.
+    void draw_choice(const ntr::HighlightRect* rects, int n) {
+        if (ring_h_ > 0 && n > 0) return ntr::focus_ring(*gl_, rects[0].r, ring_h_, double(SDL_GetTicks()) / 1000.0);
+        for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+    }
+    float ring_h_ = 0;  // (the window's height in Single, else 0)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;

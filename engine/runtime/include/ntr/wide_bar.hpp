@@ -142,4 +142,35 @@ inline int widen_bar(BarPiece* p, int n, int extra, BarCopy* out, int max, int* 
     return count;
 }
 
+// Spirit Tracks' menu dock: a wooden frame from edge to edge of the DS screen with the Menu tab on its right end. Its
+// middle stays, the end pieces go to the wide picture's edges with their own copies between (each under the one further
+// out, which hides its outline), and the tab goes with the right end (after LinkFarore's ST-PC-Recomp, st_bar_sides,
+// which paints the wood instead). Returns how many copies; `tab`: the tab's box before the move (x0 >= x1: none).
+inline int widen_dock(BarPiece* p, int n, int extra, BarCopy* out, int max, BarPiece* tab = nullptr) {
+    if (tab) *tab = {256, 192, 0, 0, 0, 0};
+    if (n <= 0 || extra <= 0) return 0;
+    int top = 192;  // the frame's top row: where it touches the screen's left edge
+    for (int i = 0; i < n; i++)
+        if (p[i].x0 <= 0) top = std::min(top, p[i].y0);
+    int count = 0;
+    for (int i = 0; i < n; i++) {
+        if (p[i].y0 < top - 2) {
+            p[i].dx = extra;
+            if (tab)
+                *tab = {std::min(tab->x0, p[i].x0), std::min(tab->y0, p[i].y0), std::max(tab->x1, p[i].x1),
+                        std::min(top, std::max(tab->y1, p[i].y1)), 0, 0};
+            continue;
+        }
+        const int side = p[i].x0 <= 0 ? -1 : p[i].x1 >= 256 ? 1 : 0;
+        if (!side) continue;
+        p[i].dx = side * extra;
+        const int step = std::max(4, p[i].x1 - p[i].x0 - 8);  // (the outline and its rounded corner)
+        for (int far = extra; far > 0 && count < max;) {
+            far = std::max(0, far - step);
+            out[count++] = {i, p[i].x0 + side * far};
+        }
+    }
+    return count;
+}
+
 }  // namespace ntr

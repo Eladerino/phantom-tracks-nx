@@ -333,6 +333,39 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                if (menu_bar && left &
                 if (menu_bar && left && right) { if (FfccHudProfile & 1)]=])
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "            const bool ph_hud_active = !FfccHudSides || ph_seen;\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i]) continue;\n"
   "            const bool ph_hud_active = !FfccHudSides || ph_seen;\n            bool ph_bar[128] = {};\n            for (int i = 0; i < n; i++)\n            {\n                if (!ok[i] || ph_bar[i]) continue;\n")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                const bool menu_bar = FfccHudSides" [=[
+                if (FfccFullBars && FfccHudEdges && (FfccHudProfile & 1) && scale == 1.0f && FfccWideExtra > 0 && cx0[r] <= 0 && cx1[r] >= 256 && cy0[r] >= 80 && cy1[r] >= 191) // ph patch: Spirit Tracks' menu dock
+                {
+                    ntr::BarPiece piece[128], tab;
+                    int at[128], np = 0;
+                    for (int j = 0; j < n; j++)
+                        if (ok[j] && find(j) == r)
+                        {
+                            at[np] = j;
+                            piece[np++] = {x0[j], y0[j], x1[j], y1[j], 0, (int)SpriteConfig.uOAM[j].TileOffset};
+                        }
+                    ntr::BarCopy copy[64];
+                    const int nc = ntr::widen_dock(piece, np, FfccWideExtra, copy, 64 - ph_copies, &tab);
+                    for (int k = 0; k < np; k++)
+                    {
+                        float* q = hud[at[k]];
+                        q[0] = q[1] = 0; q[2] = (float)piece[k].dx; q[3] = 1;
+                        ph_bar[at[k]] = true;
+                    }
+                    for (int k = 0; k < nc; k++)
+                    {
+                        const auto& q = piece[copy[k].piece];
+                        const int x = copy[k].x - q.dx;  // (the sprite's own move is added again when it is drawn)
+                        ph_copy[ph_copies++] = {at[copy[k].piece], x, q.y0, x + q.x1 - q.x0, q.y1};
+                    }
+                    if (!window && tab.x0 < tab.x1 && FfccHudMovedCount < 32)
+                    {
+                        int* m = FfccHudMoved[FfccHudMovedCount++];
+                        m[0] = tab.x0; m[1] = tab.y0; m[2] = tab.x1; m[3] = tab.y1; m[4] = FfccWideExtra;
+                    }
+                    continue;
+                }
+                const bool menu_bar = FfccHudSides]=])
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    if (vtxnum == 0) return;\n\n    glBindBuffer(GL_ARRAY_BUFFER, SpriteVtxBuffer);\n" [=[
     for (int k = 0; k < ph_copies && !window && vtxnum + 6 <= 256 * 6; k++) // ph patch: a widened bar's copies
     {

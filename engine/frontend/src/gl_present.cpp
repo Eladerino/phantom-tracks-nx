@@ -980,7 +980,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     glDisable(GL_SCISSOR_TEST);
 }
 
-void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui) {
+void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui, float box) {
     game::hd_text_draw_list(0, hd_scratch_);
     if (hd_scratch_.empty() || where.w <= 0.0f || where.h <= 0.0f || !game::hd_font_info()) return;
 
@@ -991,7 +991,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
     constexpr float kLineTopPad = 5.0f;
     constexpr float kLineSpacing = 13.5f;
     constexpr float kLineMergeTol = 3.5f;
-    constexpr float kCapDsPx = 7.4f;
+    const float kCapDsPx = box != 0 ? 9.0f : 7.4f;
     constexpr uint32_t kOutlineColor = 0xF0000000u;
 
     const float sx = where.w / (kDsW + 2.0f * float(wide_extra));
@@ -1049,6 +1049,20 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
     }
     if (!has_visible_text) return;
 
+    // (`box`: a remark's own pale box, as LinkFarore's top_remark, PH-PC-Recomp runtime/src/single.c)
+    constexpr uint32_t kInk = 0xFF2A241Au;
+    float box_dy = 0;
+    if (box != 0) {
+        float widest = 0;
+        for (const SubLine& line : lines) widest = std::max(widest, line.max_x - line.min_x);
+        const float pad = 7.0f * sy, bw = widest * sx + 2 * pad, bh = (float(lines.size()) * kLineSpacing + 6.0f) * sy;
+        const float by = box > 0 ? where.y + where.h * box - bh : where.y - where.h * box;
+        const Rect b{where.x + (where.w - bw) * 0.5f, by, bw, bh};
+        round_rect({b.x + sy * 0.6f, b.y + sy * 1.2f, b.w, b.h}, bh * 0.3f, 0x5A10140Cu);
+        round_rect(b, bh * 0.3f, 0xF0F3F0E2u);
+        box_dy = by - (where.y + (kBoxY0 + kLineTopPad - 2.0f) * sy);
+    }
+
     // 3. Render centered HD glyphs with multi-directional outline + drop shadow
     const int sc_x = std::clamp(int(std::floor(where.x)), 0, width_);
     const int sc_y = std::clamp(int(std::floor(float(height_) - (where.y + where.h))), 0, height_);
@@ -1088,8 +1102,15 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
             const float draw_w = std::min(float(ag->w) * scale_x, max_w);
             const float draw_h = float(ag->h) * scale_y;
             const float draw_x = slot_left + (slot_w - draw_w) * 0.5f;
-            const float base_y = where.y + (line_ds_y + g.baseline * baseline_scale - 1.0f) * sy;
+            const float base_y = where.y + (line_ds_y + g.baseline * baseline_scale - 1.0f) * sy + box_dy;
             const float draw_y = base_y + float(ag->yoff) * scale_y;
+            if (box != 0) {  // (dark letters; a coloured word keeps its colour)
+                const int r = int(g.argb >> 16 & 0xFF), gr = int(g.argb >> 8 & 0xFF), bl = int(g.argb & 0xFF);
+                const bool plain = std::max({r, gr, bl}) - std::min({r, gr, bl}) < 48;
+                set_color(u_color_, plain ? kInk : g.argb);
+                quad({draw_x, draw_y, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
+                continue;
+            }
 
             set_color(u_color_, kOutlineColor);
             for (const auto& [ox, oy] : kOutlineOffsets) {

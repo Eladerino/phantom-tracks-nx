@@ -65,6 +65,21 @@ int main() {
         for (int i = 0; i < 32; i++) q.push_back({i * 8, 163, i * 8 + 8, 192, 1, 1});
         CHECK(ntr::widen_bar(q.data(), 32, 200, copy, 5) <= 5);
     }
+    {   // Spirit Tracks' dock: the ends and the tab go out, the middle stays, no gaps
+        std::vector<ntr::BarPiece> p{{0, 129, 32, 161, 2, 1},   {28, 129, 60, 161, 2, 1},  {56, 129, 230, 161, 2, 3},
+                                     {224, 129, 256, 161, 2, 1}, {0, 161, 128, 199, 2, 5}, {128, 161, 256, 199, 2, 5},
+                                     {201, 107, 233, 131, 1, 7}, {224, 107, 256, 131, 1, 7}, {212, 111, 244, 127, 1, 9}};
+        for (int ext : {3, 43, 96}) {
+            for (auto& q : p) q.dx = 0;
+            ntr::BarPiece tab;
+            const int n = ntr::widen_dock(p.data(), int(p.size()), ext, copy, 64, &tab);
+            CHECK(p[0].dx == -ext && p[3].dx == ext && p[1].dx == 0 && p[2].dx == 0);
+            CHECK(p[6].dx == ext && p[7].dx == ext && p[8].dx == ext);
+            CHECK(tab.x0 == 201 && tab.y0 == 107 && tab.x1 == 256 && tab.y1 == 129);
+            for (int y : {140, 188})
+                for (int v : covered(p, copy, n, ext, y)) CHECK(v > 0);
+        }
+    }
     std::printf(fails ? "%d failed\n" : "wide bar: all passed\n", fails);
     return fails ? 1 : 0;
 }

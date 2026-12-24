@@ -728,10 +728,12 @@ inline bool single_one_camera_ph(const char* course, bool in_shop) {
     return !in_shop && c != "boss_pluck" && c != "sea_fishing" && c != "sea_salvage" && c != "demo_title";
 }
 
-// Spirit Tracks' (LinkFarore's st_halves_scene): the last fights' scenes whose halves are two shots stay two.
+// Spirit Tracks': all but Malladus's last fight, whose top screen's picture leaves the one camera's top black
+// (LinkFarore's st_halves_scene, which also keeps Stagnox and Malladus's beast in halves: the seam camera he draws them
+// with has one screen's list; the union here has both, so they are whole).
 inline bool single_one_camera_st(const char* course) {
     const std::string c = course ? course : "";
-    return c != "b_last2" && c != "b_forest" && c != "b_last23";
+    return c != "b_last23";
 }
 
 // Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one

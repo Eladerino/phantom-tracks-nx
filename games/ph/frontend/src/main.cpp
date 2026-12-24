@@ -79,6 +79,7 @@
 #include "auto_settle.hpp"
 #include "cameras.hpp"
 #include "single_layers.hpp"
+#include "focus_ring.hpp"
 #include "single_draw.hpp"
 #include "title_words.hpp"
 #include "single_screen.hpp"
@@ -3187,7 +3188,7 @@ private:
             const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) && !hud_missing(frame) && field_ui &&
                                 !message_.shown && !map_message_.on();
             // (At sea the DS keeps the chart up through talk, his "field": Ciela marks what is found on it.)
-            const bool sea_talk = at_sea && single_message_ && field_ui && !hud_missing(frame) && !message_.shown;
+            const bool sea_talk = at_sea && (single_message_ || map_message_.on()) && field_ui && !hud_missing(frame) && !message_.shown;
             const bool map_ok = (hud_ok || sea_talk) && view.minimap && !message_.empty;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
@@ -3264,6 +3265,7 @@ private:
         ffcc_seam_k = seam || far_view ? cam_view.k : -1;
         ntr::set_even_veil(single && view.layout == Layout::Single);
         ntr::set_full_bars(single && view.layout == Layout::Single);
+        ring_h_ = single && view.layout == Layout::Single ? float(h) : 0.0f;
         ffcc_seam_raw_read = single_seam_ || far_view ? 1 : 0;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
@@ -3366,7 +3368,9 @@ private:
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
             if (!v.top_shown && !(single && message_.shown) && !in_shop &&
                 (view.subtitles || (single && (single_message_ || map_message_.on())))) {
-                gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui);
+                // (Single: a remark over the scene - Linebeck's at sea - in a box of its own, above the compass)
+                gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui,
+                                                  single && single_.scene == ntr::SingleScene::Field ? 0.86f : 0.0f);
             }
             draw_vehicle_zones();
             {
@@ -3377,14 +3381,14 @@ private:
                     ntr::HighlightRect rects[ntr::kHighlightRects];
                     const int n = ntr::choice_highlight(b, flat, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
                                                         wide_bot ? frame_hud_count : 0);
-                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                    draw_choice(rects, n);
                 } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
                     ntr::HighlightRect rects[ntr::kHighlightRects];
                     const bool button = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
                     const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
                                                         button && wide_bot ? frame_hud.data() : nullptr,
                                                         button && wide_bot ? frame_hud_count : 0);
-                    for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+                    draw_choice(rects, n);
                 } else if (aim_active_) {  // the item-aware aiming's marks, else cannon crosshair, else pointer (aim_hud.hpp)
                     ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
                 } else if (cannon_shown_) {
@@ -3900,6 +3904,12 @@ private:
     ntr::SingleBoards boards_;       // the menu board and the file select (single_draw.hpp)
     ntr::FishView fish_view_;        // fishing in Single: the catch (single_screen.hpp)
     bool range_cam_ = false;         // the Shooting Range drawn as one picture
+    // A selector's highlight: the gold ring in Single (focus_ring.hpp; `rects[0]` is the thing itself), else its frame.
+    void draw_choice(const ntr::HighlightRect* rects, int n) {
+        if (ring_h_ > 0 && n > 0) return ntr::focus_ring(*gl_, rects[0].r, ring_h_, double(SDL_GetTicks()) / 1000.0);
+        for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
+    }
+    float ring_h_ = 0;  // (the window's height in Single, else 0)
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     int gauge_in_ = 0;                // fishing's gauge this far in, clear of the phone's buttons (DS pixels)
     bool fishing_wide_ = false;       // (boss_cam_extra_ is fishing's: the two screens joined)

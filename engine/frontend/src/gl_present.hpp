@@ -103,7 +103,8 @@ public:
     void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0,
                       const Rect* clip = nullptr);
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
-    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
+    // `box` not 0: dark letters in a pale box, its foot at that share of `where`'s height (negative: its top).
+    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui, float box = 0);
     void fill(const Rect& where, uint32_t argb);
     // A soft drop shadow around `box`, fading out over `reach` pixels.
     void soft_shadow(const Rect& box, float reach, uint32_t argb);
