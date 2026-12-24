@@ -104,7 +104,7 @@ quick action, and an LT set as a DS button stays that button.
 Push blocks: in Phantom Hourglass, A on a block holds it, pushing toward it pushes, away pulls, and
 sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while its arrows are up the left stick or
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
-lets go (with a controller; the touch screen's own arrows still work by touch).
+lets go (with a controller or the keyboard, not in Input mode Touch; the touch screen's own arrows still work by touch).
 
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
 something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.
@@ -136,11 +136,21 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
+**Input mode**, also under Controls:
+
+- **Auto** (the default) is right for keyboard, controller and touch. On a PC the keys alone play conversation choices,
+  shops, the menu bars and Spirit Tracks' held blocks, as a controller does. The pointer comes only with a controller
+  connected. A phone with no controller is played by touch.
+- **Controller:** the same, and the pointer is there with no controller connected too.
+- **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
+  Hourglass's fishing: those are touched or clicked.
+
 To skip a scene in either game, press Start: "Skip" comes up in the corner for a moment. Press Start again
 while it is there (a second press within half a second does not count). In Spirit Tracks' file select, the
 questions about erasing a file or copying over one start on "No".
 
-Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
+Conversation choices in both games: D-pad or left stick highlights, A chooses. A turns a message's page; A or B closes
+the box of an item Link holds up in Spirit Tracks. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
 then A to Buy, B for Quit; after a purchase A or B turns the item-get pages) and, on the USA release, the same selector
