@@ -109,6 +109,11 @@ lets go (with a controller or the keyboard, not in Input mode Touch; the touch s
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
 something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.
 
+**Auto hourglass** (Phantom Hourglass; Game settings, off by default): in the last fights, Bellum in the temple and on the
+Ghost Ship, once the Phantom Sphere is ready, LT (no item held ready) or R on the keyboard taps its icon and the hourglass
+is drawn for you; so it is when you tap the icon yourself. The fight goes on while it is drawn (under a second), and a
+blow can still break it off. With Lock-on on too, a quick tap of LT draws and LT held locks on. LT does nothing here if you mapped it to a DS button, nor R if you gave it another job.
+
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
 Free camera (off by default, USA only, both games) puts the camera on the right stick on land: all the way round
 outdoors, 45 degrees either way in temples and other rooms built for the DS's own view. It needs a controller.

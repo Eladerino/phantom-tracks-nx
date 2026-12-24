@@ -113,6 +113,9 @@ final class MenuRows {
         add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
                 "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
                         + "You set the hook.", false, PH, "");
+        add("fight.auto_hourglass", GAME, MAIN, "", "Auto hourglass", TOGGLE,
+                "In the last fights, with the Phantom Sphere ready: LT on a controller (a quick tap, with Lock-on) or a tap on its icon stops "
+                        + "time, the hourglass drawn for you.", false, PH, "");
         add("goron.direct", GAME, MAIN, "", "Gongoron on buttons", TOGGLE,
                 "Where Gongoron is with you: a tap of LT or R swaps with him, and B rolls him at an enemy. "
                         + "No tap on his portrait needed.", false, PH, "");

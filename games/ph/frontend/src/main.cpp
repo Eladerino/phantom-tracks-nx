@@ -157,6 +157,7 @@
 #include "gongoron_ph.hpp"
 #include "rom_art.hpp"
 #include "ph_rub.hpp"
+#include "ph_sphere.hpp"
 #include "background.hpp"
 #include "trophy_icons.hpp"  // (on Android too: the unlock banner reads the icons the launcher imported)
 #ifndef __ANDROID__
@@ -437,6 +438,7 @@ struct Settings {
     int sail_speed = 0;   // PH enhancement: Sailing speed (0 Normal, 1 1.5x, 2 2x)
     bool sea_cam_invert = false;  // PH enhancement: invert sea camera rotation
     bool fishing_assist = false;  // A held plays the hooked fish (ph_minigames.hpp)
+    bool auto_hourglass = false;  // the Phantom Sphere's drawing, by itself (ph_sphere.hpp)
     bool goron_direct = false;    // Gongoron on buttons: LT or R swaps, B rolls at an enemy (gongoron_ph.hpp)
     bool free_sailing = true;     // PH enhancement: free sailing (ph_sailing.hpp; USA only)
     bool free_cam = false;        // PH enhancement: free land camera
@@ -548,6 +550,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "sail_speed") s.sail_speed = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "sea_cam_invert") s.sea_cam_invert = v == "1";
         else if (k == "fishing_assist") s.fishing_assist = v == "1";
+        else if (k == "auto_hourglass") s.auto_hourglass = v == "1";
         else if (k == "goron_direct") s.goron_direct = v == "1";
         else if (k == "free_sailing") s.free_sailing = v != "0";
         else if (k == "free_cam") s.free_cam = v == "1";
@@ -638,6 +641,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "sail_speed=" << s.sail_speed << "\n";
     f << "sea_cam_invert=" << (s.sea_cam_invert ? 1 : 0) << "\n";
     f << "fishing_assist=" << (s.fishing_assist ? 1 : 0) << "\n";
+    f << "auto_hourglass=" << (s.auto_hourglass ? 1 : 0) << "\n";
     f << "goron_direct=" << (s.goron_direct ? 1 : 0) << "\n";
     f << "free_sailing=" << (s.free_sailing ? 1 : 0) << "\n";
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
@@ -867,6 +871,8 @@ struct Shared {
     std::atomic<int> boat{1};                     // the Ship controls settings (Settings::boat)
     std::atomic<bool> sea_cam_invert{false};      // Settings::sea_cam_invert (ph_boat.hpp)
     std::atomic<bool> fishing_assist{false};      // Settings::fishing_assist (ph_minigames.hpp)
+    std::atomic<bool> auto_hourglass{false};      // Settings::auto_hourglass (ph_sphere.hpp)
+    std::atomic<bool> sphere_key{false}, sphere_lt{false};  // ... its key (R) is down; the controller's LT is no DS button
     std::atomic<bool> goron_direct{false};        // Settings::goron_direct (gongoron_ph.hpp)
     std::atomic<bool> goron_key{false}, goron_lt{true};  // R on the keyboard is held; LT is no DS button
     std::atomic<bool> free_sailing{true};         // Settings::free_sailing (ph_sailing.hpp)
@@ -1194,8 +1200,8 @@ public:
         // Fast travel (ph_fast_travel.hpp) is one too: the Slate opened and the frog's symbol drawn, until the ship is there.
         travel_.TickFrame();
         const bool travelling = travel_.IsWarpInProgress();
-        const bool seq_busy = seq_.busy() || travelling;
-        const ntr::TouchPoint seq_touch = travelling ? travel_.touch() : seq_.resolve({});
+        bool seq_busy = seq_.busy() || travelling;
+        ntr::TouchPoint seq_touch = travelling ? travel_.touch() : seq_.resolve({});
         if (seq_busy) touching = seq_touch.on, tx = seq_touch.x, ty = seq_touch.y;
         // The RUB! prompt of a sword clash (ph_rub.hpp), and Link frozen, whose rubbing the same sweep answers
         // (ph::padhooks::frozen, USA), or held by an enemy (ph::rub::held_by: a Like Like, Gels, a sandworm): mashing A
@@ -1239,6 +1245,39 @@ public:
         // its own - Link, the camera and the pointer rest. (After the quick wheel the right stick rests until it is let
         // go: the push that chose would turn the camera or bring the pointer.)
         const bool overlay_input = save_flow_.active() || errand_.active();
+        // The Phantom Sphere (ph_sphere.hpp): a touch sequence too, from the icon's tap to the hourglass taken.
+        if (s_.auto_hourglass.load()) {
+            // (with Lock-on on, LT held is its own: a tap draws)
+            const bool lt = sphere_lt_.step(vraw_.lt, (!live || s_.sphere_lt.load()) && !item_ready_,
+                                            s_.lock_on.load() && s_.pad_play.load());
+            const bool key = live && s_.sphere_key.load();
+            ph::sphere::AutoDraw::In in;
+            in.on = true;
+            in.view = ph::sphere::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
+                                       ph::sphere::release(s_.europe));
+            in.press = lt || (key && !sphere_last_key_);
+            // (nor while the player holds the controller's pointer down on the touch screen: that pen is theirs)
+            in.busy = seq_busy || overlay_input || (pointer_.shown() && (held & ntr::KeyA));
+            if (in.view.here && (in.view.open || in.press || sphere_.busy())) {
+                in.paused = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;  // (gMessageManager: a message)
+                std::vector<ntr::ObjRect> objs;
+                uint32_t objs_seq = 0;
+                ph::touch_objs(1, objs, objs_seq);
+                in.paused |= ph::pause::stripes(objs);
+            }
+            sphere_last_key_ = key;
+            const bool was = sphere_.busy();
+            const ntr::TouchPoint pen = sphere_.step(in);
+            if (sphere_.busy()) seq_busy = true, seq_touch = pen, touching = pen.on, tx = pen.x, ty = pen.y;
+            if (sphere_.busy() && !was)  // (the log: what began it)
+                std::fprintf(stderr, "sphere: begun by %s (frame %llu)\n", !in.press ? "its icon" : lt ? "LT" : "R",
+                             (unsigned long long)f);
+            if (!sphere_.busy() && was)
+                std::fprintf(stderr, "sphere: done, open %d, time stopped %d (frame %llu)\n", int(in.view.open),
+                             in.view.stopped, (unsigned long long)f);
+        } else if (sphere_.busy()) {
+            sphere_.reset();
+        }
         const ntr::VehicleRaw overlay_raw = vraw_;
         const uint32_t overlay_held = held, overlay_pressed = pressed | (held & ~overlay_last_held_);
         overlay_last_held_ = held | pressed;
@@ -1353,6 +1392,7 @@ public:
         const bool range_bow = ph::aim::range_bow(ph::warp::current_course(), ph::warp::current_map(),
                                                   [this](uint32_t a) { return rt_->peek32(a); });
         const bool item = pad_play && link_free && !boat_on && ((held & (ntr::KeyL | ntr::KeyR)) || range_bow);
+        item_ready_ = item;
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -2702,6 +2742,7 @@ public:
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), goron_.reset(), goron_out_ = {};
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
             boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
+            sphere_.reset();
             cannon_shown_ = false, s_.cannon_active = false;
             on_boat_ = boat_going_ = sea_a_held_ = false;
         }
@@ -3062,6 +3103,9 @@ private:
 
     // Gongoron on buttons, one frame: LT or R swaps, B is his strike. Off, or with nothing to control, the buttons and the
     // sticks are left as they are. `free`: the player may act in the field.
+    // (LT and R are the Phantom Sphere's too, ph_sphere.hpp: never on one course, so one press never does both)
+    static_assert(ph::gongoron::kGoronTemple != ph::sphere::kBellum && ph::gongoron::kGoronTemple != ph::sphere::kBellumbeck &&
+                  ph::gongoron::kDongorongo != ph::sphere::kBellum && ph::gongoron::kDongorongo != ph::sphere::kBellumbeck);
     void goron_step(bool free, float stick_x, float stick_y, uint32_t pad_dpad, uint32_t& held, uint32_t& pressed) {
         const bool on = s_.goron_direct.load();
         if (on) {
@@ -4059,6 +4103,7 @@ private:
             ms.sail_speed = view.sail_speed;
             ms.sea_cam_invert = view.sea_cam_invert;
             ms.fishing_assist = view.fishing_assist;
+            ms.auto_hourglass = view.auto_hourglass;
             ms.goron_direct = view.goron_direct;
             ms.free_cam = view.free_cam;
             ms.adventure_menu = view.adventure_menu;
@@ -4402,6 +4447,9 @@ private:
     std::string adv_shot_;  // (a scripted run: the window's picture to write, with the menu)
     ntr::VehicleInput vehicle_;     // ...blended into one intent a frame
     ph::rub::Rub rub_;              // the RUB! prompt's rubbing, on A / B (ph_rub.hpp)
+    ph::sphere::AutoDraw sphere_;   // the Phantom Sphere's drawing (ph_sphere.hpp), its button last frame
+    bool sphere_last_key_ = false, item_ready_ = false;  // ... and an item was held ready then (LT is its)
+    ph::sphere::LtPress sphere_lt_;                      // ... LT as that button
     ntr::TouchPoint rub_touch_;
     bool rub_prompt_ = false;
     bool script_cam_ = false;  // a script's camera step turned the free camera on (a test starts from the defaults)
@@ -5466,6 +5514,8 @@ int main(int argc, char** argv) {
     int pad_mode_arg = -1;  // --pad-mode
     int virtual_stylus_arg = -1;  // --virtual-stylus
     bool adventure_arg = false;  // --adventure-menu: the Adventure menu setting on (a scripted run's too)
+    bool hourglass_arg = false;  // --auto-hourglass: Auto hourglass on (a scripted run's too)
+    bool lock_on_arg = false;    // --lock-on: Lock-on on, likewise
     bool dev_arg = false;
     fs::path load_state_arg;
     std::string warp_arg;          // --warp COURSE
@@ -5534,6 +5584,8 @@ int main(int argc, char** argv) {
         else if (a == "--gx-dump-at-frame" && has) gx_dump_arg = std::strtoull(argv[++i], nullptr, 10);
         else if (a == "--textures" && has) textures_arg = argv[++i];
         else if (a == "--adventure-menu") adventure_arg = true;
+        else if (a == "--auto-hourglass") hourglass_arg = true;
+        else if (a == "--lock-on") lock_on_arg = true;
         else if (a == "--virtual-stylus" && has) {
             const std::string m = argv[++i];
             virtual_stylus_arg = m == "off" ? 0 : m == "fallback" ? 1 : m == "always" ? 2 : -2;
@@ -5694,6 +5746,8 @@ int main(int argc, char** argv) {
         std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
     if (testing) settings.language = kLangEn;  // scripted tests stay deterministic unless --language overrides it
     if (testing) settings.adventure_menu = false;  // (and their Start is the game's own, unless --adventure-menu)
+    if (hourglass_arg) settings.auto_hourglass = true;
+    if (lock_on_arg) settings.lock_on = true;
     if (fullscreen_arg) settings.fullscreen = true;
     if (wide_arg) settings.wide = true;
     if (goron_direct_arg) settings.goron_direct = true;
@@ -6051,6 +6105,7 @@ int main(int argc, char** argv) {
         ms.sail_speed = settings.sail_speed;
         ms.sea_cam_invert = settings.sea_cam_invert;
         ms.fishing_assist = settings.fishing_assist;
+        ms.auto_hourglass = settings.auto_hourglass;
         ms.goron_direct = settings.goron_direct;
         ms.free_sailing = settings.free_sailing;
         ms.free_cam = settings.free_cam;
@@ -6176,6 +6231,7 @@ int main(int argc, char** argv) {
         settings.sail_speed = std::clamp(ms.sail_speed, 0, 2);
         settings.sea_cam_invert = ms.sea_cam_invert;
         settings.fishing_assist = ms.fishing_assist;
+        settings.auto_hourglass = ms.auto_hourglass;
         settings.goron_direct = ms.goron_direct;
         settings.free_sailing = ms.free_sailing;
         settings.free_cam = ms.free_cam;
@@ -7007,6 +7063,10 @@ int main(int argc, char** argv) {
             shared.adventure_key = !menu_open && keys[SDL_SCANCODE_V] && key_bit(m, SDL_SCANCODE_V) == 0 && m.blow_key != SDL_SCANCODE_V &&
                                    m.lid_key != SDL_SCANCODE_V && m.zelda_key != SDL_SCANCODE_V &&
                                    !(on_boat && ntr::vehicle_key_bits(settings.boat_binds, ntr::VehicleSet::Boat, SDL_SCANCODE_V));
+            // (R: the Phantom Sphere, Auto hourglass; as in Spirit Tracks, where R and LT are Phantom Zelda's)
+            shared.sphere_key = !menu_open && keys[SDL_SCANCODE_R] && key_bit(m, SDL_SCANCODE_R) == 0 && m.blow_key != SDL_SCANCODE_R &&
+                                m.lid_key != SDL_SCANCODE_R;
+            shared.sphere_lt = pad_button_bit(m, ntr::kPadLeftTrigger) == 0;
         }
         // The directions held on a controller's own D-pad and nowhere else: they do not walk Link (a controller with no
         // stick has only its D-pad, which does).
@@ -7132,6 +7192,7 @@ int main(int argc, char** argv) {
         shared.boat = settings.boat;
         shared.sea_cam_invert = settings.sea_cam_invert;
         shared.fishing_assist = settings.fishing_assist;
+        shared.auto_hourglass = settings.auto_hourglass;
         shared.goron_direct = settings.goron_direct;
         shared.free_sailing = settings.free_sailing;
         shared.sail_speed = settings.sail_speed;
@@ -7423,6 +7484,8 @@ int main(int argc, char** argv) {
             settings.sea_cam_invert = want != 0, changed = true;
         if (const int want = ntr::pad::fishing_assist.exchange(-1); want >= 0 && (want != 0) != settings.fishing_assist)
             settings.fishing_assist = want != 0, changed = true;
+        if (const int want = ntr::pad::auto_hourglass.exchange(-1); want >= 0 && (want != 0) != settings.auto_hourglass)
+            settings.auto_hourglass = want != 0, changed = true;
         if (const int want = ntr::pad::goron_direct.exchange(-1); want >= 0 && (want != 0) != settings.goron_direct)
             settings.goron_direct = want != 0, changed = true;
         if (const int want = ntr::pad::free_sailing.exchange(-1); want >= 0 && (want != 0) != settings.free_sailing)

@@ -1092,6 +1092,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("fishing_assist", on).apply();
                 NativeInput.nativeSetFishingAssist(on);
             });
+            toggleRow(list, "fight.auto_hourglass", null, prefs.getBoolean("auto_hourglass", false), on -> {
+                prefs.edit().putBoolean("auto_hourglass", on).apply();
+                NativeInput.nativeSetAutoHourglass(on);
+            });
             toggleRow(list, "goron.direct", null, prefs.getBoolean("goron_direct", false), on -> {
                 prefs.edit().putBoolean("goron_direct", on).apply();
                 NativeInput.nativeSetGoronDirect(on);
