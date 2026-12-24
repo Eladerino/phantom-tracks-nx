@@ -48,7 +48,7 @@ extern "C" int ffcc_wide_scene;
 extern "C" int ffcc_wide_block;
 namespace {
 std::atomic<uint32_t> g_aspect{0x1555};
-bool wide_aspect(uint32_t a) { return a > 0x1555 && a < 0x4000; }
+bool wide_aspect(uint32_t a) { return a > 0x1555 && a < 0x6000; }
 }
 extern "C" void ph_perspective_aspect(NtrCpu* c) {
     const uint32_t aspect = g_aspect.load(std::memory_order_relaxed);
@@ -138,6 +138,10 @@ void* find_hook(const char* name) {
         {"ph_pad_spin", reinterpret_cast<void*>(&ph_pad_spin)},
         {"ph_pad_roll", reinterpret_cast<void*>(&ph_pad_roll)},
         {"ph_pad_interact", reinterpret_cast<void*>(&ph_pad_interact)},
+        {"ph_pad_throw", reinterpret_cast<void*>(&ph_pad_throw)},
+        {"ph_pad_put", reinterpret_cast<void*>(&ph_pad_put)},
+        {"ph_pad_face", reinterpret_cast<void*>(&ph_pad_face)},
+        {"ph_pad_post", reinterpret_cast<void*>(&ph_pad_post)},
         {"ph_pad_dialog", reinterpret_cast<void*>(&ph_pad_dialog)},
         {"ph_rub_clash", reinterpret_cast<void*>(&ph_rub_clash)},
         {"ph_rub_frozen", reinterpret_cast<void*>(&ph_rub_frozen)},

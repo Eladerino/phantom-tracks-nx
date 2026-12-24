@@ -5,7 +5,8 @@
 
 Each STATE is a save state taken in one of the last two fights with the Phantom Sphere ready (a slot-NN.state or a dev
 state; game data: keep it local). It runs in the dev sandbox, in a throwaway folder, on copies: neither your save nor your
-states are touched. For each state: LT, the player's own tap on the icon, LT while paused in between, and the setting off.
+states are touched. For each state: LT, the player's own tap on the icon, LT while paused in between, the setting off, and
+with Lock-on on a tap of LT (draws) and LT held (does not).
 About a minute; the exit code is 0 if every check held.
 """
 import argparse
@@ -22,13 +23,17 @@ from pathlib import Path
 LOAD, GO = 60, 140  # the frames the state is loaded and the button pressed
 LT = f"{GO} stick 0,0,0,0,1 4"
 TAP = f"{GO} touch 128,176 4"
-CASES = {  # name: (setting on, script, is time to stop)
-    "LT": (True, [LT], True),
-    "tap": (True, [TAP], True),
-    "pause": (True, [LT, f"{GO + 25} press START 4", f"{GO + 90} touch 128,67 4",
+ON = ["--auto-hourglass"]
+LOCK = ON + ["--lock-on"]
+CASES = {  # name: (settings on, script, is time to stop)
+    "LT": (ON, [LT], True),
+    "tap": (ON, [TAP], True),
+    "pause": (ON, [LT, f"{GO + 25} press START 4", f"{GO + 90} touch 128,67 4",
                    f"{GO + 100} touch 128,96 4"], True),  # (Continue: higher in the temple, over Save and Quit)
-    "off, LT": (False, [LT], False),
-    "off, tap": (False, [TAP], False),
+    "off, LT": ([], [LT], False),
+    "off, tap": ([], [TAP], False),
+    "Lock-on, LT tapped": (LOCK, [LT], True),
+    "Lock-on, LT held": (LOCK, [f"{GO} stick 0,0,0,0,1 90"], False),
 }
 END = GO + 330
 
@@ -55,7 +60,7 @@ def run(args, folder: Path, state: Path, name: str):
     cmd = [args.exe, args.rom, "--data-dir", work / "data", "--save-file", work / "own.sav", "--input-script",
            work / "in.txt", "--no-launcher", "--dev", "--unpaced", "--scale", "1", "--pad-mode", "controller"]
     cmd += ["--module", args.module] if args.module else []
-    cmd += ["--auto-hourglass"] if on else []
+    cmd += on
     env = dict(os.environ, SDL_AUDIO_DRIVER="dummy")
     done = subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True, errors="replace", timeout=90)
     log = done.stdout + done.stderr
@@ -69,7 +74,7 @@ def run(args, folder: Path, state: Path, name: str):
     if want and len(stops) != 1:
         problems.append(f"time stopped {len(stops)} times, not once")
     if not want and "sphere: " in log:
-        problems.append("the stylus was used with the setting off")
+        problems.append("the stylus was used, and should not have been")
     if (work / "own.sav").read_bytes() != Path(args.save).read_bytes():
         problems.append("the player's save changed")
     return f"{state.stem}, {name}", problems
@@ -80,6 +85,7 @@ def main():
     for name in ("exe", "rom", "save"):
         p.add_argument("--" + name, required=True)
     p.add_argument("--module", help="the game module, if it is not beside the exe")
+    p.add_argument("--only", default="", help="only the cases with this in their name")
     p.add_argument("--keep", action="store_true", help="keep the runs' folder (logs)")
     p.add_argument("states", nargs="+", type=Path)
     args = p.parse_args()
@@ -88,7 +94,7 @@ def main():
             setattr(args, name, str(Path(getattr(args, name)).resolve()))
     folder = Path(tempfile.mkdtemp(prefix="sphere-"))
     with ThreadPoolExecutor(5) as pool:
-        results = list(pool.map(lambda job: run(args, folder, *job), [(s, c) for s in args.states for c in CASES]))
+        results = list(pool.map(lambda job: run(args, folder, *job), [(s, c) for s in args.states for c in CASES if args.only in c]))
     for name, problems in results:
         print("FAIL" if problems else "ok  ", name, "; ".join(problems))
     if args.keep:

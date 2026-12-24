@@ -174,6 +174,26 @@ int main() {
                 CHECK(r.g.accepts == 1);
             }
     }
+    {  // LT: pulled it counts at once; with Lock-on on a short pull does, let go. The frame it counts on, or -1.
+        const auto when = [](int down, bool tap, int item_from = 1000, float first = 0.0f, float level = 1.0f) {
+            LtPress p;
+            int at = -1, times = 0;
+            p.step(first, true, tap);
+            for (int i = 0; i < down + 5; i++)
+                if (p.step(i < down ? level : 0.0f, i < item_from, tap)) at = i, times++;
+            CHECK(times <= 1);
+            return at;
+        };
+        CHECK(when(4, false) == 0 && when(200, false) == 0);
+        CHECK(when(1, true) == 1 && when(4, true) == 4 && when(LtPress::kTap, true) == LtPress::kTap);
+        CHECK(when(LtPress::kTap + 1, true) == -1 && when(200, true) == -1);       // (held: Lock-on's)
+        CHECK(when(4, false, 0) == -1 && when(4, true, 0) == -1 && when(4, true, 2) == -1);  // (an item held ready)
+        CHECK(when(4, false, 1000, 0.5f) == -1 && when(4, true, 1000, 0.5f) == -1);          // (never seen let go)
+        CHECK(when(4, false, 1000, 0.0f, 0.5f) == -1 && when(4, true, 1000, 0.0f, 0.5f) == -1);  // (half pulled)
+        LtPress p;  // Lock-on switched while LT is down: nothing by itself, and the next pull is right.
+        CHECK(!p.step(0, true, true) && !p.step(1, true, true) && !p.step(1, true, false) && !p.step(0, true, false));
+        CHECK(p.step(1, true, false) && !p.step(1, true, true) && !p.step(0, true, true));
+    }
     {  // The reads: only in the two courses, the class at its place, both releases.
         for (const bool europe : {false, true}) {
             const Release rel = release(europe);

@@ -58,7 +58,7 @@ public final class NativeInput {
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
-    public static native void nativeSetOneCamera(boolean on);
+    public static native void nativeSetOneCamera(boolean single, boolean on);
 
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
@@ -94,6 +94,8 @@ public final class NativeInput {
     public static native void nativeSetItemHold(int v);
     /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
     public static native void nativeSetQuickCycle(boolean on);
+    /** Lock-on (Phantom Hourglass): LT held keeps Link facing the nearest enemy. */
+    public static native void nativeSetLockOn(boolean on);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);
@@ -158,8 +160,8 @@ public final class NativeInput {
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
     public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
-    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move), the ZELDA button held,
-    // and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
+    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move, 2 Direct), the ZELDA button
+    // held, and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
     public static native void nativeSetZeldaMove(int mode);
     public static native void nativeSetZeldaKey(boolean held);
     public static native int nativeZeldaHud();

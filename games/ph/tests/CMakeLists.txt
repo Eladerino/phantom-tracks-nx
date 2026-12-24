@@ -50,6 +50,11 @@ add_executable(test_stylus ${NTR_ENGINE_DIR}/tests/test_stylus.cpp)
 target_include_directories(test_stylus PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME stylus COMMAND test_stylus)
 
+# A with the stick pushed (frontend/src/act_commit.hpp): when the tap comes, when the stick has Link back.
+add_executable(test_act_commit ${NTR_ENGINE_DIR}/tests/test_act_commit.cpp)
+target_include_directories(test_act_commit PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME act_commit COMMAND test_act_commit)
+
 add_executable(test_touch_turns ${NTR_ENGINE_DIR}/tests/test_touch_turns.cpp)
 target_include_directories(test_touch_turns PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME touch_turns COMMAND test_touch_turns)
@@ -107,6 +112,9 @@ target_include_directories(test_read_ring PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME read_ring COMMAND test_read_ring)
 # The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
 # move to the one wide view, which 3D renders are made, touches on the one picture.
+add_executable(test_wide_bar ${NTR_ENGINE_DIR}/tests/test_wide_bar.cpp)
+target_include_directories(test_wide_bar PRIVATE ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME wide_bar COMMAND test_wide_bar)
 add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)
 target_include_directories(test_seam_camera PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME seam_camera COMMAND test_seam_camera)
@@ -303,13 +311,19 @@ add_test(NAME assist COMMAND test_assist)
 
 # The free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit round the look-at point, the easing.
 add_executable(test_freecam test_freecam.cpp)
-target_include_directories(test_freecam PRIVATE ${NTR_GAME_DIR}/frontend/src)
+target_include_directories(test_freecam PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME freecam COMMAND test_freecam)
 
 # The action prompt and map objects (frontend/src/ph_prompt.hpp, ph_mapobj.hpp): made-up map files and memory.
 add_executable(test_prompt test_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
 target_include_directories(test_prompt PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME prompt COMMAND test_prompt)
+
+# Lock-on (frontend/src/ph_lock.hpp): which enemy, and when it is let go, on a made-up memory.
+add_executable(test_lock test_lock.cpp ${NTR_GAME_DIR}/frontend/src/ph_lock.cpp ${NTR_GAME_DIR}/frontend/src/ph_prompt.cpp
+               ${NTR_GAME_DIR}/frontend/src/ph_mapobj.cpp)
+target_include_directories(test_lock PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME lock COMMAND test_lock)
 
 # A's tap on what the prompt names (frontend/src/ph_pad_hooks.cpp, ph_pad_interact), on a made-up memory.
 add_executable(test_pad_interact test_pad_interact.cpp ${NTR_GAME_DIR}/frontend/src/ph_pad_hooks.cpp

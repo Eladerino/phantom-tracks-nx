@@ -114,7 +114,7 @@ final class MenuRows {
                 "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
                         + "You set the hook.", false, PH, "");
         add("fight.auto_hourglass", GAME, MAIN, "", "Auto hourglass", TOGGLE,
-                "In the last fights, with the Phantom Sphere ready: LT on a controller or a tap on its icon stops "
+                "In the last fights, with the Phantom Sphere ready: LT on a controller (a quick tap, with Lock-on) or a tap on its icon stops "
                         + "time, the hourglass drawn for you.", false, PH, "");
         add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
                 "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
@@ -141,7 +141,8 @@ final class MenuRows {
                         + "the same switch.", false, ST, "");
         add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda controls", CHOICE,
                 "The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move hands "
-                        + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
+                        + "her the stick. A tap turns the view; held, it calls her. Direct swaps to her with a tap, "
+                        + "with every order on buttons, keys or the mouse.", false, ST, "");
 
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
@@ -150,7 +151,8 @@ final class MenuRows {
                         + "L3 swaps them while you play; holding L3 shows or hides the minimap.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from one camera, "
-                        + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).");
+                        + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL). Single has its own "
+                        + "choice, for every scene on both screens.");
         add("display.portrait", DISPLAY, MAIN, "", "Portrait", TOGGLE,
                 "Hold the phone upright: both screens stacked, like a DS held open, the controls under them (also the "
                         + "⟳ button).", true, BOTH_GAMES, "PHONE");
@@ -213,6 +215,9 @@ final class MenuRows {
                 "Auto: a controller in use brings the pointer for menus and hides the on-screen buttons; a touch "
                         + "brings them back. Controller and Touch keep one way.");
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
+        add("controls.lock_on", CONTROLS, MAIN, "", "Lock-on", TOGGLE,
+                "LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a controller, "
+                        + "with Button actions on. LT set as a DS button stays that button.", false, PH, "");
         add("controls.stick", CONTROLS, "", "Left stick", CHOICE,
                 "Analog: Link walks the way you push it, running at the rim (the on-screen pad too, like the 3DS's "
                         + "circle pad). D-pad: the stick is the D-pad.");
@@ -230,7 +235,8 @@ final class MenuRows {
                 "The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
                         + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
-                "On land, the right stick turns the camera around Link (a little in temples; USA release).", false, PH, "");
+                "On foot, the right stick turns the camera around Link (a little in temples; USA release).", false,
+                BOTH_GAMES, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
         add("controls.button_text", CONTROLS, "LABELS", "Button names in text", TOGGLE,

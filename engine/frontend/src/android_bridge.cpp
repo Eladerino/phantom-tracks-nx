@@ -89,9 +89,9 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(J
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
 
-// The Single layout's "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera.
-extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::one_camera.store(on != JNI_FALSE ? 1 : 0);
+// "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera; `single`: the Single layout's.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean single, jboolean on) {
+    (single != JNI_FALSE ? ntr::pad::single_one_camera : ntr::pad::one_camera).store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMode)(JNIEnv*, jclass, jint mode) {
@@ -184,6 +184,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JN
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetQuickCycle)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::quick_cycle.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLockOn)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::lock_on.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIEnv* env, jclass, jstring map) {
@@ -325,7 +329,7 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPromptStyle)
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {
-    ntr::pad::zelda_move.store(mode != 0 ? 1 : 0);
+    ntr::pad::zelda_move.store(mode >= 0 && mode <= 2 ? mode : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaKey)(JNIEnv*, jclass, jboolean held) {

@@ -246,9 +246,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                 "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
         out.push_back(toggle(kRowAutoHourglass, "fight.auto_hourglass", tr("Auto hourglass", "Reloj de arena automático"),
                              s.auto_hourglass,
-                             tr("In the last fights, with the Phantom Sphere ready: LT, the R key or a tap on its icon stops time, "
+                             tr("In the last fights, with the Phantom Sphere ready: LT (a quick tap, with Lock-on), the R key or a tap on its icon stops time, "
                                 "the hourglass drawn for you.",
-                                "En los últimos combates, con la esfera espectral lista: LT, la tecla R o un toque en su icono "
+                                "En los últimos combates, con la esfera espectral lista: LT (un toque breve, con Fijar objetivo), la tecla R o un toque en su icono "
                                 "detienen el tiempo; el reloj de arena se dibuja solo.")));
         r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
                    !s.europe && s.free_sailing,
@@ -300,15 +300,17 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                 "En un dueto con un Lokomo, la Flauta Terrenal toca tu parte sola.")));
         // Phantom Zelda (st_zelda.hpp; the Zelda key is on the Keyboard keys page): the USA release's only.
         r = choice(kRowZeldaMove, "zelda.move", "Phantom Zelda controls",
-                   {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre")},
-                   s.zelda_ok ? std::clamp(s.zelda_move, 0, 1) : 0,
+                   {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre"), tr("Direct", "Directo")},
+                   s.zelda_ok ? std::clamp(s.zelda_move, 0, 2) : 0,
                    tr("The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move "
-                      "hands her the stick. A tap turns the view; held, it calls her.",
+                      "hands her the stick. A tap turns the view; held, it calls her. Direct swaps to her with a "
+                      "tap, with every order on buttons, keys or the mouse.",
                       "La tecla Zelda (o LT en el mando) con la palanca: Ruta trazada dibuja su camino, "
-                      "Movimiento libre le pasa la palanca. Un toque gira la cámara; mantenida, la llama."));
+                      "Movimiento libre le pasa la palanca. Un toque gira la cámara; mantenida, la llama. Directo cambia "
+                      "a ella con un toque, con todas las órdenes en botones, teclas o ratón."));
         r.section = "PHANTOM ZELDA";
         if (!s.zelda_ok) {
-            r.enabled = {true, false};
+            r.enabled = {true, false, false};
             r.reason = tr("USA release only: the DS's stylus on this Europe ROM.",
                           "Solo edición EE. UU.: el lápiz de la DS en esta ROM europea.");
         }
@@ -336,8 +338,13 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     // GPU renderer.)
     out.push_back(choice(kRowTwoScreen, "display.two_screen", tr("Two-screen scenes", "Escenas en dos pantallas"),
                          {tr("Two halves", "Dos mitades"), tr("One camera", "Una cámara")},
-                         s.one_camera ? 1 : 0,
-                         tr("A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
+                         (s.layout == Layout::Single ? s.single_one_camera : s.one_camera) ? 1 : 0,
+                         s.layout == Layout::Single
+                             ? tr("A scene on both screens (boss fights, some cutscenes): one wide picture from one camera, "
+                                  "or its two halves joined (needs OpenGL).",
+                                  "Una escena en ambas pantallas (jefes, algunas escenas): una sola imagen amplia con una "
+                                  "cámara, o sus dos mitades unidas (requiere OpenGL).")
+                             : tr("A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
                             "one camera, the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).",
                             "Un jefe en ambas pantallas: como indica Pantalla, o como una sola imagen amplia con "
                             "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL).")));
@@ -586,6 +593,16 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     if (s.rom_patched)
         r.reason = tr("Your patched ROM has its own controls.", "Tu ROM parcheada tiene sus propios controles.");
     out.push_back(std::move(r));
+    if (ph) {
+        r = toggle(kRowLockOn, "controls.lock_on", tr("Lock-on", "Fijar objetivo"), s.lock_on && s.pad_play,
+                   tr("LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a "
+                      "controller, with Button actions on. LT set as a DS button stays that button.",
+                      "LT mantenido: Link mira al enemigo más cercano y camina a su alrededor. LT otra vez: el "
+                      "siguiente. Para un mando, con Acciones con botones. LT asignado a un botón de la DS sigue "
+                      "siendo ese botón."));
+        if (!s.pad_play) r.reason = tr("Turn Button actions on first.", "Activa primero Acciones con botones.");
+        out.push_back(std::move(r));
+    }
     out.push_back(choice(kRowStick, "controls.stick", tr("Left stick", "Palanca izquierda"),
                          {tr("D-pad", "Cruceta"), tr("Analog", "Analógico")}, s.stick ? 1 : 0,
                          tr("Analog: the left stick moves Link at its own speed, as the stylus does. D-pad: the stick is "
@@ -636,14 +653,14 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
                                 "Solo edición EE. UU.: apagado en esta ROM europea.");
     out.push_back(std::move(r));
+    // (the USA releases' addresses only, ph_freecam.hpp and st_freecam.hpp)
+    r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
+               tr("On foot, the right stick turns the camera around Link (a little in temples).",
+                  "A pie, la palanca derecha gira la cámara alrededor de Link (un poco en los templos)."));
+    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+                                "Solo edición EE. UU.: apagado en esta ROM europea.");
+    out.push_back(std::move(r));
     if (ph) {
-        // (the USA release's addresses only, ph_freecam.hpp)
-        r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
-                   tr("On land, the right stick turns the camera around Link (a little in temples).",
-                      "En tierra, la palanca derecha gira la cámara alrededor de Link (un poco en los templos)."));
-        if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
-                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
-        out.push_back(std::move(r));
         out.push_back(toggle(kRowRumble, "controls.rumble", tr("Rumble", "Vibración"), s.rumble,
                              tr("The controller rumbles when Link is hurt.",
                                 "El mando vibra cuando Link recibe daño.")));
@@ -1184,6 +1201,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
         case kRowQuickCycle: s.quick_cycle = c == 1; break;
+        case kRowLockOn: s.lock_on = c == 1; break;
         case kRowPadLayout:
             if (c == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (c == 1) s.buttons.pad = ntr::xbox_button_map().pad;
@@ -1235,10 +1253,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPromptStyle: s.prompt_style = std::clamp(c, 0, 3); break;
         case kRowButtonText: s.button_text = c == 1; break;
         case kRowButtonIcons: s.button_icons = c == 1; break;
-        case kRowTwoScreen: s.one_camera = c == 1; break;
+        case kRowTwoScreen: (s.layout == Layout::Single ? s.single_one_camera : s.one_camera) = c == 1; break;
         case kRowZeldaMove:
             if (!s.zelda_ok) return MenuResult::None;
-            s.zelda_move = c == 1 ? 1 : 0;
+            s.zelda_move = std::clamp(c, 0, 2);
             break;
         default: return MenuResult::None;
     }

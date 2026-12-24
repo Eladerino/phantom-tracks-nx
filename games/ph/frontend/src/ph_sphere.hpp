@@ -73,6 +73,35 @@ inline std::vector<ntr::TouchPoint> stroke() {
     return path;
 }
 
+// LT as the drawing's button: true on the one frame it counts. Pulled, it counts at once; with Lock-on on (`tap`) LT held is
+// Lock-on's, so only a short pull counts, as it is let go. Not while an item is held ready at any time of it (LT is its
+// quick action), and only once LT was seen let go: a controller just connected gives a trigger nobody touched as half
+// pulled until it first moves.
+class LtPress {
+public:
+    static constexpr int kTap = 15;  // frames: a quarter of a second
+    static constexpr float kDown = 0.6f, kUp = 0.3f;
+    bool step(float lt, bool mine, bool tap) {
+        if (lt < kUp) {
+            const bool tapped = frames_ > 0 && frames_ <= kTap && tap && tap_ && mine && clean_;
+            rested_ = true, frames_ = 0;
+            return tapped;
+        }
+        if (frames_ == 0) {
+            if (!rested_ || lt < kDown) return false;
+            frames_ = 1, clean_ = mine, tap_ = tap;
+            return mine && !tap;
+        }
+        if (frames_ <= kTap) frames_++;
+        clean_ = clean_ && mine;
+        return false;
+    }
+
+private:
+    bool rested_ = false, clean_ = false, tap_ = false;
+    int frames_ = 0;  // down this long
+};
+
 class AutoDraw {
 public:
     static constexpr int kTapFrames = 4, kOpenFrames = 30, kLiftFrames = 4, kJudgeFrames = 8, kTries = 3;

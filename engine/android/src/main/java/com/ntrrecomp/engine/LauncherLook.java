@@ -1084,18 +1084,18 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "auto_hourglass", v);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
-                    host.onRefresh();
-                });
                 toggleRow(rows, "Rumble (PH)", sp.getBoolean("rumble", false), accent, v -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "rumble", v);
                     host.onRefresh();
                 });
             }
-            // (both games: the same row, as on the PC's launcher)
+            // (both games: the same rows, as on the PC's launcher)
             toggleRow(rows, "Adventure menu", sp.getBoolean("adventure_menu", true), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "adventure_menu", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Free camera", sp.getBoolean("free_cam", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
                 host.onRefresh();
             });
             toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
@@ -1123,13 +1123,15 @@ final class LauncherLook {
                     : (settingsScope == 0 || registry.games().get(
                             Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).trainControls);
             if (showSt) {
-                final String[] zeldaNames = {"Drawn path (DS)", "Free move"};
-                final int zi = Math.max(0, Math.min(1, sp.getInt("zelda_move", 0)));
-                final Runnable flip = () -> {
-                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", 1 - zi);
+                final String[] zeldaNames = {"Drawn path (DS)", "Free move", "Direct"};
+                final int zi = Math.max(0, Math.min(2, sp.getInt("zelda_move", 0)));
+                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", (zi + 2) % 3);
                     host.onRefresh();
-                };
-                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, flip, flip);
+                }, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", (zi + 1) % 3);
+                    host.onRefresh();
+                });
             }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");

@@ -1132,9 +1132,9 @@ final class GameMenu {
             toggleRow(list, "flute.blow", null, pad.autoBlow(), pad::setAutoBlow);
             toggleRow(list, "flute.duet", null, pad.autoDuet(), pad::setAutoDuet);
             // Phantom Zelda (st_zelda.hpp; the ZELDA button on the touch screen): the USA release's only
-            final int zm = eur ? 0 : Math.max(0, Math.min(1, prefs.getInt("zelda_move", 0)));
-            final Item zelda = choiceRow(list, "zelda.move", null, new String[] {"Drawn path (DS)", "Free move"}, zm,
-                    new boolean[] {true, !eur}, i -> {
+            final int zm = eur ? 0 : Math.max(0, Math.min(2, prefs.getInt("zelda_move", 0)));
+            final Item zelda = choiceRow(list, "zelda.move", null,
+                    new String[] {"Drawn path (DS)", "Free move", "Direct"}, zm, new boolean[] {true, !eur, !eur}, i -> {
                         if (eur) return;
                         prefs.edit().putInt("zelda_move", i).apply();
                         NativeInput.nativeSetZeldaMove(i);
@@ -1151,12 +1151,16 @@ final class GameMenu {
                 pad.screen(), null, i -> {
                     pad.setScreen(i);
                     prefs.edit().putInt("screen", i).apply();
+                    refresh();  // (Two-screen scenes: Single's own choice)
                 });
-        // (Single's scenes on both DS screens, a boss fight: two halves or one picture from one camera; the PC's row)
+        // (scenes on both DS screens, a boss fight: two halves or one picture from one camera; the PC's row. The Single
+        // layout has a choice of its own, one camera unless turned off)
+        final boolean single = pad.screen() == NativeInput.SCREEN_SINGLE;
+        final String twoScreen = single ? "single_one_camera" : "one_camera";
         choiceRow(list, "display.two_screen", null, new String[] {"Two halves", "One camera"},
-                prefs.getBoolean("one_camera", false) ? 1 : 0, null, i -> {
-                    prefs.edit().putBoolean("one_camera", i == 1).apply();
-                    NativeInput.nativeSetOneCamera(i == 1);
+                prefs.getBoolean(twoScreen, single) ? 1 : 0, null, i -> {
+                    prefs.edit().putBoolean(twoScreen, i == 1).apply();
+                    NativeInput.nativeSetOneCamera(single, i == 1);
                 });
         toggleRow(list, "display.portrait", null, activity.portrait(), on -> {
             close();
@@ -1356,6 +1360,11 @@ final class GameMenu {
             prefs.edit().putBoolean("pad_play", on).apply();
             NativeInput.nativeSetPadPlay(on);
         }).help(cfg.buttonActionsHelp);
+        if (ph)  // (ph_lock.hpp)
+            toggleRow(list, "controls.lock_on", null, prefs.getBoolean("lock_on", false), on -> {
+                prefs.edit().putBoolean("lock_on", on).apply();
+                NativeInput.nativeSetLockOn(on);
+            });
         choiceRow(list, "controls.stick", null, new String[] {"D-pad", "Analog"}, pad.stickMode() ? 1 : 0, null,
                 i -> pad.setStickMode(i == 1));
         choiceRow(list, "controls.pointer_speed", null, new String[] {"Slow", "Normal", "Fast"},
@@ -1385,15 +1394,15 @@ final class GameMenu {
                         NativeInput.nativeSetAdventureMenu(on);
                     });
             if (eur) adv.disable("USA release only: off on this Europe ROM.");
-        }
-        if (ph) {
-            // (the free camera: the USA release's addresses only, games/ph/frontend/src/ph_freecam.hpp)
+            // (the free camera: the USA release's addresses only, ph_freecam.hpp and st_freecam.hpp)
             final Item cam = toggleRow(list, "controls.free_camera", null, !eur && prefs.getBoolean("free_cam", false),
                     on -> {
                         prefs.edit().putBoolean("free_cam", on).apply();
                         NativeInput.nativeSetFreeCam(on);
                     });
             if (eur) cam.disable("USA release only: off on this Europe ROM.");
+        }
+        if (ph) {
             toggleRow(list, "controls.rumble", null, prefs.getBoolean("rumble", false), on -> {
                 prefs.edit().putBoolean("rumble", on).apply();
                 NativeInput.nativeSetRumble(on);

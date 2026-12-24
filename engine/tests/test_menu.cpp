@@ -413,11 +413,11 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "controls.free_camera", "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    for (const char* k : {"controls.button_text", "controls.button_icons", "controls.adventure_menu",
+    for (const char* k : {"controls.button_text", "controls.button_icons", "controls.adventure_menu", "controls.free_camera",
                           "display.action_prompt", "display.prompt_style", "display.two_screen"})
         CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
     for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
@@ -570,9 +570,9 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowFreeCam), int(kRowRumble)})
-        CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowRumble)}) CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
+    CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 
     // Two-screen scenes (Single's boss fights): in Display after Screen, both games.
     for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
@@ -585,6 +585,13 @@ void carried_rows() {
         CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
         CHECK(find(d, kRowTwoScreen)->chosen == 1);
         CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.one_camera);
+        // (Single has its own choice, on at first; the other layouts' stays as it was)
+        d.layout = Layout::Single;
+        CHECK(d.single_one_camera && find(d, kRowTwoScreen)->chosen == 1);
+        CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.single_one_camera && !d.one_camera);
+        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.single_one_camera && !d.one_camera);
+        d.layout = Layout::Bottom;
+        CHECK(find(d, kRowTwoScreen)->chosen == 0);
     }
 
     // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.
@@ -609,13 +616,15 @@ void carried_rows() {
         d.zelda_ok = true;
         const MenuRow* r = find(d, kRowZeldaMove);
         CHECK(r && r->label == "Phantom Zelda controls" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
-        CHECK(r->choices.size() == 2 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move");
+        CHECK(r->choices.size() == 3 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move" && r->choices[2] == "Direct");
         CHECK(row_of(build_rows(d, MenuTab::Game, MenuPage::Main), kRowZeldaMove));
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         CHECK(find(d, kRowZeldaMove)->chosen == 1);
+        CHECK(choose_row(kRowZeldaMove, 2, d) == MenuResult::Changed && d.zelda_move == 2 && find(d, kRowZeldaMove)->chosen == 2);
+        CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         d.zelda_ok = false;  // (Europe: the DS's stylus; the setting is kept for a USA ROM)
         r = find(d, kRowZeldaMove);
-        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->reason.empty());
+        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->enabled[2] && !r->reason.empty());
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::None && d.zelda_move == 1);
         // The Zelda key: the Keyboard keys page, after Blow and Lid; it swaps with a key already in use.
         const std::vector<MenuRow> keys = build_rows(d, MenuTab::Controls, MenuPage::KeyboardKeys);

@@ -907,9 +907,9 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         Kind::Toggle, int(Category::Controls), "The switch key picks the next fork's way ahead", "queued_switches"});
     }
     if (game_id.empty() || game_id == "st")
-        opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move"},
-                        std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 1), {}, Kind::Stepper,
-                        int(Category::Game), "Zelda key + stick: draw her path, or walk her (USA release)", "zelda_move"});
+        opts.push_back({"Phantom Zelda", {"Drawn path (DS)", "Free move", "Direct"},
+                        std::clamp(std::atoi(get("zelda_move", "0").c_str()), 0, 2), {}, Kind::Stepper,
+                        int(Category::Game), "Draw her path, walk her, or Direct: every order on buttons (USA release)", "zelda_move"});
     if (game_id.empty() || game_id == "st") {
         opts.push_back({"Spirit Flute Auto Duet", {"Off", "On"}, is_on(get("auto_duet", "0")) ? 1 : 0, {}, Kind::Toggle,
                         int(Category::Game), "Plays your part of the Lokomo duets", "auto_duet"});
@@ -927,14 +927,14 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Hold A to play a hooked fish (PH)", "fishing_assist"});
         opts.push_back({"Auto hourglass", {"Off", "On"}, is_on(get("auto_hourglass", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Draws the Phantom Sphere's hourglass (PH)", "auto_hourglass"});
-        opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "Right stick orbits camera on land (PH)", "free_cam"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
     // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
     opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "1")) ? 1 : 0,
                     {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (USA)", "adventure_menu"});
+    opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0, {}, Kind::Toggle,
+                    int(Category::Game), "On foot, the right stick turns the camera (USA)", "free_cam"});
     opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
     opts.push_back({"Prompt style", {"Game bubble", "Smooth bubble", "Dark bubble", "No box"},
@@ -984,7 +984,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
                 {"language", "auto"}, {"master_volume", "100"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
-                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"adventure_menu", "1"},
+                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"adventure_menu", "1"}, {"free_cam", "0"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {
@@ -992,7 +992,6 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"fishing_assist", "0"});
                 defs.push_back({"auto_hourglass", "0"});
-                defs.push_back({"free_cam", "0"});
                 defs.push_back({"rumble", "0"});
             }
             return defs;
