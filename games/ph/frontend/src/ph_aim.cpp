@@ -36,6 +36,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     ntr::AimCtx c;
     const uint32_t im = peek32(kItemManager);
     c.item = guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
+    if (guest(im) && peek32(im + kItemOut) == uint32_t(kBow)) c.item = kBow;  // (lent: the Shooting Range)
     const uint32_t pc = peek32(kPlayerControl);
     g_using = guest(pc) ? int((peek32(pc + (kUsingEquipItem & ~3u)) >> (8 * (kUsingEquipItem & 3))) & 0xFF) : -1;
     c.item_out = link_free && (held & (ntr::KeyL | ntr::KeyR));
@@ -92,6 +93,10 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
 }
 
 bool using_item() { return g_using > 0; }
+
+bool range_bow(int course, int map, const std::function<uint32_t(uint32_t)>& peek32) {
+    return course == 12 && map == 11 && peek32 && bow_in_hand(peek32);
+}
 
 bool seed_hold() { return g_seed_hold; }
 

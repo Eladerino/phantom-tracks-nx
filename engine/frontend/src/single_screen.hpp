@@ -493,6 +493,11 @@ inline int fishing_wide_extra(int win_w, int win_h, bool wide) {
     const int extra = int(std::lround((384.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
     return std::clamp(extra, 0, wide ? 352 : 128);
 }
+// ...and for a scene of one screen shown alone (SingleScene::Catch): the columns that make it the window's shape.
+inline int touch_wide_extra(int win_w, int win_h) {
+    if (win_w <= 0 || win_h <= 0) return 0;
+    return std::clamp(int(std::ceil((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f)), 0, 176);
+}
 // How far in from the picture's left edge the gauge goes (DS pixels) to be clear of the phone's buttons, which reach
 // `clear` window pixels in (ntr::pad::left_clear); `deck` the touch screen as shown, `extra` its wide pixels each side.
 inline int gauge_inset(int clear, const Rect& deck, int extra) {
