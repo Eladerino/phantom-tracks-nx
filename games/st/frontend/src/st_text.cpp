@@ -647,11 +647,11 @@ static void hide_zelda_sprites(NtrCpu* c, uint32_t mgr) {
             for (uint32_t n = ntr_rd32(c, lists + i * 0x18 + head), left = 256; ram(n) && left; n = ntr_rd32(c, n + 0x0C), left--)
                 if (ntr::ObjRect r; ntr::obj_rect(ntr_rd16(c, n), ntr_rd16(c, n + 2), ntr_rd16(c, n + 4), r)) at.push_back(n), objs.push_back(r);
     const st::zelda::Icons icons = st::zelda::find_icons(objs);
-    if (!icons.view) return;
     const auto in = [](const st::zelda::Box& b, const ntr::ObjRect& r) { return r.x0 >= b.x0 && r.x1 <= b.x1 && r.y0 >= b.y0 && r.y1 <= b.y1; };
     for (size_t k = 0; k < objs.size(); k++)
-        if (in(icons.view_box, objs[k]) || (icons.call && in(icons.call_box, objs[k])) ||
-            (objs[k].x1 <= 6 && objs[k].y1 > icons.view_box.y0))  // (the last: their black backing, at the screen's edge)
+        if (st::zelda::icon_sprite(objs[k]) || (icons.view && in(icons.view_box, objs[k])) ||
+            (icons.call && in(icons.call_box, objs[k])) ||
+            (icons.view && objs[k].x1 <= 6 && objs[k].y1 > icons.view_box.y0))  // (the last: their black backing, at the screen's edge)
             ntr_wr16(c, at[k], uint16_t((ntr_rd16(c, at[k]) & ~0x0300u) | 0x0200u));
 }
 
