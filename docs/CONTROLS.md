@@ -247,6 +247,8 @@ With Free sailing off, or on other releases, the ship only follows the route you
 | Sea chart | Top face button (Y) | R, or click Route |
 | Camera | Right stick (free sailing: push the crosshair past the screen's edge) | Hold the right mouse button and move |
 
+In the fight with the Ghost Ship the ship steers itself, but the crosshair, the cannon and the camera work the same.
+
 The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
 stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
 at the pointer, or straight ahead without one.
