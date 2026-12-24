@@ -1298,7 +1298,7 @@ public:
         // (widescreen: the lever goes to the edge with the HUD; so do fishing's gauge and back arrow, not a message's box)
         ntr::set_hud_edge_controls(boat_on, ph::warp::current_course() == ph::minigames::kCourseFishing &&
                                                 (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0, gauge_in_);
-        ntr::set_no_letterbox(fishing_wide_ || single_seam_ || single_far_);  // (the catch fills the window; so does Single's one camera)
+        ntr::set_no_letterbox(fishing_wide_ || one_cam_up_ || single_far_);  // (the catch fills the window; so does the one camera, whose two screens have a bar each)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
         const bool pad_play = s_.pad_play.load();
@@ -3359,6 +3359,7 @@ private:
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
+        one_cam_up_ = seam;
         single_seam_ = seam && view.layout == Layout::Single && !range_cam_;  // (the range has its own framing: its walls)
         if (!single_seam_) seam_fit_.reset();
         else if (count_game_frame && ffcc_union_have_good && !seam_set_by_test()) seam_fit_.frame(ffcc_union_ytop);
@@ -4088,6 +4089,7 @@ private:
     bool single_at_sea_ = false;
     ntr::EyeScene eye_scene_;         // Single: Crayk's lair
     bool single_far_ = false;         // ... the opening or the title, one camera from further off, or Crayk's lair
+    bool one_cam_up_ = false;         // two-screen 3D is one picture, whatever the layout
     bool single_seam_ = false;        // the Single layout's one camera is up
     ntr::TitleEase title_ease_{ntr::SeamView{1.35f, 0.0f, 1}, ntr::SeamView{2.0f, 1.0f, 1}};  // the opening's view to the title's
     ntr::SeamFit seam_fit_;           // ...its framing, fitted to the scene
