@@ -132,6 +132,7 @@
 #include "ui_text.hpp"
 #include "tr.hpp"
 #include "choice_select.hpp"
+#include "scene_skip.hpp"
 #include "menu_chord.hpp"
 #include "start_hold.hpp"
 #include "shop_select.hpp"
@@ -1442,6 +1443,15 @@ public:
                              map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
                              (unsigned long long)f);
         }
+        // A scene's "Skip" (scene_skip.hpp): Start brings it up, Start again taps it.
+        ntr::SceneSkip::Out skip;
+        {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t skip_seq = 0;
+            if (cutscene && (pressed & ntr::KeyStart)) ph::touch_objs(1, objs, skip_seq);
+            skip = scene_skip_.step(cutscene, objs, held, pressed);
+            held &= ~skip.keys, pressed &= ~skip.keys;
+        }
         bool screen_b = false, screen_map = false;  // (B or the map key went down: the log's line, below)
         // A picture on a wall, or the slate (ph_assist.hpp, WallPicture): B taps its back arrow, the map key its Map button.
         {
@@ -1601,7 +1611,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || picture || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look);
+            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene);
             sea_objs_ = at_sea || ship_battle;
             {
                 bool paused = false;
@@ -1749,6 +1759,17 @@ public:
         msig.main_menu = ph::assist::main_menu(rt_->peek32(ph::assist::kGameMode),
                                                course_now && std::strcmp(course_now, "demo_title") == 0);
         msig.overlay_menu = s_.adventure_open.load();  // (the quick wheel too)
+        if (pointer_on || cutscene) {  // (the pause screen and Game Over: played as the title is)
+            std::vector<ntr::ObjRect> objs;
+            uint32_t pause_seq = 0;
+            ph::touch_objs(1, objs, pause_seq);
+            const uint32_t player = rt_->peek32(ph::assist::kHearts);
+            const int hearts = player >= 0x02000000 && player < 0x02400000 ? int(rt_->peek32(player) >> 16) : -1;
+            // (followed with no controller too: one may be connected at its questions)
+            msig.main_menu |= game_over_.step(cutscene, hearts, objs) ||
+                              (!cutscene && ph::pause::needs_pointer(rt_->peek32(ph::assist::kGameMode), msig.main_menu,
+                                                                     message, objs));
+        }
         msig.save_screen = save_flow_.active();
         msig.cutscene = cutscene;
         msig.minigame = crane_in.active || !ph::temple::picker_text().empty();
@@ -1858,6 +1879,7 @@ public:
         }
         if (fish_touch.on && !touching) touching = true, tx = fish_touch.x, ty = fish_touch.y;  // (DS pixels)
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        if (skip.touch && !touching) touching = true, tx = skip.x, ty = skip.y;           // (a scene's "Skip")
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
         if (aim.touch.on && !touching) touching = true, tx = aim.touch.x, ty = aim.touch.y;  // (DS pixels)
@@ -3189,7 +3211,9 @@ private:
             layer_want_.clear();
             ntr::SingleFrame sf;
             sf.dual_3d = dual_3d_;
-            sf.story = !dual_3d_ && story_now();  // (the story view: SingleScene::Story, drawn as in the other layouts)
+            // (the story view, SingleScene::Story, only without layer renders: with them the picture fills the window and
+            // the narration is in a box over it, MessageBox; a page's end, with no words, must not change the view)
+            sf.story = !dual_3d_ && !frame.gl_texture && story_now();
             const uint32_t mode = rt_->peek32(0x027E0618u);
             sf.playing = mode == 2 ? 1 : 0;
             sf.wide_layer = frame.wide_layer;
@@ -3563,8 +3587,12 @@ private:
             gl_->draw_hd_text(1, flat, bot_extra, wide_bot ? frame_hud.data() : nullptr,
                               wide_bot ? frame_hud_count : 0);
             draw_pause_buttons(1, flat, bot_extra);
+            // (Single's file select: the top screen's words in the part of it drawn beside the list, not over the list)
+            ntr::Rect fs_top, fs_shown;
+            const bool fs_words = single && single_.scene == ntr::SingleScene::FileSelect && boards_.top_screen(fs_top, fs_shown);
+            if (fs_words) gl_->draw_hd_text(0, fs_top, 0, nullptr, 0, &fs_shown);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
-            if (!v.top_shown && !(single && message_.shown) && !in_shop &&
+            if (!v.top_shown && !fs_words && !(single && message_.shown) && !in_shop &&
                 (view.subtitles || (single && (single_message_ || map_message_.on())))) {
                 // (Single: a remark over the scene - Linebeck's at sea - in a box of its own, above the compass)
                 gl_->draw_top_subtitles_on_bottom(v.bottom, bot_extra, ui,
@@ -4339,6 +4367,7 @@ private:
         return t;
     }
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
+    ntr::SceneSkip scene_skip_;      // a scene's "Skip", by Start (scene_skip.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
     ntr::ShopSelect::Out shop_;      // ... this frame
@@ -4417,6 +4446,7 @@ private:
     bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
+    ph::pause::GameOver game_over_;          // Game Over is up: its buttons and questions are the pointer's
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
     ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The shop's wares and buttons to choose from (ph_pad_hooks.hpp's shop_wares), for the shop selector: only while

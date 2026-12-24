@@ -435,6 +435,10 @@ static void test_boards() {
     CHECK(s.views.top.x + s.views.top.w < s.views.bottom.x);
     s = compute_single_views(1200, 1000, SingleScene::FileSelect, 0, 1);
     CHECK(!s.side && close_to(s.views.bottom.h, 660) && s.views.top.y + s.views.top.h < s.views.bottom.y);
+    // (a tall window: the whole list, no wider than the window)
+    s = compute_single_views(540, 960, SingleScene::FileSelect, 0, 1);
+    CHECK(!s.side && close_to(s.views.bottom.w, 540) && close_to(s.views.bottom.h, 405) && inside(s.views.bottom, 540, 960));
+    CHECK(s.views.top.h > 0 && s.views.top.y + s.views.top.h < s.views.bottom.y);
     // A corner button drawn elsewhere: a press on it is on its place on the touch screen.
     MovedPieces m;
     m.add(220, 160, 256, 192, {1800, 960, 72, 64});
@@ -512,12 +516,22 @@ static void test_speech_bubble() {
     CHECK(!speech_bubble({obj(20, 130, 64, 32, 14, 0, 1), obj(70, 130, 32, 32, 14, 0, 1)}, x0, y0, x1, y1));
 }
 
+// The file select: the part of the top screen drawn beside the list, and where its words go (its whole 256 x 192).
+void test_cut_screen() {
+    const CutScreen c = cut_screen_place(100, 50, 2.0f, 20, 60, 200, 70);
+    CHECK(c.shown.x == 100 && c.shown.y == 50 && c.shown.w == 400 && c.shown.h == 140);
+    CHECK(c.screen.x == 60 && c.screen.y == -70 && c.screen.w == 512 && c.screen.h == 384);
+    // (the part's first and last DS pixel are at the drawn part's corners)
+    CHECK(c.screen.x + 20 * 2 == c.shown.x && c.screen.y + (60 + 70) * 2 == c.shown.y + c.shown.h);
+}
+
 int main() {
     test_dialogue_boxes();
     test_speech_bubble();
     test_title();
     test_shop();
     test_boards();
+    test_cut_screen();
     test_own_views();
     test_mini_fade();
     test_text_over_map();
