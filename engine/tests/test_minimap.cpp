@@ -2,6 +2,7 @@
 // the settings text, the mouse's click / drag / corner resize, and the edit mode's steps.
 #include <cmath>
 #include <cstdio>
+#include <tuple>
 
 #include "minimap.hpp"
 
@@ -35,6 +36,37 @@ static void test_default() {
     // Widescreen's hidden screen is wider: the rectangle follows its shape.
     const float wide = (256.0f + 2 * 43) / 192.0f;
     CHECK(close_to(minimap::rect(p, kW, kH, wide).w, d.h * wide));
+}
+
+// Phantom Hourglass's Menu button in the picture's corner: the default place is just above it, a dragged one stays.
+static void test_lift() {
+    const auto meet = [](const Rect& a, const Rect& b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    };
+    for (const auto& [w, h, extra] : {std::tuple{1920.f, 1080.f, 43}, {2560.f, 1080.f, 96}, {1920.f, 1200.f, 26},
+                                      {1280.f, 720.f, 43}, {1024.f, 768.f, 0}, {1024.f, 768.f, 43}, {1280.f, 720.f, 96}}) {
+        const Rect p = compute_views(w, h, Layout::Bottom, false, extra, 1).bottom;
+        const float ds = p.h / 192;
+        const Rect button{p.x, p.y + p.h - 28 * ds, 56 * ds, 28 * ds};
+        MapPlace place;
+        CHECK(meet(minimap::rect(place, w, h, kAspect), button));
+        place.lift = minimap::lift_over(button, w, h, kAspect);
+        const Rect r = minimap::rect(place, w, h, kAspect);
+        CHECK(!meet(r, button) && on_screen(r, w, h));
+        CHECK(close_to(r.y + r.h, button.y - h * 0.015f, 0.5f));
+        // A drag starts from where it is shown.
+        const Rect s = minimap::rect(minimap::settled(place, w, h, kAspect), w, h, kAspect);
+        CHECK(close_to(s.x, r.x, 0.5f) && close_to(s.y, r.y, 0.5f));
+        CHECK(minimap::format(place).empty());
+        // Dragged onto the button: the player's own choice.
+        MapPlace own{-1, 0.2f, 0.85f, 1.0f, true};
+        const Rect before = minimap::rect(own, w, h, kAspect);
+        own.lift = place.lift;
+        CHECK(close_to(minimap::rect(own, w, h, kAspect).y, before.y));
+    }
+    // 4:3 in a wide window: the corner is in the black bar, nothing to do.
+    CHECK(minimap::lift_over({480, 922, 315, 158}, 2400, kH, kAspect) == 0);
+    CHECK(minimap::lift_over({}, kW, kH, kAspect) == 0);
 }
 
 static void test_custom_place() {
@@ -280,6 +312,7 @@ static void test_placed() {
 
 int main() {
     test_default();
+    test_lift();
     test_story_views();
     test_custom_place();
     test_clamp();

@@ -12,6 +12,8 @@
 
 #include "ntr/runtime.hpp"
 #include "ph_freecam.hpp"
+#include "ph_mapobj.hpp"
+#include "ph_prompt.hpp"
 
 namespace ph::padhooks {
 namespace {
@@ -30,11 +32,14 @@ struct Addresses {
     // The same two calls in LinkStateFollow (ov005): the non-block arrow hold, a wall lever's pull (ph_pad_lever).
     // The check and CheckNotTouching are the very functions above, so only the sites are their own.
     uint32_t lever_site, lever_hold_site;
+    uint32_t item_picture;  // func_ov014_021537c8(item): loads the item button's big picture (Thumb)
 };
 constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C,
-                            0x0202B8E0, 0x02034B4C, 0x0210B0E4, 0x020B0718, 0x0210B284, 0x020B0A54, 0x0210BBC8, 0x0210BD74};
+                            0x0202B8E0, 0x02034B4C, 0x0210B0E4, 0x020B0718, 0x0210B284, 0x020B0A54, 0x0210BBC8, 0x0210BD74,
+                            0x02153724};
 constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C,
-                            0x0202B8F8, 0x02034B90, 0x0210B164, 0x020B0778, 0x0210B304, 0x020B0AB4, 0x0210BC48, 0x0210BDF4};
+                            0x0202B8F8, 0x02034B90, 0x0210B164, 0x020B0778, 0x0210B304, 0x020B0AB4, 0x0210BC48, 0x0210BDF4,
+                            0x021537C8};
 const Addresses* A = &kUsa;
 
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
@@ -52,6 +57,9 @@ constexpr uint32_t kActorHitbox = 0x7C, kActorHitboxSize = 0x88;
 // A: whom it is for - the nearest actor whose edge is this close to Link, this near the way he faces.
 // (5 units - Link walks over to them, as after a stylus tap - and within 60 degrees of his facing)
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// An enemy with its edge this near, on his level, is A's wherever Link faces (it stands against his side or his back).
+constexpr double kAgainst = 1.0 * 4096, kLevel = 1.0 * 4096;
+constexpr uint32_t kActorCategory = 0x12C, kEnemy = 2;  // (as ph_prompt's actor_verb reads them)
 // A held thing (over Link, see aim_actor): this near him across the ground, and this far above his feet.
 constexpr double kHeldNear = 1.5 * 4096, kHeldAbove = 0.75 * 4096;
 constexpr uint32_t kWorldToScreen = 0x01FFE468; // ITCM: a point of the world -> touch-screen pixels
@@ -72,18 +80,23 @@ bool g_adventure_select = false;  // Select opens the adventure menu, not the ga
 bool g_adventure_selected = false;  // ... and it was pressed  // the game reads its buttons as a clean dump does (a patched ROM's own checks set aside)
 float g_stick_x = 0, g_stick_y = 0;  // the analog stick, when pushed past kStickDead (else 0 0)
 constexpr float kStickDead = 0.25f, kStickWalk = 0.6f;
+int g_item_picture = -1;            // the item whose big picture is to be loaded (load_item_picture); -1 none
 bool g_debug = std::getenv("PH_PAD_DEBUG") != nullptr;  // (A's presses and taps in the log)
+const ph::mapobj::Typer* g_map_types = nullptr;  // the map objects' types (set_map_types); the USA release's
+bool g_europe = false;                           // the Europe release (set_release): no map-object types there
 uint32_t g_held = 0;
 uint64_t g_frame = 0;
 constexpr int kTapFrames = 4;  // A's tap in front of Link: this many frames
 int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
+uint64_t g_link_frame = 0;         // ... and the frame that place was written on (its age: link_anchor_age)
 int g_facing = -1;                 // ... and the way he faces there (0 down the screen, 0x4000 right); -1 not known
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
 uint64_t g_grab_frame = 0;       // the last frame Link held a block (A does not tap then: a tap away from it lets go)
 int g_goron_run = -1;            // Gongoron's run on the buttons: its touch duration (goron_touch_duration); -1 none
 uint64_t g_goron_frame = 0;      // ... and the frame it was given on
 uint64_t g_rub_frame = 0;        // the last frame a RUB! clash counted the stylus's turns
+uint64_t g_frozen_frame = 0;     // the last frame LinkStateDamage's frozen branch ran (USA)
 bool g_pad_grip = false;         // the last push or pull was the buttons': Link keeps hold after the step
 uint64_t g_lever_frame = 0;      // the last frame Link held a pull lever (holding_lever())
 bool g_lever_grip = false;       // the last lever pull was the buttons': Link keeps hold after the step
@@ -213,8 +226,12 @@ uint32_t aim_actor(NtrCpu* c, int facing) {
             std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (hitbox %.2f), %.0f degrees off\n",
                          char(type >> 24), char(type >> 16), char(type >> 8), char(type), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
-        if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
-        const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
+        const bool ahead = cosine >= kReachCos;
+        const bool against =
+            edge <= kAgainst && std::abs(above) <= kLevel && ntr_rd32(c, a + kActorCategory) == kEnemy;
+        if (size <= 0 || edge > kReach || (!ahead && !against)) continue;
+        // (near, and straight ahead, first; one against his side after any as near ahead of him)
+        const double score = (ahead ? edge : std::max(edge, 0.0) + kAgainst) * (2.0 - cosine);
         if (score < best_score) best_score = score, best = a;
     }
     return best;
@@ -238,7 +255,12 @@ int camera_angle(NtrCpu* c) {
 
 }  // namespace
 
-void set_release(bool europe) { A = europe ? &kEur : &kUsa; }
+void set_release(bool europe) {
+    A = europe ? &kEur : &kUsa;
+    g_europe = europe;
+}
+
+void set_map_types(const ph::mapobj::Typer* types) { g_map_types = types; }
 
 bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
     out.clear();
@@ -255,6 +277,7 @@ void set_active(bool on) { g_active = on; }
 void set_clean_keys(bool on) { g_clean_keys = on; }
 void set_adventure_select(bool on) { g_adventure_select = on; }
 bool take_adventure_select() { return std::exchange(g_adventure_selected, false); }
+void load_item_picture(int item) { g_item_picture = item; }
 void set_debug(bool on) { g_debug = on; }
 bool debug() { return g_debug; }
 
@@ -264,6 +287,8 @@ bool link_on_screen(int& x, int& y) {
     return true;
 }
 
+uint64_t link_anchor_age() { return g_link_x < 0 ? ~uint64_t(0) : g_frame - g_link_frame; }
+
 bool link_facing(float& x, float& y) {
     if (g_facing < 0) return false;
     const double r = double(g_facing) * (6.283185307179586 / 65536.0);
@@ -272,6 +297,7 @@ bool link_facing(float& x, float& y) {
 }
 
 bool rub_clash() { return g_rub_frame != 0 && g_frame - g_rub_frame <= 4; }  // (a tick every second frame)
+bool frozen() { return g_frozen_frame != 0 && g_frame - g_frozen_frame <= 4; }  // (the same tick)
 bool holding_block() { return g_grab_frame != 0 && g_frame - g_grab_frame <= 2; }
 bool holding_lever() { return g_lever_frame != 0 && g_frame - g_lever_frame <= 2; }
 
@@ -311,6 +337,13 @@ using namespace ph::padhooks;
 
 // A RUB! clash's own state, before each tick of it (rub_clash()). Only looks.
 extern "C" void ph_rub_clash(NtrCpu*) { g_rub_frame = g_frame; }
+
+// Link frozen (USA): the start of LinkStateDamage::vfunc_1c's frozen branch, each tick, before it asks whether the stylus
+// turned (frozen()). Only looks: the game's own instruction runs after it. Europe's hooks have no such site yet.
+extern "C" int ph_rub_frozen(NtrCpu*) {
+    g_frozen_frame = g_frame;
+    return 0;
+}
 
 // The movement: after InitTouchMovement, the D-pad holds the stylus far that way (a run), or near with Y (a walk), as
 // the screen shows it (the camera's angle added). Select held: the D-pad is the screens'. Gongoron's run also counts how
@@ -379,7 +412,7 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     const uint32_t sp = R(13), out = sp - 0x20, point = sp - 0x30, call_sp = sp - 0x50;
     call_kept(c, kWorldToScreen, R(5), sp + 0x2C, out + 4, out, call_sp);
     int y = int(int16_t(ntr_rd16(c, out))), x = int(int16_t(ntr_rd16(c, out + 4)));
-    if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y;
+    if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y, g_link_frame = g_frame;
     // (his facing as the screen shows it: the world's angle less the camera's, as ph_pad_move adds it - the item-aware
     // aiming's default aim, ph_aim.cpp)
     g_facing = (int(ntr_rd16(c, kPlayerAngle)) - camera_angle(c)) & 0xFFFF;
@@ -389,19 +422,45 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     if ((g_held & kDpad) || !take(kInteract, ntr::KeyA)) return 1;
     if (g_debug) std::fprintf(stderr, "pad: A taken at the touch check\n");
     const int stored = int(ntr_rd16(c, kPlayerAngle)), cam = camera_angle(c);
+    // A tap on a point of the world, where it is on the touch screen; false when it is not on it.
+    int tx = 0, ty = 0;
+    const auto tap_at = [&](uint32_t wx, uint32_t wy, uint32_t wz) {
+        ntr_wr32(c, point, wx);
+        ntr_wr32(c, point + 4, wy);
+        ntr_wr32(c, point + 8, wz);
+        call_kept(c, kWorldToScreen, R(5), point, out + 4, out, call_sp);
+        ty = int(int16_t(ntr_rd16(c, out))), tx = int(int16_t(ntr_rd16(c, out + 4)));
+        if (tx < 0 || tx >= 256 || ty < 0 || ty >= 192) return false;
+        g_tap_x = tx, g_tap_y = ty, g_tap_frames = kTapFrames;
+        return true;
+    };
+    // What the prompt would name (ph_prompt's choose, the acting half of LinkFarore's design, whose showing half is the
+    // prompt), or the enemy he faces. The USA release only: the map objects' types are its library's (ph_mapobj.hpp).
+    // A candle or a windmill is blown at, which a tap does not do.
+    uint32_t actor = 0;
+    if (!g_europe && g_map_types) {
+        const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+        const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
+        const auto q12 = [](float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); };
+        const auto [t, enemy] = ph::prompt::choose(peek, *g_map_types, world(0), world(4), world(8),
+                                                   float(stored) * (6.283185307179586f / 65536.0f), ph::prompt::held_target());
+        if (t.map_type < 0) {
+            actor = t.on ? t.ref : enemy;
+        } else if (t.verb != ph::prompt::Verb::Blow && tap_at(q12(t.x), q12(t.y + ph::prompt::kObjectTap), q12(t.z))) {
+            if (g_debug)
+                std::fprintf(stderr, "pad: A aims at a map object (type %d): link %d,%d -> touch %d,%d\n", t.map_type,
+                             x, y, tx, ty);
+            return 1;
+        }
+    }
+    if (!actor) actor = aim_actor(c, stored);
     // Someone or something in reach the way he faces: a tap on them (on their middle, half a unit up).
-    if (const uint32_t actor = aim_actor(c, stored)) {
+    if (actor) {
         const uint32_t pos = actor + kActorPos;
         // (its hitbox's middle: the hitbox is that far above it; at most 2 units)
         const int32_t up = std::clamp(int32_t(ntr_rd32(c, actor + kActorHitbox + 4)), 1024, 8192);
-        ntr_wr32(c, point, ntr_rd32(c, pos));
-        ntr_wr32(c, point + 4, ntr_rd32(c, pos + 4) + uint32_t(up));
-        ntr_wr32(c, point + 8, ntr_rd32(c, pos + 8));
-        call_kept(c, kWorldToScreen, R(5), point, out + 4, out, call_sp);
-        const int ty = int(int16_t(ntr_rd16(c, out))), tx = int(int16_t(ntr_rd16(c, out + 4)));
-        if (tx >= 0 && tx < 256 && ty >= 0 && ty < 192) {
+        if (tap_at(ntr_rd32(c, pos), ntr_rd32(c, pos + 4) + uint32_t(up), ntr_rd32(c, pos + 8))) {
             if (g_debug) std::fprintf(stderr, "pad: A aims at an actor: link %d,%d -> touch %d,%d\n", x, y, tx, ty);
-            g_tap_x = tx, g_tap_y = ty, g_tap_frames = kTapFrames;
             return 1;
         }
     }
@@ -668,7 +727,13 @@ void tst(NtrCpu* c, uint32_t value, uint32_t mask, bool rotated) {
 
 // Each frame's buttons: on a frame the game skips (r2 set), no new presses or releases (func_02037480), and no read.
 // (The patch reads them on every frame.)
+// The game's main loop is here once a frame, with nothing else of the frame begun: the place for load_item_picture's call.
 extern "C" int ph_keys_read(NtrCpu* c) {
+    if (const int item = std::exchange(g_item_picture, -1); item >= 0) {
+        const bool there = item_picture_loader_at([c](uint32_t a) { return ntr_rd32(c, a); }, A->item_picture);
+        if (there) call_kept(c, A->item_picture | 1u, uint32_t(item));
+        if (g_debug) std::fprintf(stderr, "item picture: %d %s\n", item, there ? "loaded" : "not loaded (no item screen here)");
+    }
     if (!g_clean_keys || R(2) == 0) return 0;
     ntr_wr16(c, R(0) + 2, 0);
     ntr_wr16(c, R(0) + 4, 0);

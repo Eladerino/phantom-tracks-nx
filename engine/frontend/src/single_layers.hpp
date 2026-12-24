@@ -117,14 +117,18 @@ inline int find_layer(const Frame& f, const LayerJob& job) {
         if (f.layer[i].job == job && f.layer[i].gl_texture && f.layer[i].width > 0) return i;
     return -1;
 }
-// Its pixels at 1x (LayerJob::cpu, from the frame before), and their width; null if none yet.
-inline const uint32_t* find_layer_pixels(const Frame& f, const LayerJob& job, int* width) {
+// Its picture with pixels at 1x (LayerJob::cpu) and the frame they are of (LayerPicture::from, the frame before or an
+// older one); null if none yet.
+inline const Frame::LayerPicture* find_layer_read(const Frame& f, const LayerJob& job) {
     for (int i = 0; i < f.layer_count && i < kMaxLayerJobs; i++)
-        if (f.layer[i].job == job && f.layer[i].pixels) {
-            if (width) *width = f.layer[i].pixels_width;
-            return f.layer[i].pixels;
-        }
+        if (f.layer[i].job == job && f.layer[i].pixels) return &f.layer[i];
     return nullptr;
+}
+// Its pixels alone, and their width; null if none yet.
+inline const uint32_t* find_layer_pixels(const Frame& f, const LayerJob& job, int* width) {
+    const Frame::LayerPicture* p = find_layer_read(f, job);
+    if (p && width) *width = p->pixels_width;
+    return p ? p->pixels : nullptr;
 }
 
 // ---- The message box (LinkFarore's single.c: classify_top, message_box; PH-PC-Recomp 4797c2a, GPL-2.0-or-later;
@@ -247,16 +251,20 @@ private:
 // A message over the other screen's map, the map still drawn behind it (Linebeck's "Enemy sighted!" at sea: the game
 // goes on, and classify_top sees a picture, not a message). With HD text its letters are not in that screen's picture:
 // the corner map would show an empty box, so it goes away meanwhile and the words are shown as subtitles. A message's
-// box is wide and low on the screen. On from its first letters until the box goes; between its pages the box has no
-// letters, which is waited out (kHold game frames, then a box left without words no longer counts).
+// box is wide and low on the screen. On from the moment its bubble appears (its sprites: the bubble fades in before the
+// box and its letters are there), or else its first letters, until both are gone; a box without letters, as it opens
+// and between its pages, is waited out (kHold game frames, then a box left without words no longer counts).
 class MessageOverMap {
 public:
     static constexpr int kHold = 30;
     static bool message_shape(float x0, float y0, float x1) { return x1 - x0 >= 120.0f && y0 > 60.0f; }
-    // Each picture drawn: that screen's text boxes (the games' TextBox) and HD letters.
+    // Each picture drawn: that screen's text boxes (the games' TextBox) and HD letters, and whether its speech bubble's
+    // sprites are shown (obj_rect.hpp, speech_bubble).
     template <class Box>
-    bool update(const std::vector<Box>& boxes, const std::vector<HdGlyph>& letters, bool count_game_frame) {
-        bool box = false, words = false;
+    bool update(const std::vector<Box>& boxes, const std::vector<HdGlyph>& letters, bool count_game_frame,
+                bool bubble = false) {
+        bool box = bubble, words = bubble && !bubble_;  // (a bubble just opened: its words are to come)
+        bubble_ = bubble;
         for (const Box& b : boxes) box |= message_shape(b.x0, b.y0, b.x1);
         for (const HdGlyph& g : letters) words |= message_shape(g.box_x0, g.box_y0, g.box_x1);
         if (!box) words_.reset();
@@ -264,12 +272,13 @@ public:
         else if (count_game_frame) words_.frame(false);
         return on_ = box && words_.on(kHold);
     }
-    void reset() { words_.reset(), on_ = false; }
+    void reset() { words_.reset(), on_ = bubble_ = false; }
     bool on() const { return on_; }
 
 private:
     Recently words_;
     bool on_ = false;
+    bool bubble_ = false;  // the bubble was there at the last picture
 };
 
 // ---- The menu board and the file select (LinkFarore's single.c: coverage, a_2d_coverage, build_board,

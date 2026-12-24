@@ -201,6 +201,34 @@ void test_radial_whirlwind_blows() {
     for (const AimOut& o : f) CHECK(!o.blow || o.touch.on);
 }
 
+// Link turns to the pen over some frames: the gust waits until he faces the aim (turn_frames at most), and the direction
+// keys keep the pen down while they aim.
+void test_radial_whirlwind_turns_first() {
+    for (const int turned : {10, 1000}) {
+        Rig r;
+        r.ctx = radial_ctx();
+        r.ctx.needs_mic = true;
+        r.ctx.facing_x = 0, r.ctx.facing_y = -1;
+        AimRaw raw;
+        raw.kx = 1;
+        CHECK(r.run(raw, 60).back().touch.on);
+        raw.kx = 0;
+        CHECK(!r.run(raw, 10).back().touch.on);
+        raw.rt = 1.0f;
+        r.run(raw, 5);
+        raw.rt = 0.0f;
+        int first = -1, blows = 0;
+        for (int i = 0; i < 120; i++) {
+            if (i == turned) r.ctx.facing_x = 1, r.ctx.facing_y = 0;
+            const AimOut o = r.run(raw, 1).back();
+            CHECK(!o.blow || o.touch.on);
+            if (o.blow && first < 0) first = i;
+            blows += o.blow;
+        }
+        CHECK(first == std::min(turned, r.tune.turn_frames) && blows == r.tune.blow_frames);
+    }
+}
+
 void test_radial_bombs_throw_and_drop() {
     Rig r;
     r.ctx = radial_ctx();
@@ -239,6 +267,15 @@ void test_radial_b_cancels() {
     r.run(raw, 3);
     raw.rt = 1.0f;
     CHECK(r.run(raw).touch.on);
+}
+
+// Phantom Hourglass's bow: Link stands while it is out, whoever aims (the game shoots on a walk).
+void test_radial_stands() {
+    Rig r;
+    r.ctx = radial_ctx();
+    CHECK(!r.run(AimRaw{}).suppress_move);
+    r.ctx.stand = true;
+    CHECK(r.run(AimRaw{}).suppress_move);
 }
 
 AimCtx path_ctx() {
@@ -289,6 +326,145 @@ void test_path_draws_from_link() {
     CHECK(l >= 0 && f[l].touch == end);  // (the end shown its second frame, then up)
     check_unbroken(f, 0, l, 6.0f);
     CHECK(!f.back().touch.on && !f.back().suppress_move);
+}
+
+// A flicker of the use input mid-draw (a trigger chattering at its hysteresis edge): a drop of a
+// frame or two must not lift the pen or restart the stroke at the anchor - that cycle, repeated,
+// capped the boomerang's draw at a stub around Link. A let-go that lasts ends it, as before.
+void test_path_use_flicker_survives() {
+    Rig r;
+    r.ctx = path_ctx();
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f, raw.rx = 1.0f;
+    const auto f = r.run(raw, 10);
+    CHECK(f.back().touch.on && f.back().touch.x > 110);  // (drawn well away from Link)
+    const TouchPoint at_dip = f.back().touch;
+    raw.rt = 0.0f;  // one frame dropped
+    const AimOut dip = r.run(raw);
+    CHECK(dip.touch == at_dip);  // (the pen down, where it was: no lift, no move)
+    raw.rt = 1.0f;
+    const auto g = r.run(raw, 10);
+    for (const AimOut& o : g) CHECK(o.touch.on);
+    CHECK(g.back().touch.x > at_dip.x + 20);  // (it drew on from where it was, not back at the anchor)
+    raw.rt = 0.0f;                            // a drop just inside the window: still the same stroke
+    const auto d2 = r.run(raw, ItemAim::kDipFrames - 1);
+    for (const AimOut& o : d2) CHECK(o.touch.on);
+    raw.rt = 1.0f;
+    const AimOut back = r.run(raw);
+    CHECK(back.touch.on);
+    const TouchPoint end = back.touch;
+    raw.rt = 0.0f, raw.rx = 0.0f;  // a genuine let-go: ends where it was drawn, held, then up
+    const auto h = r.run(raw, 24);
+    const int l = last_on(h);
+    CHECK(l >= 0 && h[l].touch == end);
+    CHECK(!h.back().touch.on && !h.back().suppress_move);
+    // and a fresh press starts a fresh stroke at the anchor, as ever (neutral: seeded, the pen
+    // up; the deflection puts it down on Link)
+    raw.rt = 1.0f;
+    CHECK(!r.run(raw).touch.on && r.aim.seeded());
+    raw.rx = 1.0f;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 100, 120}));
+}
+
+// A neutral press must draw nothing. The seed is sampled under the camera of the press; the
+// draw view then eases, and once a path grows the guest camera pans to frame it, carrying
+// Link's image (the anchor) with it. A pen latched at the press denotes another world point
+// once the camera settles and the guest's path runs off to it; a pen riding the anchor trails
+// Link's image by the emitter's lag, on the side the path is growing, and the guest extends
+// the path toward it - either way the neutral press drew the full diagonal to the corner
+// (both flown, Dec 20). So while the stroke is only its seed the pen stays UP: no touch, no
+// path, no pan. The first deflection puts the pen down on Link, and from there the stroke is
+// the player's. Letting go, or B, while still seeded throws nothing - nothing was drawn.
+void test_path_seed_pen_up_until_drawn() {
+    Rig r;
+    r.ctx = path_ctx();  // (the anchor at 100,120)
+    r.tune.trace_speed = 4.0f;
+    AimRaw raw;
+    raw.rt = 1.0f;  // (a press, the stick neutral)
+    const AimOut press = r.run(raw);
+    CHECK(!press.touch.on && r.aim.seeded());       // seeded: no touch delivered
+    CHECK(press.hud.x == 100.0f && press.hud.y == 120.0f);  // (the seed point shows on Link)
+    CHECK(press.suppress_move);                     // (Link stands, as he does while it draws)
+    // The camera eases: Link's image glides a pixel a frame for a dozen frames. No touch the
+    // whole way, and want_ keeps to the anchor, ready for the deflection.
+    for (int i = 1; i <= 12; i++) {
+        r.ctx.anchor_x = 100.0f + float(i), r.ctx.anchor_y = 120.0f + float(i);
+        const AimOut o = r.run(raw);
+        CHECK(!o.touch.on && r.aim.seeded());
+        CHECK(r.aim.want_x() == r.ctx.anchor_x && r.aim.want_y() == r.ctx.anchor_y);
+    }
+    // a flicker mid-seed costs nothing (within the dip debounce's span): still seeded, still up
+    raw.rt = 0.0f;
+    CHECK(!r.run(raw).touch.on);
+    raw.rt = 1.0f;
+    r.ctx.anchor_x = 114.0f, r.ctx.anchor_y = 134.0f;
+    for (const AimOut& o : r.run(raw, 30)) CHECK(!o.touch.on);  // (a long neutral hold: no path)
+    CHECK(r.aim.seeded() && r.aim.want_x() == 114.0f && r.aim.want_y() == 134.0f);
+    // the first deflection puts the pen down on Link, then draws from there
+    raw.rx = 1.0f;
+    CHECK(r.run(raw).touch == (TouchPoint{true, 114, 134}));
+    CHECK(!r.aim.seeded());
+    const auto f = r.run(raw, 10);
+    CHECK(f.back().touch.on && f.back().touch.x > 134 && f.back().touch.y == 134);
+    const TouchPoint drawn = f.back().touch;
+    // the anchor wandering now (the pan framing the path) must not drag the stroke
+    r.ctx.anchor_x = 200.0f, r.ctx.anchor_y = 60.0f;
+    const auto g = r.run(raw, 5);
+    CHECK(g.back().touch.y == 134 && g.back().touch.x > drawn.x);
+    // and a return to neutral mid-stroke does not snap back to the anchor
+    raw.rx = 0.0f;
+    const TouchPoint rest = g.back().touch;
+    for (const AimOut& o : r.run(raw, 5)) CHECK(o.touch == rest);
+    // let go: it ends where it was drawn, as ever
+    raw.rt = 0.0f;
+    const auto h = r.run(raw, 24);
+    const int l = last_on(h);
+    CHECK(l >= 0 && h[l].touch == rest);
+    CHECK(!h.back().touch.on && !h.back().suppress_move);
+
+    // Release from neutral: no touch ever, no throw, and the next press is a fresh seed.
+    Rig n;
+    n.ctx = path_ctx();
+    AimRaw nr;
+    nr.rt = 1.0f;
+    for (const AimOut& o : n.run(nr, 30)) CHECK(!o.touch.on);
+    nr.rt = 0.0f;
+    const auto rel = n.run(nr, 10);
+    for (const AimOut& o : rel) CHECK(!o.touch.on);
+    CHECK(!rel.back().suppress_move);  // (Link free again once the dip debounce has run out)
+    CHECK(!n.aim.seeded());
+    nr.rt = 1.0f, nr.rx = 1.0f;  // (a direction already held: down on Link at the press)
+    CHECK(n.run(nr).touch == (TouchPoint{true, 100, 120}));
+
+    // B while seeded: no walk-back touch at the start point, and RT held draws nothing after.
+    Rig b;
+    b.ctx = path_ctx();
+    AimRaw br;
+    br.rt = 1.0f;
+    b.run(br, 5);
+    br.b_pressed = true;
+    CHECK(!b.run(br).touch.on);
+    br.b_pressed = false;
+    for (const AimOut& o : b.run(br, 10)) CHECK(!o.touch.on);
+    CHECK(!b.aim.seeded());
+    br.rt = 0.0f;
+    b.run(br, 5);
+    br.rt = 1.0f, br.ry = -1.0f;
+    CHECK(b.run(br).touch == (TouchPoint{true, 100, 120}));  // (the next stroke, as ever)
+
+    // The mouse hovering (still) keeps the pen up; moving it draws, down at the mouse.
+    Rig m;
+    m.ctx = path_ctx();
+    AimRaw mr;
+    mr.mouse_valid = true, mr.mouse_x = 150, mr.mouse_y = 80;
+    m.run(mr, 3);  // (the hover settles)
+    mr.rt = 1.0f;
+    for (const AimOut& o : m.run(mr, 10)) CHECK(!o.touch.on);
+    CHECK(m.aim.seeded());
+    mr.mouse_x = 160;
+    CHECK(m.run(mr).touch == (TouchPoint{true, 160, 80}));
+    CHECK(!m.aim.seeded());
 }
 
 void test_path_mouse_whip_unbroken() {
@@ -578,6 +754,73 @@ void test_item_hold_toggle() {
     CHECK(!h.latched() && held == 0);
 }
 
+// The keyboard's direction keys aim every kind of item, the pen up or down, and do not walk Link while they do.
+void test_keys_aim() {
+    for (const auto& ctx : {radial_ctx(), path_ctx(), reticle_ctx(), brush_ctx()}) {
+        Rig r;
+        r.ctx = ctx;
+        AimOut o = r.run(AimRaw{});
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        AimRaw raw;
+        raw.kx = 1.0f;
+        o = r.run(raw);
+        CHECK(r.aim.by_keys() && o.suppress_move && !o.touch.on);
+        raw.a_held = true;
+        o = r.run(raw, 30).back();
+        CHECK(o.touch.on && o.touch.x > int(ctx.anchor_x) + 10);
+        raw.kx = 0;  // (a key let go for a moment: still aiming, Link still stands)
+        o = r.run(raw);
+        CHECK(r.aim.by_keys() && o.suppress_move);
+        raw.a_held = false, raw.lx = 1.0f;  // (the left stick walks Link again)
+        o = r.run(raw, 40).back();
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        raw.lx = 0, raw.ky = 1.0f;
+        r.run(raw);
+        raw.ky = 0, raw.mouse_valid = true, raw.mouse_x = 60, raw.mouse_y = 60;
+        o = r.run(raw);  // (the mouse takes it, and the keys walk again)
+        CHECK(!r.aim.by_keys() && !o.suppress_move);
+        r.aim.reset();
+        CHECK(!r.aim.by_keys());
+    }
+    // Radial: the keys turn the aim a little a frame, so an angle between the eight directions can be had.
+    Rig r;
+    r.ctx = radial_ctx();
+    r.ctx.facing_x = 0, r.ctx.facing_y = -1;
+    AimRaw raw;
+    raw.kx = 1.0f;
+    AimOut o = r.run(raw, 5).back();
+    const float a5 = std::atan2(o.hud.x - r.ctx.origin_x, r.ctx.origin_y - o.hud.y);
+    CHECK(std::fabs(a5 - 5 * r.tune.key_turn) < 0.02f);
+    raw.kx = 0;
+    o = r.run(raw, 10).back();  // (kept where it was left)
+    CHECK(std::fabs(std::atan2(o.hud.x - r.ctx.origin_x, r.ctx.origin_y - o.hud.y) - a5) < 0.02f);
+    raw.kx = 1.0f;
+    o = r.run(raw, 40).back();  // (and no further than the key's own way)
+    CHECK(std::fabs(o.hud.y - r.ctx.origin_y) < 0.5f && o.hud.x > r.ctx.origin_x);
+    raw.kx = -1.0f;
+    o = r.run(raw, 60).back();  // (straight behind: it gets there)
+    CHECK(std::fabs(o.hud.y - r.ctx.origin_y) < 0.5f && o.hud.x < r.ctx.origin_x);
+}
+
+// Who aims: the keys, unless the mouse is in use.
+void test_keys_or_mouse() {
+    ntr::KeyAim k;
+    k.step(false, 1, 0, false, 10);
+    CHECK(k.x() == 0);  // (no item out: they walk)
+    k.step(true, 1, 0, false, 20);
+    CHECK(k.x() == 1);  // (the mouse never touched)
+    k.step(true, 0, 0, false, 30), k.step(true, 0, -1, false, 40);
+    CHECK(k.x() == 0 && k.y() == -1);
+    k.step(true, 0, -1, true, 50);
+    CHECK(k.y() == 0);  // (the mouse moved: it aims, they walk)
+    k.step(true, 0, -1, false, 60);
+    CHECK(k.y() == 0);
+    k.step(false, 0, 0, false, 70), k.step(true, 1, 0, false, 1000);
+    CHECK(k.x() == 0);  // (a new hold, the mouse used a moment ago: still its)
+    k.step(true, 1, 0, false, 50 + ntr::KeyAim::kMouseRestMs);
+    CHECK(k.x() == 1);  // (at rest long enough)
+}
+
 }  // namespace
 
 int main() {
@@ -588,9 +831,13 @@ int main() {
     test_radial_stick_turns_and_is_kept();
     test_radial_mouse_and_a();
     test_radial_whirlwind_blows();
+    test_radial_whirlwind_turns_first();
     test_radial_bombs_throw_and_drop();
     test_radial_b_cancels();
+    test_radial_stands();
     test_path_draws_from_link();
+    test_path_use_flicker_survives();
+    test_path_seed_pen_up_until_drawn();
     test_path_mouse_whip_unbroken();
     test_path_b_walks_back();
     test_path_snaps_to_target();
@@ -603,6 +850,8 @@ int main() {
     test_brush_paints_and_lifts();
     test_brush_self_lift_and_b();
     test_item_hold_toggle();
+    test_keys_aim();
+    test_keys_or_mouse();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

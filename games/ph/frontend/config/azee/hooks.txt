@@ -14,6 +14,13 @@ main 0200dd04 replace ntr_nitro_save_context   # OS_SaveContext
 main 0200dd50 replace ntr_nitro_load_context   # OS_LoadContext
 main 0200dc98 replace ntr_nitro_init_context   # OS_InitContext
 
+# The ARM7's OS functions (engine/tools/arm7_seeds.py --hooks; used with NTR_ARM7=recomp)
+arm7 037fc5b4 replace ntr_arm7_save_context    # ARM7 OS_SaveContext
+arm7 037fc5e8 replace ntr_arm7_load_context    # ARM7 OS_LoadContext
+arm7 037fc548 replace ntr_arm7_init_context    # ARM7 OS_InitContext
+arm7 037fb4b0 replace ntr_arm7_irq_handler     # ARM7 OS_IrqHandler
+arm7 03805bf0 at ntr_arm7_nested_switch =012fff10 # nested interrupts: on to the thread switch
+
 # Widescreen (a test): the projection's aspect ratio, in NitroSDK's G3i_PerspectiveW_ (r2 = aspect, 0x1555 = 4:3;
 # matched by its use of the hardware divider, every perspective scene goes through it).
 main 02005bfc before ph_perspective_aspect      # G3i_PerspectiveW_
@@ -58,6 +65,9 @@ ov015 0218567c at     ph_freecam_angle_1_1 =e1d112f6
 ov000 020b0c3c at     ph_freecam_screen_angle =e59d1038  # PlayerControl::func_ov00_020b0b0c: a sword swing's direction, a fast one: ldr r1, [sp, #0x38]
 ov000 020b0c84 at     ph_freecam_screen_angle =e1d6e0f0  # ...and a slow one: ldrsh lr, [r6]
 ov005 0210ef08 at     ph_freecam_screen_angle =e1a00800  # LinkStateDamage: rubbing to get free: mov r0, r0, lsl #16
+# Link frozen (LinkStateDamage::vfunc_1c): the start of that branch, every tick. Not the read above: it is only reached once a
+# turn of the stylus was counted (PlayerControl::func_020b12ec), so mashing would wait for a rub to start rubbing.
+ov005 0210ee5c at     ph_rub_frozen           =e1d602f4  # ldrsh r0, [r6, #0x24] (its ticks frozen)
 ov000 020b0718 at     ph_freecam_grab_angle =e92d43f8    # PlayerControl::func_ov00_020b0778: a touch beside a thing Link holds: push {r3-r9, lr}
 # Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
 ov000 0208033c instead ph_find_exit             # MapBase::FindExit
@@ -107,3 +117,8 @@ ov014 0214414c at      ph_keys_screens2_right   # tst r0, #0x11          (the pa
 # loaded, and every message looked up through its record.
 main 020372ac before  ph_bmg_load              # BMGGroups::func_020372f0 (Load: this, BMGFileIndex, heap)
 main 02037214 before  ph_bmg_entry             # BMGFileInfo::func_02037258 (GetEntryINF1: this, message)
+
+# Fast travel (frontend/src/ph_fast_travel.hpp): the Cyclone Slate's object, seen as it updates, and the frog it read
+# from the symbol drawn, about to be stored (r8): the one chosen in the menu while its warp is on, nothing otherwise.
+ov015 0217e5cc before ph_slate_update =e92d4070  # the Slate's update: push {r4-r6, lr}
+ov015 0217ec70 at     ph_slate_frog   =e584801c  # its reading state: str r8, [r4, #0x1c]

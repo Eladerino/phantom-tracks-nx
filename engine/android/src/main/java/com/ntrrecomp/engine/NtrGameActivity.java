@@ -107,6 +107,12 @@ public class NtrGameActivity extends SDLActivity {
         final int texFilter = ScopedPrefs.getTexFilter(prefs);
         args.add("--textures");
         args.add(ScopedPrefs.TEX_FILTER_ARGS[texFilter]);
+        args.add("--screen-filter");
+        args.add(ScopedPrefs.SCREEN_FILTER_ARGS[ScopedPrefs.getScreenFilter(prefs)]);
+        args.add("--filter-strength");
+        args.add(String.valueOf(ScopedPrefs.getFilterStrength(prefs)));
+        args.add("--volume");
+        args.add(String.valueOf(ScopedPrefs.getMasterVolume(prefs)));
         args.add("--fixes");
         args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
@@ -117,6 +123,7 @@ public class NtrGameActivity extends SDLActivity {
             args.add("--frame-rate");
             args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
         }
+        if (prefs.getBoolean("smooth_cuts", false)) args.add("--smooth-cuts");
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
         if (cinemaBars > 0 || cinemaDof > 0) {
@@ -234,7 +241,9 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetAimMode(prefs.getInt("aim_mode", 0));
         NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
+        NativeInput.nativeSetQuickCycle(prefs.getBoolean("quick_cycle", true));
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetVirtualStylus(prefs.getInt("virtual_stylus", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
         {
             final String lang = prefs.getString("language", "auto");
@@ -261,14 +270,19 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
+        NativeInput.nativeSetScreenFilter(ScopedPrefs.getScreenFilter(prefs), ScopedPrefs.getFilterStrength(prefs));
+        NativeInput.nativeSetMasterVolume(ScopedPrefs.getMasterVolume(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
-            NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", false));
+            NativeInput.nativeSetFishingAssist(prefs.getBoolean("fishing_assist", false));
+            NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
+        NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", true));  // (both games)
         NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));  // (both games)
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
         NativeInput.nativeSetPromptStyle(ScopedPrefs.getPromptStyle(prefs));  // (both games)
@@ -458,6 +472,7 @@ public class NtrGameActivity extends SDLActivity {
     };
 
     private boolean overlayBackDown;  // (the Back press that closed the adventure menu: its release is kept too)
+    private boolean phoneBackDown;    // the phone's Back went down here: its release is a Back press
 
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
@@ -473,6 +488,18 @@ public class NtrGameActivity extends SDLActivity {
             }
         }
         final boolean controller = fromController(event);
+        // Any other Back of the phone's (its button or its gesture), for the same reason: onBackPressed() from here, on
+        // the release, as Android does. A controller's Back is a button of its own (Select on some), and a mouse's right
+        // button can come as Back: SDL's, as before.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !controller && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) phoneBackDown = true;
+            } else if (event.getAction() == KeyEvent.ACTION_UP && phoneBackDown) {
+                phoneBackDown = false;
+                if (!event.isCanceled()) onBackPressed();
+            }
+            return true;
+        }
         if (pad != null && event.getKeyCode() != KeyEvent.KEYCODE_BACK && controller) pad.hideForController();
         if (controller && menu != null) {
             final int key = event.getKeyCode();
@@ -482,6 +509,7 @@ public class NtrGameActivity extends SDLActivity {
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
                 startAlone = false;
+                NativeInput.nativeMenuChord();  // (the first of the two waits there: not the game's either)
                 if (menu.isOpen()) menu.close();
                 else menu.open();
                 // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which

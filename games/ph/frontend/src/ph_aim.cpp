@@ -11,6 +11,7 @@ namespace {
 constexpr uint32_t kItemManager = 0x027E0FB4;    // gItemManager (DTCM): ItemManager*
 constexpr uint32_t kPlayerControl = 0x027E0FB8;  // gPlayerControl (DTCM): PlayerControl*
 constexpr uint32_t kEquippedItem = 0x00;         // ItemManager::mEquippedItem (ItemFlag)
+constexpr uint32_t kItemOut = 0x08;              // ItemManager: the item out now, equipped or lent (-1: none)
 constexpr uint32_t kUsingEquipItem = 0x79;       // PlayerControl::mUsingEquipItem (bool)
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
@@ -18,7 +19,18 @@ bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
 int g_item = -1, g_using = -1;
 bool g_out = false;
 float g_ax = -1, g_ay = -1;
+// The seed wait (in context()): the ready edge's frames still to hold, whether this ready's seed is
+// settled, whether the context just built holds the pen up, and the item's being out on the frame before.
+constexpr uint64_t kAnchorFresh = 2;  // frames: in the field the hooks write Link's place every other frame or so
+constexpr int kSeedHold = 4;          // frames the pen waits for a fresh anchor before the stale one is used
+int g_seed_wait = 0;
+bool g_seed_settled = true, g_seed_hold = false, g_out_was = false;
 }  // namespace
+
+bool bow_in_hand(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t im = peek32(kItemManager);
+    return guest(im) && peek32(im + kItemOut) == uint32_t(kBow);
+}
 
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free) {
     ntr::AimCtx c;
@@ -36,10 +48,14 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     c.origin_x = 128, c.origin_y = 96;
     if (!ph::padhooks::link_facing(c.facing_x, c.facing_y)) c.facing_x = 0, c.facing_y = -1;
     // The temple's hall: L and R are the floor picker's (ph_temple.hpp).
-    if (!c.item_out || !ph::temple::picker_text().empty()) return c;
+    if (!c.item_out) g_out_was = false, g_seed_wait = 0, g_seed_settled = true;
+    if (!c.item_out || !ph::temple::picker_text().empty()) {
+        g_seed_hold = false;
+        return c;
+    }
     c.profile = profile_of(c.item);
     switch (c.item) {
-        case kBow: c.radius_px = 48, c.range_px = 96; break;
+        case kBow: c.radius_px = 48, c.range_px = 96, c.stand = true; break;
         case kBombBag: c.radius_px = 24, c.range_px = 72, c.throws = true; break;
         case kBoomerang: c.range_px = 128; break;
         case kBombchuBag: c.range_px = 128, c.max_step = 4; break;  // (its path: points 1 unit apart at least)
@@ -48,10 +64,36 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
         case kShovel: c.range_px = 24; break;
         default: break;
     }
+    // A Path stroke's first point is this anchor, taken exactly as it lies on the press frame
+    // (item_aim.cpp), and the cache behind it is written only while Button actions' hooks run - never
+    // while the pointer is up (a menu, the map, a conversation). So at the moment an item comes out the
+    // anchor can be a place Link has long left, and the draw runs from there: the up-left first leg a
+    // player reported, whose held-direction case drew clean because walking Link first refreshes the
+    // cache. While the anchor is older than the hooks' cadence the pen is held up (seed_hold(): the
+    // caller skips the aim step, so the pointer stays down and the hooks run) until a fresh one lands -
+    // a frame or two in the field. The wait is bounded: if none lands, the stale anchor is used, exactly
+    // as before, rather than the press being swallowed. It arms only at the ready edge and settles for
+    // the whole ready, so a stroke already drawing is never held.
+    if (c.profile == ntr::AimProfile::Path) {
+        const bool fresh = c.anchor_valid && ph::padhooks::link_anchor_age() <= kAnchorFresh;
+        if (!g_out_was) g_seed_settled = false, g_seed_wait = fresh ? 0 : kSeedHold;  // (the ready edge)
+        if (!g_seed_settled) {
+            if (fresh) g_seed_settled = true, g_seed_wait = 0, g_seed_hold = false;
+            else if (g_seed_wait > 0) g_seed_hold = true, g_seed_settled = --g_seed_wait == 0;
+            else g_seed_settled = true, g_seed_hold = false;
+        } else {
+            g_seed_hold = false;
+        }
+        g_out_was = true;
+    } else {
+        g_seed_hold = false, g_seed_settled = true, g_seed_wait = 0;
+    }
     return c;
 }
 
 bool using_item() { return g_using > 0; }
+
+bool seed_hold() { return g_seed_hold; }
 
 std::string debug_text() {
     char b[160];

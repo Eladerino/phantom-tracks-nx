@@ -10,6 +10,7 @@
 #include "font8x8_ext_latin.h"
 #include "frontend/glad/glad.h"  // (melonDS's GL loader, which the runtime's GPU renderer uses too)
 #include "hd_layout.hpp"
+#include "screen_filter_glsl.hpp"
 #include "stb_truetype.h"
 #include "ui_text.hpp"
 #if defined(__ANDROID__) || defined(NTR_GLES_TEST)
@@ -22,7 +23,7 @@ namespace {
 // The shaders' first lines: desktop GLSL 3.30, or GLSL ES 3.00 on the phone.
 #ifdef __ANDROID__
 constexpr bool kEs = true;
-const char* kHeader = "#version 300 es\nprecision highp float;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\n";
+const char* kHeader = "#version 300 es\nprecision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DArray;\n";
 #else
 constexpr bool kEs = false;
 const char* kHeader = "#version 330 core\n";
@@ -45,7 +46,8 @@ void main() {
 // uMode 0: a DS screen (a layer of the screens' array texture); 1: a filled box; 2: text (the font's coverage);
 // 3: a box with rounded corners (uRect x, y, w, h in window pixels, uRadius; uBorder > 0: its outline only), its edge
 // smoothed; 4: a picture (uImage, RGBA), uColor.a over its own alpha; 5: a layer job's picture (Frame::layer) or a
-// CPU-made one (image()), its alpha kept, times uColor.
+// CPU-made one (image()), its alpha kept, times uColor; 6: soft shadow around uRect (x0, y0, x1, y1), reach uRadius;
+// 7: a ROM sprite (uImage, RGBA): in its colours (alpha uBorder), or as a silhouette in uColor (uRadius > 0.5).
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
@@ -62,6 +64,7 @@ uniform vec4 uRect;
 uniform float uRadius;
 uniform float uBorder;
 uniform float uFade;
+uniform vec2 uView;  // (the vertex shader's: window size, for uMode 6's gl_FragCoord flip)
 void main() {
     if (uMode == 0) {
         vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
@@ -83,6 +86,16 @@ void main() {
     else if (uMode == 5) {
         vec4 c = texture(uTex, vec3(vUV, 0.0));
         oColor = (uSwap == 1 ? c.bgra : c) * uColor;
+    }
+    else if (uMode == 6) {
+        vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
+        vec2 d = max(uRect.xy - px, px - uRect.zw);
+        float dist = length(max(d, 0.0));
+        oColor = vec4(uColor.rgb, uColor.a * (1.0 - smoothstep(0.0, uRadius, dist)));
+    }
+    else if (uMode == 7) {
+        vec4 t = texture(uImage, vUV);
+        oColor = uRadius > 0.5 ? vec4(uColor.rgb, uColor.a * t.a) : vec4(t.rgb, t.a * uBorder);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
     oColor.a *= uFade;
@@ -252,6 +265,9 @@ void GlPresenter::shutdown() {
     for (unsigned& t : ui_image_tex_)
         if (t) glDeleteTextures(1, &t), t = 0;
     if (label_tex_) glDeleteTextures(1, &label_tex_);
+    if (sprite_tex_) glDeleteTextures(1, &sprite_tex_), sprite_tex_ = 0, sprite_w_ = sprite_h_ = 0;
+    if (rom_font_tex_) glDeleteTextures(1, &rom_font_tex_), rom_font_tex_ = 0;
+    rom_font_ = RomFont{};
     for (int i = 0; i < kImageSlots; i++)
         if (image_tex_[i]) glDeleteTextures(1, &image_tex_[i]), image_tex_[i] = 0, image_w_[i] = image_h_[i] = 0;
     label_tex_ = 0;
@@ -260,6 +276,10 @@ void GlPresenter::shutdown() {
     hd_glyphs_.clear();
     glDeleteBuffers(1, &vbo_);
     glDeleteVertexArrays(1, &vao_);
+    for (FilterProgram& fp : filter_programs_) {
+        if (fp.program) glDeleteProgram(fp.program);
+        fp = FilterProgram{};
+    }
     glDeleteProgram(program_);
     SDL_GL_MakeCurrent(window_, nullptr);
     SDL_GL_DestroyContext(context_);
@@ -270,6 +290,7 @@ void GlPresenter::shutdown() {
 void GlPresenter::begin(int width, int height) { begin_to(0, width, height); }
 
 void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
+    offscreen_ = framebuffer != 0;
     width_ = width > 0 ? width : 1;
     height_ = height > 0 ? height : 1;
     if (!max_texture_) glGetIntegerv(GL_MAX_TEXTURE_SIZE, &max_texture_);
@@ -298,14 +319,25 @@ void GlPresenter::begin_to(unsigned framebuffer, int width, int height) {
 
 void GlPresenter::ui_layer(float alpha, float dy) {
     shift_ = dy;
-    glUniform1f(u_fade_, std::clamp(alpha, 0.0f, 1.0f));
+    fade_ = std::clamp(alpha, 0.0f, 1.0f);
+    glUniform1f(u_fade_, fade_);
     glUniform1f(u_shift_, dy);
 }
 
-void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1) {
+void GlPresenter::quad(const Rect& r, float u0, float v0, float u1, float v1, float angle) {
     const float x0 = r.x, y0 = r.y, x1 = r.x + r.w, y1 = r.y + r.h;
-    const float v[24] = {x0, y0, u0, v0, x1, y0, u1, v0, x1, y1, u1, v1,
-                         x0, y0, u0, v0, x1, y1, u1, v1, x0, y1, u0, v1};
+    float v[24] = {x0, y0, u0, v0, x1, y0, u1, v0, x1, y1, u1, v1,
+                   x0, y0, u0, v0, x1, y1, u1, v1, x0, y1, u0, v1};
+    if (angle != 0.0f) {
+        const float cx = (x0 + x1) * 0.5f, cy = (y0 + y1) * 0.5f, c = std::cos(angle), s = std::sin(angle);
+        for (int i = 0; i < 24; i += 4) {
+            const float dx = v[i] - cx, dy = v[i + 1] - cy;
+            v[i] = cx + dx * c - dy * s;
+            v[i + 1] = cy + dx * s + dy * c;
+        }
+    }
+    if (over_bend_ > 0.0f)
+        for (int i = 0; i < 24; i += 4) unbend_point(over_, over_bend_, v[i], v[i + 1]);
     glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof v, v);
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
@@ -377,10 +409,106 @@ bool GlPresenter::keep_screen(const ntr::Frame& frame, int layer, bool held) {
     return true;
 }
 
+const GlPresenter::FilterProgram* GlPresenter::ensure_filter_program(ScreenFilter filter) {
+    const int idx = int(filter);
+    if (idx <= 0 || idx >= kScreenFilterCount) return nullptr;
+    FilterProgram& fp = filter_programs_[idx];
+    if (fp.tried) return fp.program ? &fp : nullptr;
+    fp.tried = true;
+    const char* body = screen_filter_fragment_source(filter);
+    if (!body) return nullptr;
+    const std::string frag_src = std::string(detail::kFilterCommon) + body;
+    std::string err;
+    const unsigned vs = compile(GL_VERTEX_SHADER, kVertex, err);
+    const unsigned fs = vs ? compile(GL_FRAGMENT_SHADER, frag_src.c_str(), err) : 0;
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        std::fprintf(stderr, "screen_filter: compile %s failed: %s\n", screen_filter_key(filter), err.c_str());
+        return nullptr;
+    }
+    const unsigned prog = glCreateProgram();
+    glAttachShader(prog, vs);
+    glAttachShader(prog, fs);
+    glLinkProgram(prog);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    int ok = 0;
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[512] = {};
+        glGetProgramInfoLog(prog, sizeof log, nullptr, log);
+        std::fprintf(stderr, "screen_filter: link %s failed: %s\n", screen_filter_key(filter), log);
+        glDeleteProgram(prog);
+        return nullptr;
+    }
+    fp.program = prog;
+    fp.u_view = glGetUniformLocation(prog, "uView");
+    fp.u_shift = glGetUniformLocation(prog, "uShift");
+    fp.u_tex = glGetUniformLocation(prog, "uTex");
+    fp.u_layer = glGetUniformLocation(prog, "uLayer");
+    fp.u_swap = glGetUniformLocation(prog, "uSwap");
+    fp.u_fade = glGetUniformLocation(prog, "uFade");
+    fp.u_src = glGetUniformLocation(prog, "uSrc");
+    fp.u_grid = glGetUniformLocation(prog, "uGrid");
+    fp.u_dst = glGetUniformLocation(prog, "uDst");
+    fp.u_opts = glGetUniformLocation(prog, "uOpts");
+    fp.u_crop = glGetUniformLocation(prog, "uCrop");
+    fp.u_tex_info = glGetUniformLocation(prog, "uTexInfo");
+    return &fp;
+}
+
+float GlPresenter::screen_bend() {
+    if (offscreen_ || flat_ || screen_filter_ != ScreenFilter::CrtPlus || filter_strength_ <= 0.0f) return 0.0f;
+    return ensure_filter_program(screen_filter_) ? filter_strength_ : 0.0f;
+}
+
+bool GlPresenter::draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
+                                       int grid_w, int grid_h, float layer_idx, int swap) {
+    if (offscreen_ || screen_filter_ == ScreenFilter::None) return false;
+    if (screen_filter_has_strength(screen_filter_) && filter_strength_ <= 0.0f) return false;
+    const FilterProgram* fp = ensure_filter_program(screen_filter_);
+    if (!fp) return false;
+
+    const int filter_mode = screen_filter_uses_nearest(screen_filter_) ? GL_NEAREST : GL_LINEAR;
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, filter_mode);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, filter_mode);
+
+    const float span_u = std::max(1e-6f, std::abs(u1 - u0));
+    const float span_v = std::max(1e-6f, std::abs(v1 - v0));
+    const float vis_w = std::max(1.0f, float(tex_w) * span_u);
+    const float vis_h = std::max(1.0f, float(tex_h) * span_v);
+    const float ds_w = std::max(1.0f, float(grid_w) * span_u);
+    const float ds_h = std::max(1.0f, float(grid_h) * span_v);
+    const float dst_w = std::max(1.0f, where.w);
+    const float dst_h = std::max(1.0f, where.h);
+
+    glUseProgram(fp->program);
+    glUniform2f(fp->u_view, float(width_), float(height_));
+    glUniform1f(fp->u_shift, shift_);
+    glUniform1i(fp->u_tex, 0);
+    glUniform1f(fp->u_layer, layer_idx);
+    glUniform1i(fp->u_swap, swap);
+    glUniform1f(fp->u_fade, fade_);
+    glUniform4f(fp->u_src, vis_w, vis_h, 1.0f / vis_w, 1.0f / vis_h);
+    glUniform4f(fp->u_grid, ds_w, ds_h, 1.0f / ds_w, 1.0f / ds_h);
+    glUniform4f(fp->u_dst, dst_w, dst_h, 1.0f / dst_w, 1.0f / dst_h);
+    glUniform4f(fp->u_opts, filter_strength_, 0.0f, 0.0f, 0.0f);
+    glUniform4f(fp->u_crop, u0, v0, span_u, span_v);
+    glUniform4f(fp->u_tex_info, float(tex_w), float(tex_h), 0.0f, 0.0f);
+
+    glDisable(GL_BLEND);
+    quad(where, u0, v0, u1, v1);
+    glEnable(GL_BLEND);
+    glUseProgram(program_);
+    return true;
+}
+
 bool GlPresenter::kept_screen(const Rect& where, bool smooth, float u0, float v0, float u1, float v1) {
     if (!kept_tex_) return false;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, kept_tex_);
+    if (draw_screen_filtered(where, u0, v0, u1, v1, kept_w_, kept_h_, 256, 192, 0.0f, 0)) return true;
     const int f = smooth ? GL_LINEAR : GL_NEAREST;
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
     glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
@@ -397,20 +525,25 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
                          float v0, float v1, float c0, float c1) {
     glActiveTexture(GL_TEXTURE0);
     const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    int tex_w = 256, tex_h = 192, ds_w = 256;
     if (from_held) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, held_tex_[layer]);
+        tex_w = held_w_ > 0 ? held_w_ : 256;
+        tex_h = held_h_ > 0 ? held_h_ : 192;
+        ds_w = 256 + 2 * std::max(0, frame.wide_extra);
     } else if (frame.top && frame.bottom) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, soft_tex_);
         glTexSubImage3D(GL_TEXTURE_2D_ARRAY, 0, 0, 0, layer, 256, 192, 1, kEs ? GL_RGBA : GL_BGRA, GL_UNSIGNED_BYTE,
                         layer == 0 ? frame.top : frame.bottom);
     } else if (frame.gl_texture) {
         glBindTexture(GL_TEXTURE_2D_ARRAY, frame.gl_texture);
+        const int sc = std::max(1, frame.scale);
+        ds_w = 256 + 2 * std::max(0, frame.wide_extra);
+        tex_w = ds_w * sc;
+        tex_h = 192 * sc;
     } else {
         return;
     }
-    const int f = smooth ? GL_LINEAR : GL_NEAREST;
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
-    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
     // A widened picture (the GPU renderer's wide_extra) has the screen's 256 pixels in the middle; the wide screen
     // itself is shown whole when asked for (widescreen).
     float u0 = 0, u1 = 1;
@@ -424,9 +557,15 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
         u1 = u0 + span * c1;
         u0 = u0 + span * c0;
     }
+    const float layer_idx = from_held ? 0.0f : float(layer);
+    const int swap = kEs && frame.top && frame.bottom ? 1 : 0;
+    if (draw_screen_filtered(where, u0, v0, u1, v1, tex_w, tex_h, ds_w, 192, layer_idx, swap)) return;
+    const int f = smooth ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, f);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, f);
     glUniform1i(u_mode_, 0);
-    glUniform1f(u_layer_, from_held ? 0.0f : float(layer));
-    glUniform1i(u_swap_, kEs && frame.top && frame.bottom ? 1 : 0);
+    glUniform1f(u_layer_, layer_idx);
+    glUniform1i(u_swap_, swap);
     glDisable(GL_BLEND);
     quad(where, u0, v0, u1, v1);
     glEnable(GL_BLEND);
@@ -574,7 +713,10 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     // Calibrate capital height to 9.2 DS pixels (for a 16-DS-px cell).
     constexpr float kCapDsPx = 9.2f;
     const float target_cap_px = std::clamp(std::round(kCapDsPx * sy), 16.0f, 96.0f);
-    if (!hd_font_tex_ || std::fabs(target_cap_px - hd_atlas_px_) > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
+    // The atlas only grows: its glyphs are scaled to the place drawn, so a bigger atlas draws a small place
+    // (the Single minimap) well, where shrinking it there and growing it back for the main screen would
+    // rebuild it twice a frame.
+    if (!hd_font_tex_ || target_cap_px - hd_atlas_px_ > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
         reset_hd_atlas(target_cap_px);
     }
 
@@ -587,6 +729,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
     const int sc_h = std::clamp(int(std::ceil(cr.h)), 0, height_ - sc_y);
     glEnable(GL_SCISSOR_TEST);
     glScissor(sc_x, sc_y, sc_w, sc_h);
+    const BentOver bent(*this, cr);
 
     glUniform1i(u_mode_, 2);
     glActiveTexture(GL_TEXTURE1);
@@ -631,6 +774,7 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
 
     for (size_t k = 0; k < count; ++k) {
         const HdGlyph& g = hd_scratch_[k];
+        if (g.ds_drawn) continue;  // (its DS pixels are in the picture; recorded for the subtitles alone)
         const HdAtlasGlyph* ag = get_hd_glyph(g.codepoint);
         if (!ag || ag->empty) continue;
         const float ds_y = g.ds_y;
@@ -683,7 +827,7 @@ void GlPresenter::draw_top_subtitles_on_bottom(const Rect& where, int wide_extra
 
     // Ensure the HD font atlas is sized for the current window scale before measuring glyphs
     const float target_cap_px = std::clamp(std::round(kCapDsPx * sy), 14.0f, 76.0f);
-    if (!hd_font_tex_ || std::fabs(target_cap_px - hd_atlas_px_) > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
+    if (!hd_font_tex_ || target_cap_px - hd_atlas_px_ > std::max(3.0f, hd_atlas_px_ * 0.15f)) {
         reset_hd_atlas(target_cap_px);
     }
 
@@ -793,6 +937,100 @@ void GlPresenter::fill(const Rect& where, uint32_t argb) {
     glUniform1i(u_mode_, 1);
     set_color(u_color_, argb);
     quad(where, 0, 0, 0, 0);
+}
+
+void GlPresenter::soft_shadow(const Rect& box, float reach, uint32_t argb) {
+    glUniform1i(u_mode_, 6);
+    set_color(u_color_, argb);
+    glUniform4f(u_rect_, box.x, box.y, box.x + box.w, box.y + box.h);
+    glUniform1f(u_radius_, reach);
+    quad({box.x - reach, box.y - reach, box.w + 2.0f * reach, box.h + 2.0f * reach}, 0, 0, 1, 1);
+}
+
+void GlPresenter::set_sprite_atlas(const SpriteAtlas& atlas) {
+    if (atlas.width <= 0 || atlas.height <= 0) return;
+    if (!sprite_tex_) glGenTextures(1, &sprite_tex_);
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, sprite_tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, atlas.width, atlas.height, 0, GL_RGBA, GL_UNSIGNED_BYTE, atlas.rgba.data());
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glActiveTexture(GL_TEXTURE0);
+    sprite_w_ = atlas.width, sprite_h_ = atlas.height;
+}
+
+void GlPresenter::update_sprite(const SpriteRect& r, const uint32_t* rgba) {
+    if (!sprite_tex_ || r.w <= 0 || !rgba) return;
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, sprite_tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, r.x, r.y, r.w, r.h, GL_RGBA, GL_UNSIGNED_BYTE, rgba);
+    glActiveTexture(GL_TEXTURE0);
+}
+
+void GlPresenter::sprite(const SpriteRect& src, const Rect& dst, bool silhouette, uint32_t silhouette_argb, float alpha,
+                         float angle) {
+    if (!sprite_tex_ || src.w <= 0) return;
+    glActiveTexture(GL_TEXTURE2);
+    glBindTexture(GL_TEXTURE_2D, sprite_tex_);
+    glActiveTexture(GL_TEXTURE0);
+    glUniform1i(u_mode_, 7);
+    set_color(u_color_, silhouette_argb);
+    glUniform1f(u_radius_, silhouette ? 1.0f : 0.0f);
+    glUniform1f(u_border_, alpha);
+    const float sw = float(sprite_w_), sh = float(sprite_h_);
+    quad(dst, float(src.x) / sw, float(src.y) / sh, float(src.x + src.w) / sw, float(src.y + src.h) / sh, angle);
+}
+
+void GlPresenter::set_rom_font(const RomFont& font) {
+    if (!font.ok()) return;
+    if (!rom_font_tex_) glGenTextures(1, &rom_font_tex_);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, rom_font_tex_);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_R8, font.atlas_w, font.atlas_h, 0, GL_RED, GL_UNSIGNED_BYTE, font.coverage.data());
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 4);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glActiveTexture(GL_TEXTURE0);
+    rom_font_ = font;
+    rom_font_.coverage.assign(1, 0);
+}
+
+float GlPresenter::rom_text_width(float scale, const std::string& s) const {
+    if (!rom_font_tex_) return 10.0f * scale * float(s.size());
+    float w = 0;
+    for (const unsigned char c : s) {
+        const RomFont::Glyph& g = rom_font_.glyph[c];
+        w += float(g.ok ? g.advance : rom_font_.cell_w / 2) * scale;
+    }
+    return w;
+}
+
+float GlPresenter::rom_text(float x, float y, float scale, const std::string& s, uint32_t argb) {
+    if (!rom_font_tex_) return text(x, y + 3.0f * scale, 10.0f * scale, s, argb);
+    glUniform1i(u_mode_, 2);
+    set_color(u_color_, argb);
+    glActiveTexture(GL_TEXTURE1);
+    glBindTexture(GL_TEXTURE_2D, rom_font_tex_);
+    glActiveTexture(GL_TEXTURE0);
+    const float aw = float(rom_font_.atlas_w), ah = float(rom_font_.atlas_h);
+    float cx = x;
+    for (const unsigned char c : s) {
+        const RomFont::Glyph& g = rom_font_.glyph[c];
+        if (g.ok && g.width > 0) {
+            const float u0 = float(rom_font_.cell_x(c)), v0 = float(rom_font_.cell_y(c));
+            quad({cx + float(g.left) * scale, y, float(g.width) * scale, float(rom_font_.cell_h) * scale}, u0 / aw, v0 / ah,
+                 (u0 + float(g.width)) / aw, (v0 + float(rom_font_.cell_h)) / ah);
+        }
+        cx += float(g.ok ? g.advance : rom_font_.cell_w / 2) * scale;
+    }
+    return cx - x;
 }
 
 const GlPresenter::LabelGlyph* GlPresenter::get_label_glyph(uint32_t codepoint) {

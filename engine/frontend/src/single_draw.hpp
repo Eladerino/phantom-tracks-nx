@@ -24,6 +24,7 @@ inline void hd_text_rows(int layer, int* first, int* last) {
     game::hd_text_draw_list(layer, glyphs);
     *first = *last = -1;
     for (const HdGlyph& g : glyphs) {
+        if (g.ds_drawn) continue;  // (in the picture, so the finder sees its rows there)
         const int top = int(g.ds_y) + 2, bottom = int(g.ds_y + g.baseline);
         *first = *first < 0 ? top : std::min(*first, top);
         *last = std::max(*last, bottom);
@@ -80,6 +81,59 @@ inline bool draw_message_box(GlPresenter& gl, const Frame& frame, const LayerJob
     return true;
 }
 
+// Top text on touch: the top screen without its sprites (its backgrounds and backdrop), asked for while the
+// setting is on. The white speech bubble and the text canvas are sprites, so drawing this picture over a
+// dialogue box's place leaves what the box was covering, and nothing else on the screen changes.
+inline LayerJob top_without_sprites(const Frame& frame) {
+    return LayerJob{engine_of_screen(0, frame.wide_layer), uint8_t(LayerJob::ALL & ~LayerJob::OBJ), true, false,
+                    false};
+}
+
+// The top screen's dialogue boxes taken out of a picture of it already drawn at `whole` (where its whole
+// 256 x 192 is, widescreen sides not counted), kept to `clip` when given: their words are the subtitles on the
+// touch screen, so the now-empty white box does not stay on the minimap (a warning at sea, a talk on the train).
+// Only boxes dialogue_boxes() names, and only with that layer picture in hand (the software renderer, or the
+// first frame: false, and the caller letters the box instead of leaving it empty). True: a box was taken out,
+// so the caller does not letter that screen's text there either.
+inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect& whole, bool smooth,
+                                 const Rect* clip = nullptr) {
+    // The canvases, not the letters: a bubble is drawn before its first letters and stands empty between
+    // pages, and finding it by its glyphs let it show for those frames.
+    static thread_local std::vector<TextBox> canvases;
+    canvases.clear();
+    game::text_boxes(0, canvases);
+    std::vector<DialogueBox> boxes = dialogue_boxes(canvases);
+    // (and the bubble's own sprites: it fades in before its canvas is made, and goes a frame after it)
+    if (TextBox b; game::top_speech_bubble(b)) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
+    const int index = boxes.empty() ? -1 : find_layer(frame, top_without_sprites(frame));
+    // (a layer picture is made before the screen's fade: in a fade it would stand out, so the box is lettered)
+    if (index < 0 || whole.w <= 0 || whole.h <= 0 || master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f)
+        return false;
+    if (clip) gl.clip(clip);
+    const GlPresenter::BentOver bent(gl, clip ? *clip : whole);
+    for (const DialogueBox& b : boxes) {
+        const Rect r{whole.x + b.x0 / 256.0f * whole.w, whole.y + b.y0 / 192.0f * whole.h,
+                     (b.x1 - b.x0) / 256.0f * whole.w, (b.y1 - b.y0) / 192.0f * whole.h};
+        gl.layer(frame, index, r, smooth, false, b.x0 / 256.0f, b.y0 / 192.0f, b.x1 / 256.0f, b.y1 / 192.0f);
+    }
+    if (clip) gl.clip(nullptr);
+    return true;
+}
+
+// The Single layout's minimap: the top screen's map (without its parchment margin), framed, at `r`, with that
+// screen's HD text placed on the whole screen and kept to the part shown (single_map_screen_rect). `subtitles`:
+// its dialogue is on the touch screen, so its white box is taken out of the minimap (hide_relocated_boxes) and
+// not lettered there; without that picture the box is lettered rather than left empty.
+inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool subtitles) {
+    const float b = std::max(2.0f, r.h * 0.025f);
+    gl.fill({r.x - b - 1, r.y - b - 1, r.w + 2 * b + 2, r.h + 2 * b + 2}, 0xC0000000);
+    gl.fill({r.x - b, r.y - b, r.w + 2 * b, r.h + 2 * b}, 0xFFD8C8A0);
+    gl.screen(frame, 0, r, true, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1);
+    const Rect whole = single_map_screen_rect(r);
+    if (!(subtitles && hide_relocated_boxes(gl, frame, whole, true, &r)))
+        gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
+}
+
 // A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)
 // and what it does; a button's icon (button_icons.hpp) is drawn as it is, without the keycap. Returns the width (with
 // `draw` false, only that).
@@ -113,7 +167,7 @@ inline float hint_pill(GlPresenter& gl, float x, float y, float h, const std::st
 
 // The controls the key hints name (the window's thread works them out, as the title's Start): "" for none (touch:
 // the hint is tapped). `act`: the A button's name with Button actions (the action prompt's "Space Read"). `zelda`:
-// Spirit Tracks' Phantom Zelda key, with a controller its D-pad up too ("R/D-Up"). With Button icons each is its icon.
+// Spirit Tracks' Phantom Zelda key, with a controller its LT too ("R/LT"). With Button icons each is its icon.
 struct HintKeys {
     std::string map, hide, act, back, zelda;
     std::string place;  // (not the Single layout's: the minimap's edit mode, its whole line, minimap_draw.hpp)
@@ -177,7 +231,8 @@ public:
         }
     }
 
-    // Once a game frame: whether the pictures this frame brought are a menu board / the file select (his tests).
+    // Once a game frame: whether the pictures this frame brought are a menu board / the file select (his tests). A frame
+    // that brought none (the GPU is behind) changes nothing.
     void judge(const Frame& f, bool count_game_frame) {
         if (!count_game_frame) return;
         if (!menu_ok_) {
@@ -186,11 +241,17 @@ public:
             int w[6] = {};
             const uint32_t* px[6];
             const LayerJob jobs[6] = {a2d_, mb_[0], mb_[1], mc_[0], mc_[1], mobj_};
-            bool all = true;
-            for (int i = 0; i < 6; i++) all = (px[i] = find_layer_pixels(f, jobs[i], &w[i])) != nullptr && all;
+            bool all = true, fresh = false;
+            for (int i = 0; i < 6; i++) {
+                const Frame::LayerPicture* p = find_layer_read(f, jobs[i]);
+                px[i] = p ? p->pixels : nullptr;
+                w[i] = p ? p->pixels_width : 0;
+                all = p && all;
+                fresh = (p && p->pixels_new) || fresh;
+            }
             if (!all) {
                 board_seen_.skip();
-            } else {
+            } else if (fresh) {
                 const bool seen = coverage_pct(px[0], w[0], 2) > 70 && coverage_pct(px[1], w[1], 4) >= 95 &&
                                   coverage_pct(px[2], w[2], 4) >= 95;
                 board_seen_.frame(seen);
@@ -205,13 +266,13 @@ public:
         if (!fs_ok_) {
             fs_seen_.reset();
         } else {
-            int bw = 0, tw = 0;
-            const uint32_t* bg = find_layer_pixels(f, fsbg_, &bw);
+            int tw = 0;
+            const Frame::LayerPicture* bg = find_layer_read(f, fsbg_);
             const uint32_t* top = find_layer_pixels(f, fstop_, &tw);
             if (!bg) {
                 fs_seen_.skip();
-            } else {
-                fs_seen_.frame(coverage_pct(bg, bw, 4, true, true) >= 94);  // (his: 15/16 of it opaque)
+            } else if (bg->pixels_new) {
+                fs_seen_.frame(coverage_pct(bg->pixels, bg->pixels_width, 4, true, true) >= 94);  // (his: 15/16 of it opaque)
             }
             if (top) logo_ok_ = content_box(top, tw, &logo_[0], &logo_[1], &logo_[2], &logo_[3]);
         }
@@ -507,28 +568,25 @@ public:
         on_ = true;
         for (const LayerJob& j : {k3d_, k2d_[0], k2d_[1]}) wants.add(j);
     }
-    // Once a game frame: keeps each screen's 2D from the pictures this frame brought (from the frame before, when engine
-    // A was on screen `wide_layer_before`).
-    void judge(const Frame& f, int wide_layer_before, bool count_game_frame) {
+    // Once a game frame: keeps each screen's 2D from the pictures this frame brought (of the frame before or an older
+    // one: each says which screen engine A was on then, and the HUD's moves).
+    void judge(const Frame& f, bool count_game_frame) {
         if (!on_ || !count_game_frame) return;
         for (int e = 0; e < 2; e++) {
-            int w = 0;
-            if (const uint32_t* px = find_layer_pixels(f, k2d_[e], &w)) {
-                held_.keep(e, wide_layer_before, px, w);
-                if (e == 0 && wide_layer_before == 1) {  // (the touch screen's HUD: where its pixels are, its moves)
-                    hud_.opaque.resize(size_t(w) * 192u);
-                    for (size_t i = 0; i < hud_.opaque.size(); i++) hud_.opaque[i] = (px[i] >> 24) != 0;
-                    hud_.width = w;
-                    hud_.moves = moves_before_;
-                    hud_.moves_count = moves_before_count_;
-                }
+            const Frame::LayerPicture* p = find_layer_read(f, k2d_[e]);
+            if (!p || !p->pixels_new || !p->from) continue;
+            const int w = p->pixels_width;
+            held_.keep(e, p->from->wide_layer, p->pixels, w);
+            if (e != 0 || p->from->wide_layer != 1) continue;
+            // (the touch screen's HUD: where its pixels are, its moves)
+            hud_.opaque.resize(size_t(w) * 192u);
+            for (size_t i = 0; i < hud_.opaque.size(); i++) hud_.opaque[i] = (p->pixels[i] >> 24) != 0;
+            hud_.width = w;
+            hud_.moves_count = std::min(p->from->hud_moves, int(hud_.moves.size()));
+            for (int i = 0; i < hud_.moves_count; i++) {
+                const auto& m = p->from->hud_move[i];
+                hud_.moves[size_t(i)] = {m.x0, m.y0, m.x1, m.y1, m.dx};
             }
-        }
-        // (the pictures read back are a frame old: the HUD's moves kept for the next frame's)
-        moves_before_count_ = std::min(f.hud_moves, int(moves_before_.size()));
-        for (int i = 0; i < moves_before_count_; i++) {
-            const auto& m = f.hud_move[i];
-            moves_before_[size_t(i)] = {m.x0, m.y0, m.x1, m.y1, m.dx};
         }
     }
     // Another scene drawn this frame: the image slots may hold its pictures, so the kept ones are uploaded again.
@@ -576,8 +634,6 @@ private:
     bool on_ = false;
     HeldScreens2D held_;
     OneCameraHud hud_;  // (the touch screen's HUD as kept: its pixels and moves; `where` set when drawn)
-    std::array<HudMove, 32> moves_before_{};
-    int moves_before_count_ = 0;
     // The 3D (engine A's BG0, its backdrop where it is clear) and each engine's 2D without bitmaps, read back.
     const LayerJob k3d_{0, LayerJob::BG0, true, false, false};
     const LayerJob k2d_[2] = {

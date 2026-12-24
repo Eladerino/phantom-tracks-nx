@@ -4,7 +4,7 @@
 // the matrix (NitroSystem's: rows of right, up, back, then the position in camera space, Q12) and the easing are here.
 //
 // Ported from LinkFarore's PH-PC-Recomp (commit 4797c2a): runtime/src/assist.c free_cam_frame and the orbit in
-// hle_camera_update. Pure: no game memory (engine/tests/test_free_camera.cpp, games/ph/tests/test_freecam.cpp).
+// hle_camera_update. Pure: no game memory (games/ph/tests/test_freecam.cpp).
 #pragma once
 
 #include <cmath>
@@ -13,8 +13,8 @@
 namespace ntr::freecam {
 
 // A camera swung round its look-at point `l` from `p`: by `yaw` radians and, for `h` -1 (lower, closer) .. 1 (higher,
-// farther), lowered or raised. Fills the new position and the camera's 4x3 matrix (Q12, row-major as the games keep
-// it: PH's camera at +0x1C, ST's at +0x58). False when it is not a camera looking down at the field (then nothing is changed).
+// farther), lowered or raised. Fills the new position and the camera's 4x3 matrix (Q12, row-major as the game keeps
+// it at +0x1C). False when it is not a camera looking down at the field (then nothing is changed).
 bool orbit(const float p[3], const float l[3], float yaw, float h, float out_p[3], int32_t out_m[12]);
 
 // A turn of the camera (radians) as the game's angles have it (0x10000 a turn).
@@ -35,6 +35,11 @@ inline void stick_dead_zone(float& x, float& y) {
     x *= k, y *= k;
 }
 
+// How far the free camera may go where Link is: the turn either way (radians) and the lowest height (-1..0).
+struct Limits {
+    float yaw = 3.14159265f, h_lo = -1.0f;
+};
+
 // The player's angle and the weight it is applied with, stepped once a frame on the game thread.
 class FreeCam {
 public:
@@ -43,7 +48,10 @@ public:
     // camera's controller now (+0x160), noted when steering: another controller (a cutscene's) is left alone. Play has
     // more than one and changes between them while Link is busy, a throw say: each one noted since the last `scene`
     // (a cutscene or a conversation) is play's, and so is the one for an item held ready.
-    void frame(bool enabled, bool live, bool steer, float stick_x, float stick_y, uint32_t ctrl, bool scene = false);
+    // `limits`: where it may go here (each game says): the stick stops at them, and an angle past them (from outside)
+    // eases back inside.
+    void frame(bool enabled, bool live, bool steer, float stick_x, float stick_y, uint32_t ctrl, bool scene = false,
+               Limits limits = {});
     float weight() const { return w_; }
     float yaw() const { return yaw_; }
     float height() const { return h_; }
@@ -60,6 +68,8 @@ public:
         *this = FreeCam();
         item_ctrl_ = item;
     }
+    // A scripted test's view (main.cpp's `camera` step): turned by `yaw` and at height `h` (-1..1).
+    void set_view(float yaw, float h) { yaw_ = yaw, h_ = h < -1 ? -1 : h > 1 ? 1 : h; }
 
 private:
     float yaw_ = 0, h_ = 0, w_ = 0;
@@ -103,7 +113,7 @@ inline bool orbit(const float p_in[3], const float l[3], float yaw, float h, flo
 }
 
 inline void FreeCam::frame(bool enabled, bool live, bool steer, float stick_x, float stick_y, uint32_t ctrl,
-                           bool scene) {
+                           bool scene, Limits limits) {
     if (!enabled) {
         reset();
         return;
@@ -114,12 +124,22 @@ inline void FreeCam::frame(bool enabled, bool live, bool steer, float stick_x, f
         ctrl_ = ctrl, have_ctrl_ = true;
         if (ctrl < 32) seen_ |= 1u << ctrl;
         stick_dead_zone(stick_x, stick_y);
+        const float yaw0 = yaw_, h0 = h_;
         yaw_ -= stick_x * 0.045f;
         if (yaw_ > 3.14159265f) yaw_ -= 6.2831853f;
         else if (yaw_ < -3.14159265f) yaw_ += 6.2831853f;
         h_ += stick_y * 0.025f;
         h_ = h_ < -1 ? -1 : h_ > 1 ? 1 : h_;
+        // not farther past a limit than it was (the stick stops there; one already past it only comes back)
+        if (std::fabs(yaw_) > limits.yaw) yaw_ = std::copysign(std::fmax(limits.yaw, std::fmin(std::fabs(yaw_), std::fabs(yaw0))), yaw_);
+        if (h_ < limits.h_lo) h_ = std::fmax(h_, std::fmin(h0, limits.h_lo));
     }
+    // past a limit (Link came in from outdoors): eased back inside, as the camera eases in and out
+    if (std::fabs(yaw_) > limits.yaw) {
+        const float y = std::copysign(limits.yaw, yaw_);
+        yaw_ = std::fabs(yaw_ - y) < 0.002f ? y : yaw_ + (y - yaw_) * 0.18f;
+    }
+    if (h_ < limits.h_lo) h_ = limits.h_lo - h_ < 0.002f ? limits.h_lo : h_ + (limits.h_lo - h_) * 0.18f;
     const float want = live ? 1.0f : 0.0f;
     w_ += (want - w_) * 0.18f;
 }

@@ -13,8 +13,8 @@
 // - Held at (4,150), (252,150), (128,4), (128,150) the view turns left, right, up, down; none of them touches the
 //   lever or the buttons.
 // - Route (240,183) opens the chart on the touch screen; the lever is gone meanwhile (the stylus draws: Map mode).
-// Not measured: the Ghost Ship chase (the ship steered with an on-screen wheel; no save state there yet). The lever is
-// not shown there, so the controls step aside and the wheel is the stylus's (finger, mouse, the controller's pointer).
+// The fog before the Ghost Ship, where the ship is steered with an on-screen wheel, is the same deck with its lever: the
+// wheel itself is ph_minigames.hpp's (2026-12-23).
 #pragma once
 
 #include <cstdint>
@@ -57,6 +57,12 @@ struct Readback {
 // Reads it through `peek` (a 32-bit read of the game's memory).
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
+// Whether (x, y) (DS pixels) is on one of the deck's own touch controls: Menu, Jump and Route along the bottom, and the
+// lever while it is shown. The mouse works those as the stylus does; anywhere else it is the cannon's (cannon_aim.hpp).
+bool control_at(int x, int y, bool lever);
+// The ship has its cannon (bought from Eddo): the item flag, where the release's memory is read. True if not known.
+bool has_cannon(const std::function<uint32_t(uint32_t)>& peek);
+
 // The cannon's tap for the controller's sight. Tested on the Pixel 8, 2026-12-10: a tap at the touch screen's very edge
 // (x 0 or 255, y near 0) is the game's "turn the view" strip, so a shot there turned the camera and went off at an
 // angle. In widescreen the sight can also be beside the DS's 256 pixels, where the game takes no touch. So a sight
@@ -67,7 +73,7 @@ constexpr int kSightEdge = ntr::kSafeEdge, kSightTop = ntr::kSafeTop;  // the sa
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
 
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship
-// (Boat), the stylus's own (Map: the chart, a scene at sea, the Ghost Ship's wheel), or nothing (None).
+// (Boat), the stylus's own (Map: the chart, a scene at sea), or nothing (None).
 // `deck`: the deck's own touch screen up (deck_from_screen: 1, 0, -1 not known). Down, the touch screen is the stylus's
 // even with the lever still read (the slate with a route set: the lever stays in the sprite buffer). The caller also
 // gives 0 with the 3D on the top screen (POWCNT1: the chart opened from Route) and with a message box open. Without a

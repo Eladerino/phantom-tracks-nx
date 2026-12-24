@@ -15,6 +15,9 @@
 #include "hd_text.hpp"
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
+#include "rom_sprites.hpp"
+#include "screen_bend.hpp"
+#include "screen_filter.hpp"
 
 namespace ntr {
 
@@ -36,6 +39,26 @@ public:
 
     // One displayed frame: begin, draw, end (shows it).
     void begin(int width, int height);  // window pixels
+    // `flat`: this frame's scene is not drawn by screen() (the Single layout's own boards), so no filter bends it.
+    void set_screen_filter(ScreenFilter filter, float strength, bool flat = false) {
+        flat_ = flat;
+        screen_filter_ = filter;
+        filter_strength_ = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
+    }
+    // How much the filter bends the screens (screen_bend.hpp): its strength with CRT Plus, else 0. Touches go through it.
+    float screen_bend();
+    // While one lives, fill(), text and pictures drawn on the screen shown at `screen` go where the bent screen shows
+    // their place. (Not round_rect, soft_shadow and triangle: move their box, unbend_box.)
+    class BentOver {
+    public:
+        BentOver(GlPresenter& gl, const Rect& screen) : gl_(gl) { gl.over_ = screen, gl.over_bend_ = gl.screen_bend(); }
+        ~BentOver() { gl_.over_bend_ = 0; }
+        BentOver(const BentOver&) = delete;
+        BentOver& operator=(const BentOver&) = delete;
+
+    private:
+        GlPresenter& gl_;
+    };
     // Layer 0 top, 1 bottom. `wide`: a widescreen picture's wide screen is shown whole (else its middle 256 pixels).
     // `held`: that screen's picture kept by hold_wide() instead (whole), not this frame's.
     // `v0`, `v1`: vertical UV crop bounds (0..1); `c0`, `c1` the same across, of the picture shown (its 256 pixels, or
@@ -69,6 +92,20 @@ public:
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
     void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
     void fill(const Rect& where, uint32_t argb);
+    // A soft drop shadow around `box`, fading out over `reach` pixels.
+    void soft_shadow(const Rect& box, float reach, uint32_t argb);
+    // The game's own sprites (rom_sprites.hpp): the atlas uploaded once, then one drawn into `dst` in its colours (at
+    // `alpha`), or as a silhouette in `silhouette_argb` (not obtained yet). Turned by `angle` (radians, clockwise) about its middle.
+    void set_sprite_atlas(const SpriteAtlas& atlas);
+    // One of its sprites has changed: `rgba` (0xAABBGGRR, r.w x r.h).
+    void update_sprite(const SpriteRect& r, const uint32_t* rgba);
+    void sprite(const SpriteRect& src, const Rect& dst, bool silhouette, uint32_t silhouette_argb, float alpha = 1.0f,
+                float angle = 0);
+    // The game's own font (rom_sprites.hpp): text at `scale` pixels a font pixel, its box's top left at (x, y); returns
+    // the width. Without the font, the 8x8 characters at about that size.
+    void set_rom_font(const RomFont& font);
+    float rom_text(float x, float y, float scale, const std::string& s, uint32_t argb);
+    float rom_text_width(float scale, const std::string& s) const;
     // Lettering (the Single layout's title prompt, key hints, shop lists): the HD font with its capitals `cap`
     // pixels high, the top of the capitals at `y`; filled `fill` (the upper half `fill_top`, two-tone as
     // LinkFarore's title lettering), outlined `outline_px` thick in `outline` (0: none), times `alpha`. UTF-8.
@@ -130,6 +167,15 @@ public:
     bool read_continue_screen(const ntr::Frame& frame, int layer, std::vector<uint32_t>& out, int& width, int& height);
 
 private:
+    struct FilterProgram {
+        unsigned program = 0;
+        int u_view = -1, u_shift = -1, u_tex = -1, u_layer = -1, u_swap = -1, u_fade = -1;
+        int u_src = -1, u_grid = -1, u_dst = -1, u_opts = -1, u_crop = -1, u_tex_info = -1;
+        bool tried = false;
+    };
+    const FilterProgram* ensure_filter_program(ScreenFilter filter);
+    bool draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
+                              int grid_w, int grid_h, float layer_idx, int swap);
     void begin_to(unsigned framebuffer, int width, int height);  // begin(), into the window (0) or a framebuffer
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
@@ -137,7 +183,7 @@ private:
         float advance = 0.0f;
         bool empty = true;
     };
-    void quad(const Rect& r, float u0, float v0, float u1, float v1);
+    void quad(const Rect& r, float u0, float v0, float u1, float v1, float angle = 0);
     void reset_hd_atlas(float px_height);
     const HdAtlasGlyph* get_hd_glyph(uint16_t codepoint);
     const HdAtlasGlyph* ui_glyph(uint32_t codepoint, int px);  // (the menu's atlas: each size its own glyphs)
@@ -178,6 +224,9 @@ private:
     static constexpr int kLabelAtlas = 1024;
     static constexpr float kLabelPx = 56.0f;
     unsigned label_tex_ = 0;
+    unsigned sprite_tex_ = 0, rom_font_tex_ = 0;
+    int sprite_w_ = 0, sprite_h_ = 0;
+    RomFont rom_font_;
     unsigned image_tex_[kImageSlots] = {};
     int image_w_[kImageSlots] = {}, image_h_[kImageSlots] = {};
     int label_pen_x_ = 1, label_pen_y_ = 1, label_row_h_ = 0;
@@ -189,8 +238,15 @@ private:
     mutable bool checked_frame_texture_valid_ = true;
     int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_color_ = -1, u_tex_ = -1, u_font_ = -1;
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
-    float shift_ = 0;  // (ui_layer's dy)
+    float shift_ = 0, fade_ = 1.0f;  // (ui_layer's dy and fade)
     int width_ = 1, height_ = 1;
+    bool offscreen_ = false;
+    ScreenFilter screen_filter_ = ScreenFilter::None;
+    float filter_strength_ = 1.0f;
+    bool flat_ = false;
+    Rect over_;            // (BentOver)
+    float over_bend_ = 0;
+    FilterProgram filter_programs_[kScreenFilterCount]{};
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)

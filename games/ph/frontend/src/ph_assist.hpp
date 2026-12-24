@@ -19,6 +19,11 @@ using Poke = std::function<bool(uint32_t, uint32_t)>;
 
 constexpr uint32_t kPlayerPos = 0x027E0F94;  // gPlayerPos: x, y, z (Q12); at sea, the ship's (the ship follows it)
 constexpr uint32_t kGameMode = 0x027E0618;   // 2: in the game (not the title or the file screen)
+// Before play: the start-up screens (Game::mModeId 1, zeldaret/ph GameMode.hpp), the title (mode 2 as in the game, but
+// in a course of its own, "demo_title", a scene with Link at first counted as free) and the file select (3).
+constexpr bool main_menu(uint32_t game_mode, bool title_course) {
+    return game_mode == 1 || game_mode == 3 || (game_mode == 2 && title_course);
+}
 constexpr uint32_t kHearts = 0x027E0FBC;     // -> +0 most, +2 now (quarter hearts, 16 bits each)
 
 // The setting's 0 Normal, 1 1.5x, 2 2x, as percent.

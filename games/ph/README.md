@@ -43,7 +43,7 @@ For anyone who wants to join.
 - Language selector: English, French and Spanish, plus German and Italian on Europe dumps
 - Touch, keyboard and gamepad; mic and blow buttons
 - Full controller play **with no ROM patch needed**: the port does what StraDaMa's D-pad patch does in the game's own
-  code, on a clean dump of either release. D-pad or left stick runs (a light push walks), B slashes, Y + B or X spins,
+  code, on a clean dump of either release. The left stick (or the arrow keys) runs (a light push walks); a controller's D-pad is for menus, and its Up opens the Adventure menu, B slashes, Y + B or X spins,
   A + a direction rolls, A talks to, reads or picks up whoever or whatever is in front of Link, A or B turns a message's
   page. A on a block (a rock, a box, a crate) takes hold of it: then the D-pad or stick towards it pushes, away from it
   pulls, to the side or B lets go. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch
@@ -81,11 +81,11 @@ For anyone who wants to join.
   for sale or the Quit button, the D-pad (or left stick) moves it to the next one, and A taps it (the game sees a tap
   on it); after a pick, Buy and Quit are chosen the same way. Bringing up the pointer with the right stick sets it
   aside.
-- **Ship controls** (at sea, on any ROM): the ship's own buttons and keys while its Go / Stop lever is shown - D-pad
-  Up / Down (or the triggers) go and stop, A, the bottom face button (F), fires the cannon
-  (at the sight when a controller has it up, else straight ahead), the left one (Space) jumps, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
-  looks around; the left stick moves the cannon's sight (the pointer), and Fire (or the DS's A) shoots there - on a
-  game button there (Route) it presses it (on PC a click fires where it lands). Rebind them on the launcher's Controller
+- **Ship controls** (at sea, on any ROM): the ship's own buttons and keys while its Go / Stop lever is shown - the
+  triggers (Up / Down on the keyboard) go and stop, A, the bottom face button (F), fires the cannon
+  (at the crosshair, straight ahead until it is moved), the left one (Space) jumps, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
+  looks around; the left stick or the mouse moves the crosshair, and Fire shoots there - on a
+  game button there (Route) it presses it (on PC a click fires where it lands, and works the lever, Jump, Menu and Route as the stylus). Rebind them on the launcher's Controller
   Mapping, Boat (the phone: Ship buttons). On a touch screen the ship is played as on the DS (its lever, Jump and
   Route, a tap on the sea fires); the chart and the Ghost Ship's wheel are the stylus's too. In
   widescreen the lever sits at the picture's edge with the rest of the HUD. On by default: *Ship controls* in the

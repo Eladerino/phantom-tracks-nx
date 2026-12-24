@@ -43,8 +43,8 @@ status or caution note; nothing here is promised.
 - **Faster travel.**
   - *Phantom Hourglass:* a configurable boat cruise speed multiplier, and an option to skip the salvage crane after the
     first time, to pair with the Temple of the Ocean King floor checkpoints.
-  - *Spirit Tracks:* a train speed boost toggle (independent of the QoL ROM patch) and a "warp to unlocked gates" menu
-    option, to cut late-game rail backtracking.
+  - *Spirit Tracks:* a train speed boost toggle (independent of the QoL ROM patch), to cut late-game rail
+    backtracking. (Warping to unlocked gates is in: the Adventure menu's Fast Travel tab.)
 - **Challenge toggles.** Switches in the menu: Hero Mode (double damage taken, no heart drops), one-hit KO, infinite
   ship / train health. A built-in randomizer is a much bigger project; the toggles come first.
 - **Portable saves and backups.** Keep the `.sav`, save states and `settings.ini` together in one `userdata/` folder,
@@ -80,7 +80,11 @@ status or caution note; nothing here is promised.
 - **Touch in the wide sides.** In widescreen the game only takes touches in its 4:3 middle; a path or tap in the side
   areas is pinned to the edge. Feeding the game positions beyond 0..255 (if its touch code allows them) would fix it.
 - **On-screen controls over a 21:9 picture.** The minimap and buttons cover parts of the picture at 21:9 (a path stroke
-  started on them goes to them); they could fade or move aside while drawing.
+  started on them goes to them); they could fade or move aside while drawing. On a 20:9 phone (Pixel 8, Moto G Stylus
+  2025) 21:9 fills the screen, and the controls' side strips (`DsPad.areaWidth`, 22% of the height each) then sit over
+  the game's HUD: the hearts, the minimap, Menu / Items (seen 2026-12-21). The Widescreen setting's help says so on
+  such a phone. Fixes considered: draw the picture narrower so the strips stay empty (bars above and below), fall
+  back to 16:9 while the touch controls are shown, or keep the HUD clear of the strips.
 - **Minimap on menu screens.** A black minimap box shows on some menu screens (Spirit Tracks's collection).
 
 ## 5. Developer and community tooling

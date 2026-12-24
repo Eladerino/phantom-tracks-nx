@@ -276,6 +276,29 @@ static void test_look() {
     CHECK(s2.step(x, y) && x == kLeverX);
 }
 
+// The view's left and right: the bottom corners, below the lever's box (drawn to y 156 at its edge) and its
+// handle's travel (the notches end at y 133), above the Route and Menu buttons (y 182), in a save of either
+// hand. A held look there never starts on the handle, as it did at the old mid height on the lever's own
+// side. The points are the same in both hands: the view turns toward the edge touched, so they do not
+// mirror with the controls the game moves.
+static void test_look_clear_of_lever() {
+    const Readback rb;
+    for (int hand = 0; hand < 2; hand++) {
+        Train t;
+        t.options().left_handed = hand != 0;
+        ntr::TouchSeq seq;
+        ntr::TouchPoint look;
+        ntr::VehicleIntent c;
+        c.cam_dx = -3;
+        t.step(c, rb, seq, look);
+        CHECK(look.on && look.x == 4 && look.y == 165);
+        c.cam_dx = 3;
+        t.step(c, rb, seq, look);
+        CHECK(look.on && look.x == 252 && look.y == 165);
+    }
+    CHECK(kLookLeft[1] == kLookRight[1] && kLookLeft[1] > kNotchY[kReverse]);
+}
+
 // Reading the game: the train's pointer and the controller's signature, else nothing.
 static void test_read() {
     const Addresses a = addresses_for("BKIE", 0);
@@ -357,7 +380,62 @@ static void test_left_handed() {
     CHECK(p.first.x==kSwitchLeftX && p.last.x==kSwitchRightX);
 }
 
+static void test_route_and_fire_latch() {
+    // Route (map_pressed) pressed during a gear drag is latched and fires once the lever finishes.
+    Train t;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    const Readback rb;
+    t.step(gear(+1), rb, seq, look);
+    ntr::VehicleIntent r;
+    r.map_pressed = true;
+    t.step(r, rb, seq, look);
+    while (seq.busy()) { int x, y; seq.step(x, y); }
+    t.step(none(), rb, seq, look);
+    CHECK(seq.busy());
+    Played p = play(seq);
+    CHECK(p.first.x == kRouteX && p.first.y == kRouteY);
+
+    // Route pressed while whistle is held preempts the whistle and taps Route.
+    ntr::VehicleIntent w;
+    w.whistle = w.whistle_pressed = true;
+    t.step(w, rb, seq, look);
+    w.whistle_pressed = false;
+    for (int i = 0; i < 15; i++) { int x, y; seq.step(x, y); t.step(w, rb, seq, look); }
+    ntr::VehicleIntent wr = w;
+    wr.map_pressed = true;
+    t.step(wr, rb, seq, look);
+    bool route_tapped = false;
+    for (int i = 0; i < 30; i++) {
+        int x, y;
+        if (seq.step(x, y) && x == kRouteX && y == kRouteY) route_tapped = true;
+        t.step(none(), rb, seq, look);
+    }
+    CHECK(route_tapped);
+
+    // Fire (fire_pressed + aim_valid) fires directly at the CannonAim point without pointer_.
+    ntr::VehicleIntent f;
+    f.fire_pressed = f.fire = f.aim_valid = true;
+    f.aim_x = 128, f.aim_y = 80;
+    t.step(f, rb, seq, look);
+    p = play(seq);
+    CHECK(p.first.x == 128 && p.first.y == 80 && p.frames == 3);
+}
+
+// The mouse on the game's own controls is the stylus: every point the module itself taps is on one, both ways round.
+static void test_control_at() {
+    for (const bool left : {false, true}) {
+        const auto at = [&](int x, int y, bool sw = false) { return control_at(left ? 255 - x : x, y, left, sw); };
+        for (int y : kNotchY) CHECK(at(kLeverX, y) && at(209, y) && at(253, y));  // (all of the lever the game takes)
+        CHECK(at(kCordX, kCordTopY) && at(kCordX, kCordPulledY) && at(kRouteX, kRouteY) && at(kMenuX, kMenuY));
+        CHECK(at(kSwitchLeftX, kSwitchY, true) && at(kSwitchRightX, kSwitchY, true) && !at(kSwitchLeftX, kSwitchY));
+        CHECK(!at(128, 80) && !at(20, 100) && !at(20, 40));  // (the view, the other side's too)
+    }
+    CHECK(!control_at(270, 100, false, true) && !control_at(-20, 180, false, true));  // (the widescreen margins)
+}
+
 int main() {
+    test_control_at();
     test_gear_steps();
     test_gear_quick_presses();
     test_reverse_detent();
@@ -366,9 +444,11 @@ int main() {
     test_whistle();
     test_tap();
     test_look();
+    test_look_clear_of_lever();
     test_read();
     test_overhaul();
     test_left_handed();
+    test_route_and_fire_latch();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -9,9 +9,17 @@
 
 #include "ntr/recomp.h"
 
+namespace ph::mapobj {
+class Typer;
+}
+
 namespace ph::padhooks {
 
 void set_release(bool europe);  // AZEP: the Europe release's addresses
+// The map objects' types (ph_mapobj.hpp), for A's map-object stage (ph_pad_interact): the USA release's
+// library, kept by the frontend (main.cpp) and noted here each frame. Nothing (and Europe, which has no
+// library): that stage finds nothing.
+void set_map_types(const ph::mapobj::Typer* types);
 void set_active(bool on);       // Button actions on (and the pointer not up): Link's moves on the buttons
 // Button actions' Layout gives the game its buttons (ph_actions.hpp): on a D-pad patched ROM the patch's own button
 // checks are set aside then, and the game reads them as a clean dump does (frontend/config/azee/hooks.txt, ph_keys_*).
@@ -21,6 +29,17 @@ void set_clean_keys(bool on);
 // taken once by take_adventure_select().
 void set_adventure_select(bool on);
 bool take_adventure_select();
+// The adventure menu put `item` in Link's hand: the big picture of it (the orange button while it is out) is loaded by
+// the game's own function as the next frame starts. The game does that where its own item screen is tapped
+// (func_ov014_0213c0fc), so equipping it any other way left the old item's picture there.
+void load_item_picture(int item);
+// That function (func_ov014_021537c8(item), Thumb) is in overlay 14, which is not always loaded: is it there, at
+// `address`? Its first words, and the literal it reads the game's state through.
+template <class Peek32>
+bool item_picture_loader_at(Peek32&& peek32, uint32_t address) {
+    return peek32(address) == 0xB0FFB5F0u && peek32(address + 4) == 0xB089B0FFu &&
+           peek32(address + 8) == 0x48321C05u && peek32(address + 0xD4) == 0x027E0D38u;
+}
 void set_debug(bool on);
 bool debug();        // log A's presses and taps (PH_PAD_DEBUG, or pad-debug.txt in the data folder)
 // Each frame, before the game runs: the DS buttons the player holds and pressed (before ph::actions::Layout takes
@@ -33,6 +52,10 @@ void set_stick(float x, float y);
 bool tap(int& x, int& y);
 // Where Link was on the touch screen when he last could move (DS pixels); false: not known yet.
 bool link_on_screen(int& x, int& y);
+// How many frames old that place is: the hook that writes it runs only while Button actions are live and
+// the pointer is down, so after the pointer has been up (a menu, the map) it can be well out of date at the
+// moment an item's aim takes it. (The largest value: never written.)
+uint64_t link_anchor_age();
 // The way Link faced on the touch screen then (a unit vector, y down); false: not known yet.
 bool link_facing(float& x, float& y);
 // Link holds a block (a rock, a box, a crate): both interact sites refresh it whether the buttons' hooks are on or
@@ -46,6 +69,10 @@ bool holding_lever();
 // A RUB! clash is on (Bellum's on the Ghost Ship, Jolene's): its own state ran in the last ticks (ph_rub_clash), whether
 // the buttons' hooks are on or not. Both releases.
 bool rub_clash();
+// Link is frozen and rubbing gets free: LinkStateDamage's frozen branch ran in the last ticks, rubbed or not
+// (ph_rub_frozen). USA only: Europe's hooks record no such site. Kept apart from rub_clash():
+// the clash's other readers (the pointer staying away, the walking stylus) must not change while frozen.
+bool frozen();
 
 // A block held: what the buttons' way (the world's angle, 0x10000 a turn) asks of it, with Link facing `facing` (at
 // the block): towards it within 45 degrees a push, away from it a pull, 67.5 to 112.5 degrees off either side
@@ -125,6 +152,7 @@ extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the 
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
 extern "C" void ph_rub_clash(NtrCpu* c);    // a RUB! clash's state (before): it counts the stylus's turns, each tick
+extern "C" int ph_rub_frozen(NtrCpu* c);    // LinkStateDamage's frozen branch (at, USA): its start, each tick
 extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching

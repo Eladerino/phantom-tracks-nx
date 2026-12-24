@@ -30,7 +30,7 @@ enum class SingleScene {
     Story,     // a picture story (Phantom Hourglass's opening): the picture, its narration under it (see compute_single_views)
     Title,     // the title, its logo on the top screen: that screen alone over the whole window, the prompt lettered under
                // the logo; a tap anywhere is a tap on the (unseen) touch screen
-    TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, the prompt lettered
+    TitleJoined,  // the title over both screens (Spirit Tracks: the logo in the 3D): stitched, its own banner shown
     Peek,      // the field's map looked at (the Map key hint): the top screen alone, as the Top layout; no touch screen
     Board,     // a two-screen menu in play (the Collection...): one board the size of the window from both screens'
                // backdrops, the top screen's content on its left half, the touch screen's on its right (drawn by the
@@ -41,6 +41,7 @@ enum class SingleScene {
     OneCamera,  // 3D on both screens drawn as ONE picture (the "Two-screen scenes: One camera" setting): one screen's
                 // view widened to take in both (the seam camera, ntr/seam_camera.h), each screen's 2D where that screen
                 // sits in it (views.top / .bottom; drawn by the frontend from layer renders)
+    Catch,      // Phantom Hourglass's fishing, a fish held up: the touch screen's view alone over the window (FishView)
 };
 
 // What the frame is. `playing`: 1 the game is in play (not the title or file select), 0 not, -1 not known (a
@@ -58,6 +59,7 @@ struct SingleFrame {
     bool shop = false;      // a shop's counter is up (the frontend's game state)
     bool one_camera = false;  // two-screen 3D may be drawn as one picture (the setting, a GL renderer, no scene of its
                               // own: the frontend's test)
+    bool fish_catch = false;  // Phantom Hourglass's fishing: Link is shown on the deck (FishView)
 };
 
 inline SingleScene single_scene_of(const SingleFrame& f);
@@ -72,6 +74,7 @@ inline SingleScene single_scene_of(const SingleFrame& f) {
     if (f.title == 2) return SingleScene::TitleJoined;
     if (f.file_select) return SingleScene::FileSelect;
     if (f.shop) return SingleScene::Shop;
+    if (f.dual_3d && f.fish_catch) return SingleScene::Catch;
     if (f.dual_3d) return f.one_camera ? SingleScene::OneCamera : SingleScene::Stitched;
     if (f.story) return SingleScene::Story;
     if (f.train) return SingleScene::Field;
@@ -96,6 +99,7 @@ inline const char* single_scene_name(SingleScene s) {
         case SingleScene::Board: return "menu board";
         case SingleScene::FileSelect: return "file select";
         case SingleScene::Shop: return "shop";
+        case SingleScene::Catch: return "catch";
         case SingleScene::OneCamera: return "one camera";
     }
     return "?";
@@ -107,6 +111,14 @@ constexpr float kSingleMapU0 = 6.0f / 256.0f, kSingleMapV0 = 6.0f / 192.0f;
 constexpr float kSingleMapU1 = 250.0f / 256.0f, kSingleMapV1 = 176.0f / 192.0f;
 constexpr float kSingleMapAspect = 244.0f / 170.0f;
 constexpr float kSingleMapHeight = 0.34f;  // of the picture's height (his "Normal")
+// Where the top screen's whole 256 x 192 would be, given the minimap shows its 6, 6, 244 x 170 part at `mini`:
+// the screen's HD text is placed on this and clipped to `mini`, for what is left in that picture: a message
+// over the map takes the minimap away and is subtitled instead (single_layers.hpp, MessageOverMap), but its
+// labels and any other words would else be missing, the DS letters not drawn.
+inline Rect single_map_screen_rect(const Rect& mini) {
+    const float sx = mini.w / 244.0f, sy = mini.h / 170.0f;
+    return {mini.x - 6.0f * sx, mini.y - 6.0f * sy, 256.0f * sx, 192.0f * sy};
+}
 
 // The seam camera's framing (ntr/seam_camera.h): the view of screen `k` (0 top, 1 touch) widened `s` times and moved
 // `cy` screen heights towards the other screen. LinkFarore's seam camera takes 1.5 and 1 (three quarters of each
@@ -160,7 +172,7 @@ struct SingleViews {
     bool mini_shown = false;
     bool framed = false;  // the panes are framed (Map, Panels): the presenter draws a border round each
     bool touch_unseen = false;  // views.bottom is where touches go but is not drawn (Title: under the top screen)
-    bool title_words = false;   // the title's prompt and copyright are lettered (Title, TitleJoined), at `words_y`
+    bool title_words = false;   // the title's prompt and copyright are lettered (Title only), at `words_y`
     float words_y = 0, copyright_y = 0;  // (window pixels: the prompt's top, the copyright line's)
     bool custom = false;  // the frontend draws the screens' pictures itself (Board, FileSelect), at views.top / .bottom
     float board_scale = 0;          // Board: window pixels per DS pixel
@@ -260,16 +272,23 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.views = compute_views(win_w, win_h, Layout::Top, false, wide_extra, wide_layer);
             s.picture = s.views.top;
             break;
+        case SingleScene::Catch: {
+            // (the window's height, the sides beyond it cut off; never the middle 256 pixels)
+            const float w = 256.0f + 2.0f * float(wide_extra);
+            const float sc = std::max(0.0f, std::min(win_h / 192.0f, win_w / 256.0f));
+            s.views.bottom_shown = true;
+            s.views.bottom = {(win_w - w * sc) / 2, (win_h - 192.0f * sc) / 2, w * sc, 192.0f * sc};
+            s.picture = s.views.bottom;
+            break;
+        }
         case SingleScene::Stitched:
         case SingleScene::TitleJoined:
             s.views = compute_views(win_w, win_h, Layout::Both, false, wide_extra, 2);
             s.picture = {s.views.top.x, s.views.top.y, std::max(s.views.top.w, s.views.bottom.w),
                          s.views.top.h + s.views.bottom.h};
-            if (scene == SingleScene::TitleJoined) {  // (over the lower screen, where the DS's own words were)
-                s.title_words = true;
-                s.words_y = s.picture.y + s.picture.h * 0.80f;
-                s.copyright_y = s.picture.y + s.picture.h * 0.93f;
-            }
+            // (TitleJoined letters nothing of its own: both screens are shown whole, so the game's banner --
+            // "Touch the screen!" and the copyright, in DS pixels or as HD text -- is already there. Lettering
+            // ours over it doubled both. Title, whose touch screen is unseen, still needs its words.)
             break;
         case SingleScene::Title: {
             // The top screen (the logo over its sky; with two-screen 3D its wide picture) covering the window, as
@@ -464,6 +483,41 @@ inline int one_camera_wide_extra(int win_w, int win_h) {
     const int extra = int(std::lround((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
     return std::clamp(extra, 1, 96);
 }
+
+// Phantom Hourglass's fishing in the Single layout: the game draws one view over both screens (the sea, the fish and
+// the gauge on the top one, the rod, Link and the deck on the touch screen), so the two joined, each drawn wider, are
+// one picture of the window's shape. The columns to add at each side for that (`wide`: the Widescreen setting; without
+// it 4:3 at most).
+inline int fishing_wide_extra(int win_w, int win_h, bool wide) {
+    if (win_w <= 0 || win_h <= 0) return 0;
+    const int extra = int(std::lround((384.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
+    return std::clamp(extra, 0, wide ? 352 : 128);
+}
+// How far in from the picture's left edge the gauge goes (DS pixels) to be clear of the phone's buttons, which reach
+// `clear` window pixels in (ntr::pad::left_clear); `deck` the touch screen as shown, `extra` its wide pixels each side.
+inline int gauge_inset(int clear, const Rect& deck, int extra) {
+    if (clear <= 0 || deck.w <= 0) return 0;
+    const float in = (float(clear) - deck.x) * (256.0f + 2.0f * float(extra)) / deck.w;
+    return std::clamp(int(std::ceil(in)), 0, 100);
+}
+// At the catch the two are not one view (the top one is bare sky): the touch screen's alone, Link holding the fish up,
+// as LinkFarore's place_fish_view does (PH-PC-Recomp single.c, GPL-2.0-or-later). He tells the catch by the sky's
+// colour; here by the game: a message or a scene is up. A few frames either way before it changes.
+class FishView {
+public:
+    static constexpr int kFrames = 3;
+    // Once a frame while fishing (`deck`: a message or a scene is up) -> SingleFrame::fish_catch.
+    bool frame(bool deck, bool count) {
+        if (count) run_ = deck != now_ ? run_ + 1 : 0;
+        if (run_ >= kFrames) now_ = deck, run_ = 0;
+        return now_;
+    }
+    void reset() { now_ = false, run_ = 0; }
+
+private:
+    bool now_ = false;
+    int run_ = 0;
+};
 
 // Whether the one camera takes the window this frame. `boss_fight`: the game's test (in play, a boss course), `dual_3d`:
 // 3D on both screens, `gpu`: a GPU renderer (layer renders), `both`: the Screen setting is Both, `two_displays`: a

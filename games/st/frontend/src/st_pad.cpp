@@ -36,6 +36,7 @@
 #include "st_actions.hpp"
 #include "st_freecam.hpp"
 #include "st_hooks.hpp"
+#include "st_pad_front.hpp"
 #include "st_stick.hpp"
 #include "st_zelda.hpp"
 
@@ -50,6 +51,8 @@ constexpr uint32_t kA = 0x001, kB = 0x002, kSelect = 0x004, kRight = 0x010, kLef
 uint32_t g_held = 0;     // held this frame (the stick's direction in it)
 uint64_t g_frame = 0;
 uint64_t g_pressed_at[16] = {};  // frame each button was last pressed
+uint64_t g_rub_asked = 0, g_rub_press = 0;  // the frames the game last asked for rubbing, and A or B last answered (0: never)
+constexpr uint64_t kRubHold = 20;           // frames a press rubs (a third of a second, as Phantom Hourglass's ph_rub.hpp)
 
 // Each hook takes a press once (a press may land on a frame the game does not look): pressed in the last few frames
 // and not taken by this hook yet. (Phantom Hourglass's ph_pad_hooks.cpp)
@@ -76,6 +79,12 @@ uint32_t camera_yaw(NtrCpu* c, uint32_t camera) {
     return yaw;
 }
 
+// A heading in the world as the screen shows it, as the patch's offsets read it (the camera's yaw added); the free
+// camera's turn, which that yaw has in it (st_freecam_angle), comes off instead.
+uint32_t screen_heading(NtrCpu* c, uint32_t camera, uint32_t heading) {
+    return camera_yaw(c, camera) - 2 * st::freecam::turn_of(camera) + heading;
+}
+
 // Calls a hooked function's own body from its `instead` hook (the hook sees `inside` set and lets it run).
 thread_local bool inside = false;
 
@@ -100,6 +109,11 @@ void set_buttons(uint32_t held, uint32_t pressed) {
         if (pressed & (1u << b)) g_pressed_at[b] = g_frame;
 }
 uint32_t pad_held() { return g_held; }
+bool rub_asked() { return g_rub_asked != 0 && g_frame - g_rub_asked <= 4; }  // (the field may update every second frame)
+void set_rub(bool press) {
+    if (!rub_asked()) g_rub_press = 0;
+    else if (press) g_rub_press = g_frame;
+}
 void set_pad_debug(bool on) { g_debug = on; }
 bool pad_debug() { return g_debug; }
 bool link_free_frame() {
@@ -138,7 +152,7 @@ extern "C" int st_pad_move(NtrCpu* c) {
     if (angle > 0xFFFF) return 0;
     const uint32_t obj = c->r[4];  // (= r0)
     ntr_wr32(c, obj + 0x3C, (h & kY) ? 0x60000u : 0x5F0000u);  // the stylus's distance: 96 (walk) or 1520 pixels
-    const uint32_t a = (camera_yaw(c, c->r[8]) + st::freecam::stick_turn(c->r[8]) + angle) & 0xFFFFu;  // (+ the free camera's turn)
+    const uint32_t a = (camera_yaw(c, c->r[8]) + angle) & 0xFFFFu;
     ntr_wr16(c, obj + 0x44, a);
     ntr_wr16(c, obj + 0x40, 0);
     ntr_wr16(c, obj + 0x5C, 0);
@@ -148,7 +162,18 @@ extern "C" int st_pad_move(NtrCpu* c) {
 
 // Overlay 0 0x02088834 (r0 = Link's sword state; 1 when a stylus slash is under way), `instead`. From 0x020888F0
 // (which slash: its r4, -1 for none) the patch's 0x02044CB8 also makes B a slash (2) and B with a direction another (3).
+//
+// Every other caller asks whether the stylus rubs, to get Link free: LinkStateDamage (frozen), LinkStateGrabbed (something
+// stuck to him, a Like Like, held), and what starts those. A or B mashed (st::set_rub) answers yes, Button actions on
+// or off; else the stylus itself is asked, as ever.
 extern "C" int st_pad_action(NtrCpu* c) {
+    constexpr uint32_t kPatchRet = 0x02044CC0;  // (a patched build's own call for a slash: its 0x02044CB8)
+    if (c->r[14] != st::addresses().pad_action_ret && !(g_patched && c->r[14] == kPatchRet)) {
+        g_rub_asked = g_frame;
+        if (g_rub_press == 0 || g_frame - g_rub_press >= kRubHold) return 0;
+        c->r[0] = 1;
+        return 1;
+    }
     if (c->r[14] != st::addresses().pad_action_ret || !g_active) return 0;
     const uint32_t s = c->r[0];
     uint32_t r = 0;  // (the function's own test, a leaf: it is done here)
@@ -189,8 +214,13 @@ int g_facing = -1;  // the way he faces there (0 down the screen, 0x4000 right);
 // <= 0: none), mFlags +0x58 (Alive 1, Visible 2). Link and Phantom Zelda are players (PlayerActorBase, not an Actor:
 // include/Player), never in this table, so A is never for her.
 constexpr uint32_t kActorManager = 0x027E0CE4;
-constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58;
+constexpr uint32_t kActorPos = 0x04, kActorSphere = 0x30, kActorFlags = 0x58, kActorProfile = 0x90;
 constexpr double kReach = 5.0 * 4096, kReachCos = 0.5;
+// An enemy with its edge this near, on his level, is A's wherever Link faces (it stands against his side or his back).
+constexpr double kAgainst = 1.0 * 4096, kLevel = 1.0 * 4096;
+constexpr uint32_t kEnemyFlag = 0x40;  // (in mFlags: the mark enemies have, as st_prompt's strikeable reads it)
+// 'MLCK': the room's own logic, five of them unseen in the middle of a room, "shown" and with a hit sphere all the same.
+constexpr uint32_t kRoomLock = 0x4D4C434B;
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
 
@@ -201,13 +231,18 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
     const uint32_t table = ntr_rd32(c, mgr), end = ntr_rd32(c, mgr + 4);
     if (!guest(table) || end < table) return 0;
     const uint32_t count = std::min<uint32_t>((end - table) / 4, 1024);
-    const double lx = double(int32_t(ntr_rd32(c, link))), lz = double(int32_t(ntr_rd32(c, link + 8)));
+    const double lx = double(int32_t(ntr_rd32(c, link))), ly = double(int32_t(ntr_rd32(c, link + 4))),
+                 lz = double(int32_t(ntr_rd32(c, link + 8)));
     const double r = double(facing & 0xFFFF) * (6.283185307179586 / 65536.0), fx = std::sin(r), fz = std::cos(r);
     uint32_t best = 0;
     double best_score = 1e30;
     for (uint32_t i = 0; i < count; i++) {
         const uint32_t a = ntr_rd32(c, table + 4 * i);
-        if (!guest(a) || (ntr_rd32(c, a + kActorFlags) & 3) != 3) continue;  // (alive and shown)
+        if (!guest(a)) continue;
+        const uint32_t flags = ntr_rd32(c, a + kActorFlags);
+        if ((flags & 3) != 3) continue;  // (alive and shown)
+        if (flags & 0x100) continue;     // (grabbed: what Link carries is never the press's target,
+                                         // st_prompt's own rule for the same press)
         const uint32_t sphere = ntr_rd32(c, a + kActorSphere);
         if (!guest(sphere)) continue;
         const double dx = double(int32_t(ntr_rd32(c, a + kActorPos))) - lx;
@@ -216,15 +251,42 @@ uint32_t aim_actor(NtrCpu* c, uint32_t link, uint32_t facing) {
         const double size = double(int32_t(ntr_rd32(c, sphere + 0xC)));
         if (d < 1.0 || d > 7.0 * 4096) continue;
         const double cosine = (dx * fx + dz * fz) / d, edge = d - std::max(0.0, size);
+        const uint32_t prof = ntr_rd32(c, a + kActorProfile), id = guest(prof) ? ntr_rd32(c, prof + 0x20) : 0;
+        if (id == kRoomLock) continue;
         if (g_debug)
-            std::fprintf(stderr, "pad: A sees an actor (vtable %08x) at %.2f units (sphere %.2f), %.0f degrees off\n",
-                         unsigned(ntr_rd32(c, a)), d / 4096.0, size / 4096.0,
+            std::fprintf(stderr, "pad: A sees %c%c%c%c at %.2f units (sphere %.2f), %.0f degrees off\n", char(id >> 24),
+                         char(id >> 16), char(id >> 8), char(id), d / 4096.0, size / 4096.0,
                          std::acos(std::clamp(cosine, -1.0, 1.0)) * 57.29577951308232);
-        if (size <= 0 || edge > kReach || cosine < kReachCos) continue;
-        const double score = edge * (2.0 - cosine);  // (near, and straight ahead, first)
+        const double above = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
+        const bool ahead = cosine >= kReachCos;
+        const bool against = edge <= kAgainst && std::abs(above) <= kLevel && (flags & kEnemyFlag);
+        if (size <= 0 || edge > kReach || (!ahead && !against)) continue;
+        // (near, and straight ahead, first; one against his side after any as near ahead of him)
+        const double score = (ahead ? edge : std::max(edge, 0.0) + kAgainst) * (2.0 - cosine);
         if (score < best_score) best_score = score, best = a;
     }
     return best;
+}
+
+// What Link carries (an actor marked grabbed, close above him), or 0: the prompt's own detector
+// (st_prompt.cpp's carried), on this file's reads.
+uint32_t carried_actor(NtrCpu* c, uint32_t link) {
+    const uint32_t mgr = ntr_rd32(c, kActorManager);
+    if (!guest(mgr)) return 0;
+    const uint32_t table = ntr_rd32(c, mgr), end = ntr_rd32(c, mgr + 4);
+    if (!guest(table) || end < table) return 0;
+    const uint32_t count = std::min<uint32_t>((end - table) / 4, 1024);
+    const double lx = double(int32_t(ntr_rd32(c, link))), ly = double(int32_t(ntr_rd32(c, link + 4))),
+                 lz = double(int32_t(ntr_rd32(c, link + 8)));
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t a = ntr_rd32(c, table + 4 * i);
+        if (!guest(a) || (ntr_rd32(c, a + kActorFlags) & 0x101) != 0x101) continue;  // (alive and grabbed)
+        const double dx = double(int32_t(ntr_rd32(c, a + kActorPos))) - lx;
+        const double dy = double(int32_t(ntr_rd32(c, a + kActorPos + 4))) - ly;
+        const double dz = double(int32_t(ntr_rd32(c, a + kActorPos + 8))) - lz;
+        if (dx * dx + dz * dz < 4096.0 * 4096.0 && dy > 0.3 * 4096.0 && dy < 3.0 * 4096.0) return a;
+    }
+    return 0;
 }
 }  // namespace
 namespace st {
@@ -242,11 +304,32 @@ bool link_facing(float& x, float& y) {
 }  // namespace st
 
 // Overlay 17 0x020BE4E4 in func_ov017_020be44c (the touch movement; r0 = r8 = the camera, r4 = Link's touch control,
-// r5 = Link's position), `at`: A pressed, with no direction held, touches the screen 30 pixels in front of Link, as
-// the patch's 0x02044BFC does. The function then goes on as for a stylus.
+// r5 = Link's position), `at`: A pressed, with no direction held, touches the screen: on the action prompt's target
+// when there is one (st_prompt's choose: actors and map objects, the acting half of LinkFarore's design), else on
+// an actor in reach, else 30 pixels in front of Link, as the patch's 0x02044BFC does there. The function then goes on
+// as for a stylus.
+// The touch lasts this one update: the game acts when a short touch lifts, on what is under its last point
+// (func_ov017_020bd300), and one still down is a stylus he walks to.
 namespace {
 st::zelda::Mem guest_mem(NtrCpu* c) {
     return {[c](uint32_t a) { return ntr_rd32(c, a); }, [c](uint32_t a, uint32_t v) { ntr_wr32(c, a, v); }};
+}
+
+// A point of the world (Q12 words) on the touch screen, by the game's own world-to-screen: true, and the DS pixels,
+// when it lands on the screen. `saved`, the hook's registers, are put back: by reference, so that its sizeof is all 16
+// (of an array parameter it is a pointer's).
+bool project_point(NtrCpu* c, uint32_t camera, const uint32_t (&saved)[16], uint32_t wx, uint32_t wy, uint32_t wz,
+                   int& tx, int& ty) {
+    c->r[13] = saved[13] - 32;  // (out: a Vec2s at sp, the point: a VecFx32 at sp + 16)
+    const uint32_t out = c->r[13], point = out + 16;
+    ntr_wr32(c, point, wx);
+    ntr_wr32(c, point + 4, wy);
+    ntr_wr32(c, point + 8, wz);
+    c->r[0] = camera, c->r[1] = out, c->r[2] = point, c->r[3] = 0;  // (as the function's own call)
+    ntr_call(c, st::addresses().pad_world_to_screen);
+    tx = int16_t(ntr_rd16(c, out)), ty = int16_t(ntr_rd16(c, out + 2));
+    std::memcpy(c->r, saved, sizeof saved);
+    return tx >= 0 && tx < 256 && ty >= 0 && ty < 192;
 }
 
 int a_tap(NtrCpu* c) {
@@ -265,33 +348,54 @@ int a_tap(NtrCpu* c) {
     std::memcpy(c->r, saved, sizeof saved);
     if (x >= 0 && x < 256 && y >= 0 && y < 192) g_link_x = x, g_link_y = y;
     // (his heading as the screen shows it, as the patch's offsets below read it: the item-aware aiming's default aim)
-    g_facing = int((camera_yaw(c, camera) + ntr_rd16(c, touch + 0x44)) & 0xFFFFu);
+    g_facing = int(screen_heading(c, camera, ntr_rd16(c, touch + 0x44)) & 0xFFFFu);
     if (!g_active || (g_held & kDirs) || !take(kTap, kA)) return 0;
-    // Someone or something in reach the way he faces (his heading: + 0x44, world): a tap on its middle (its hit
-    // sphere's height above it, 0.25 to 2 units), as in Phantom Hourglass.
+    // Not while he carries something: then A aims at nothing at all, not even someone else in reach, and the tap in
+    // front of him below throws what he carries straight ahead (Phantom Hourglass's held-item rule, PR #135). Aiming
+    // could only pick the carried thing itself - the cone's best candidate, on his own head - and set it down instead.
     bool aimed = false;
-    if (const uint32_t actor = aim_actor(c, saved[5], ntr_rd16(c, touch + 0x44))) {
-        const uint32_t pos = actor + kActorPos, sphere = ntr_rd32(c, actor + kActorSphere);
-        const int32_t up = std::clamp(int32_t(ntr_rd32(c, sphere + 4)), 1024, 8192);
-        c->r[13] = saved[13] - 32;  // (out: a Vec2s at sp, the point: a VecFx32 at sp + 16)
-        const uint32_t point = c->r[13] + 16;
-        ntr_wr32(c, point, ntr_rd32(c, pos));
-        ntr_wr32(c, point + 4, ntr_rd32(c, pos + 4) + uint32_t(up));
-        ntr_wr32(c, point + 8, ntr_rd32(c, pos + 8));
-        c->r[0] = camera, c->r[1] = c->r[13], c->r[2] = point, c->r[3] = 0;  // (as the function's own call)
-        ntr_call(c, st::addresses().pad_world_to_screen);
-        const int32_t tx = int16_t(ntr_rd16(c, saved[13] - 32)), ty = int16_t(ntr_rd16(c, saved[13] - 30));
-        std::memcpy(c->r, saved, sizeof saved);
-        if (tx >= 0 && tx < 256 && ty >= 0 && ty < 192) {
-            if (g_debug) std::fprintf(stderr, "pad: A aims at an actor: link %d,%d -> touch %d,%d\n", x, y, tx, ty);
-            x = tx, y = ty, aimed = true;
+    const bool carrying = carried_actor(c, saved[5]) != 0;
+    if (carrying && g_debug) std::fprintf(stderr, "pad: A while carrying: straight ahead\n");
+    // The action prompt's choice: its target, a tap on its own place at the height a tap lands on it; or the enemy he
+    // faces. With neither, whoever or whatever is in reach the way he faces. An actor is tapped on its middle (its hit
+    // sphere's height above it, 0.25 to 2 units), as in Phantom Hourglass.
+    if (!carrying) {
+        const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+        const auto world = [&](uint32_t at) { return float(int32_t(ntr_rd32(c, saved[5] + at))) / 4096.0f; };
+        const auto q12 = [](float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); };
+        // (his own angle, as the prompt has it: the touch control's stays the last touch's when the game turns him)
+        constexpr float kTurn = 65536.0f / 6.283185307179586f;
+        float facing = float(ntr_rd16(c, touch + 0x44)) / kTurn;
+        st::prompt::link_heading(peek, facing);
+        const auto [t, enemy] =
+            st::prompt::choose(peek, st::prompt::release(), world(0), world(4), world(8), facing, st::prompt::held_target());
+        int tx = 0, ty = 0;
+        if (t.on) {
+            aimed = project_point(c, camera, saved, q12(t.x), q12(t.y + t.tap_h), q12(t.z), tx, ty);
+            if (aimed && g_debug)
+                std::fprintf(stderr, "pad: A acts on a %s (verb %d): link %d,%d -> touch %d,%d\n",
+                             t.object ? "map object" : "actor", int(t.verb), x, y, tx, ty);
         }
+        const uint32_t actor =
+            aimed ? 0 : enemy ? enemy : aim_actor(c, saved[5], uint32_t(std::lround(facing * kTurn)));
+        if (actor) {
+            const uint32_t pos = actor + kActorPos, sphere = ntr_rd32(c, actor + kActorSphere);
+            const int32_t up = std::clamp(int32_t(ntr_rd32(c, sphere + 4)), 1024, 8192);
+            aimed = project_point(c, camera, saved, ntr_rd32(c, pos), ntr_rd32(c, pos + 4) + uint32_t(up),
+                                  ntr_rd32(c, pos + 8), tx, ty);
+            if (aimed && g_debug)
+                std::fprintf(stderr, "pad: A aims at an actor: link %d,%d -> touch %d,%d\n", x, y, tx, ty);
+        }
+        if (aimed) x = tx, y = ty;
     }
-    // Else Link's facing from the camera (not wrapped, as the patch compares it), and the patch's 30-pixel offsets.
+    // Else a tap 30 pixels in front of him, exactly the way he faces on the screen (his heading and the
+    // camera's yaw, wrapped inside st::front_tap_offset, as Phantom Hourglass computes its own point).
+    // The patch's 8-way octant here snapped up to 22.5 degrees off the true point - a share of pots
+    // simply missed - and compared the sum unwrapped, whose buckets are wrong for half the yaws.
     if (!aimed) {
-        const int32_t a = int32_t(camera_yaw(c, camera) + ntr_rd16(c, touch + 0x44));
-        x += a == 0 ? 0 : a < 0x8000 ? 30 : a > 0x8000 ? -30 : 0;
-        y += a <= 0x4000 ? (a < 0x4000 ? 30 : 0) : a > 0xC000 ? 30 : a < 0xC000 ? -30 : 0;
+        int dx = 0, dy = 0;
+        st::front_tap_offset(screen_heading(c, camera, ntr_rd16(c, touch + 0x44)), dx, dy);
+        x += dx, y += dy;
     }
     ntr_wr8(c, touch + 0x0C, 1);
     ntr_wr16(c, touch + 0x0E, uint32_t(x) & 0xFFFFu);

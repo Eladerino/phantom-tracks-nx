@@ -155,6 +155,21 @@ inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count
     return wx;
 }
 
+// The same for an exact point (to_ds_aim's): how far it is into its pixel is kept.
+inline float unmove_hud_exact(float x, float y, const HudMove* moves = nullptr, int count = 0) {
+    const int wx = int(std::floor(x));
+    return x + float(unmove_hud_x(wx, int(std::floor(y)), moves, count) - wx);
+}
+
+// The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
+inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && x >= m.x0 && x < m.x1) return x + m.dx;
+    }
+    return x;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.
@@ -182,6 +197,13 @@ inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, flo
     const float total = 256.0f + 2.0f * float(extra);
     px = r.x + (dx + float(extra)) * r.w / total;
     py = r.y + dy * r.h / 192.0f;
+}
+
+// Moves the middle (cx, cy) of a mark reaching `r` window pixels each way so that all of it is inside the shown screen
+// `s`. For drawing alone: the pointer may touch the screen's very edge, where half its mark would be off the picture.
+inline void keep_inside(const Rect& s, float r, float& cx, float& cy) {
+    if (s.w >= 2 * r) cx = std::clamp(cx, s.x + r, s.x + s.w - r);
+    if (s.h >= 2 * r) cy = std::clamp(cy, s.y + r, s.y + s.h - r);
 }
 
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen

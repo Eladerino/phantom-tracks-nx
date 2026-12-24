@@ -36,6 +36,7 @@
 #include "embedded_toolchain.hpp"
 #include "game_builder.hpp"
 #include "game_id.hpp"
+#include "launch_options.hpp"
 #include "launcher_cli.hpp"
 #include "ntr/game_registry.hpp"
 #include "ntr/rom.hpp"
@@ -685,6 +686,19 @@ int spawn_and_wait(const fs::path& exe, const std::vector<std::string>& args) {
 #endif
 }
 
+// Starts a game and waits for it, with the player's launch options around its command (launch_options.hpp).
+int spawn_game(const fs::path& exe, const std::vector<std::string>& args, const std::string& launch_options) {
+    if (ntr::launch_options::kSupported) {
+        std::vector<std::string> argv{u8(exe)};
+        argv.insert(argv.end(), args.begin(), args.end());
+        if (const std::string line = ntr::launch_options::shell_line(launch_options, argv); !line.empty()) {
+            std::fprintf(stderr, "launch options: %s\n", ntr::launch_options::clean(launch_options).c_str());
+            return spawn_and_wait("/bin/sh", {"-c", line});
+        }
+    }
+    return spawn_and_wait(exe, args);
+}
+
 bool copy_legacy_install(const fs::path& src, const fs::path& dst) {
     std::error_code ec;
     if (!fs::is_directory(src, ec)) return false;
@@ -811,6 +825,11 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     else if (lang == "es") lang_idx = 6;
 
     const int slot_idx = std::clamp(std::atoi(get("slot", "1").c_str()) - 1, 0, 11);
+    const int screen_filter_idx = std::clamp(std::atoi(get("screen_filter", "0").c_str()), 0, 10);
+    const int filter_strength_idx = std::clamp((std::atoi(get("filter_strength", "100").c_str()) + 5) / 10, 0, 10);
+    const int master_volume_idx = std::clamp((std::atoi(get("master_volume", "100").c_str()) + 5) / 10, 0, 10);
+    static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                           "60%", "70%", "80%", "90%", "100%"};
     std::vector<std::string> slots;
     for (int s = 1; s <= 12; s++) slots.push_back("Slot " + std::to_string(s));
 
@@ -834,7 +853,13 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                       : std::vector<std::string>{"Off", "Smooth"},
          ren_idx == 1 ? tex_idx : 0, ren_idx == 1 ? std::vector<bool>(8, true) : std::vector<bool>{true, false},
          Kind::Stepper, int(Category::Graphics), ren_idx == 1 ? "OpenGL renderer" : "OpenGL renderer only", "tex_filter"},
-        {"Screen filter", {"Sharp pixels", "Smooth"}, is_on(get("smooth", "0")) ? 1 : 0, {}, Kind::Stepper, int(Category::Graphics), "", "smooth"},
+        {"Picture scaling", {"Sharp pixels", "Smooth"}, is_on(get("smooth", "0")) ? 1 : 0, {}, Kind::Stepper, int(Category::Graphics), "", "smooth"},
+        {"Screen filter",
+         {"None", "Sharp pixels", "Smooth edges", "CRT", "Scanlines", "LCD Grid", "Handheld Color",
+          "LCD + Handheld", "CRT Plus", "Edge Smoothing", "DS Colour"},
+         screen_filter_idx, {}, Kind::Stepper, int(Category::Graphics), "Post-process shader on the DS picture", "screen_filter"},
+        {"Filter strength", kPercentSteps, filter_strength_idx, {}, Kind::Stepper, int(Category::Graphics),
+         "Screen filter effect intensity", "filter_strength"},
         {"3D fixes", {"Off", "Fewer seams", "Stable textures", "Both"}, fixes, {}, Kind::Stepper, int(Category::Graphics), "Reduce polygon seams or texture warp", "fixes"},
         {"Widescreen", {"4:3", "16:10", "16:9", "21:9"}, wide_idx, {true, gpu, gpu, gpu}, Kind::Stepper, int(Category::Graphics), "", "wide"},
         {"3D frame rate", {"Off", "60", "120", "144", "165", "240"}, fr_idx, {}, Kind::Stepper, int(Category::Graphics), "Interpolate 3D motion", "frame_rate"},
@@ -843,11 +868,13 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
         {"Input mode", {"Auto", "Controller", "Touch"}, pad_mode, {}, Kind::Stepper, int(Category::Controls), "", "pad_mode"},
         {"Button actions", {"Off", "On"}, get("pad_play", "1") != "0" ? 1 : 0, {}, Kind::Toggle, int(Category::Controls), "Sword, roll, and talk on face buttons", "pad_play"},
         {"Analog stick movement", {"Off", "On"}, is_on(get("stick", "0")) ? 1 : 0, {}, Kind::Toggle, int(Category::Controls), "Move with the left analog stick", "stick"},
-        {"Pointer speed", {"Slow", "Normal", "Fast"}, std::clamp(std::atoi(get("pointer_speed", "1").c_str()), 0, 2), {}, Kind::Stepper, int(Category::Controls), "Controller pointer (right stick brings it up)", "pointer_speed"},
+        {"Pointer speed", {"Slow", "Normal", "Fast"}, std::clamp(std::atoi(get("pointer_speed", "1").c_str()), 0, 2), {}, Kind::Stepper, int(Category::Controls), "How fast the controller's pointer moves", "pointer_speed"},
+        {"Virtual stylus", {"Off", "Fallback", "Always"}, std::clamp(std::atoi(get("virtual_stylus", "1").c_str()), 0, 2), {}, Kind::Stepper, int(Category::Controls), "Controller pointer: never, only where needed, or also by the right stick", "virtual_stylus"},
         {"Choices with D-pad", {"Off", "On"}, get("choice_select", "1") == "0" ? 0 : 1, {}, Kind::Toggle, int(Category::Controls), "Up / Down picks an answer, A chooses it", "choice_select"},
 
         // Game (3)
         {"Firmware language", {"Auto", "Japanese", "English", "French", "German", "Italian", "Spanish"}, lang_idx, {}, Kind::Stepper, int(Category::Game), "", "language"},
+        {"Master volume", kPercentSteps, master_volume_idx, {}, Kind::Stepper, int(Category::Game), "Overall game audio volume", "master_volume"},
         {"Save state slot", slots, slot_idx, {}, Kind::Stepper, int(Category::Game), "", "slot"},
 
         // Launcher updates live on the Launcher options page, once.
@@ -889,14 +916,16 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Stepper, int(Category::Game), "Ship speed multiplier while sailing (PH)", "sail_speed"});
         opts.push_back({"Sea camera", {"Normal", "Inverted"}, is_on(get("sea_cam_invert", "0")) ? 1 : 0,
                         {}, Kind::Stepper, int(Category::Game), "Invert sea camera rotation (PH)", "sea_cam_invert"});
-        opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "0")) ? 1 : 0,
-                        {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (PH, USA)", "adventure_menu"});
+        opts.push_back({"Fishing assist", {"Off", "On"}, is_on(get("fishing_assist", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "Hold A to play a hooked fish (PH)", "fishing_assist"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
     // (both games: the same rows; Phantom Hourglass's prompt on its USA release only)
+    opts.push_back({"Adventure menu", {"Off", "On"}, is_on(get("adventure_menu", "1")) ? 1 : 0,
+                    {}, Kind::Toggle, int(Category::Game), "Start opens one menu with tabs (USA)", "adventure_menu"});
     opts.push_back({"Free camera", {"Off", "On"}, is_on(get("free_cam", "0")) ? 1 : 0, {}, Kind::Toggle,
-                    int(Category::Game), "On foot, the right stick turns the camera (USA release)", "free_cam"});
+                    int(Category::Game), "On foot, the right stick turns the camera (USA)", "free_cam"});
     opts.push_back({"Action prompt", {"Off", "On"}, is_on(get("action_prompt", "0")) ? 1 : 0, {}, Kind::Toggle,
                     int(Category::Game), "Speak / Read / Lift / Open above what A acts on", "action_prompt"});
     opts.push_back({"Prompt style", {"Game bubble", "Smooth bubble", "Dark bubble", "No box"},
@@ -912,6 +941,21 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
     return opts;
 }
 
+// Settings > Advanced's Launch options row, for the selected game (shared.ini, launch_options.hpp).
+ntr::launcher::Option launch_options_row(const std::string& value) {
+    ntr::launcher::Option o;
+    o.label = "Launch options";
+    o.choices = {value.empty() ? "Set..." : "Edit..."};
+    o.kind = ntr::launcher::Option::Kind::Text;
+    o.category = int(ntr::launcher::Category::Advanced);
+    o.sublabel = value.empty() ? "Start the game through another program, e.g. OBS capture" : value;
+    o.key = "launch_options";
+    o.value = value;
+    o.help = "%command% is the game. OBS (obs-vkcapture): obs-gamecapture %command%\n"
+             "Run by the shell as typed, each time the game starts. Empty: none.";
+    return o;
+}
+
 std::vector<std::pair<std::string, std::string>> defaults_for_category(int category, const std::string& game_id = "") {
     using ntr::launcher::Category;
     switch (static_cast<Category>(category)) {
@@ -920,23 +964,24 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                     {"fps_corner", "1"}, {"subtitles", "0"}, {"hd_text", "0"}};
         case Category::Graphics:
             return {{"renderer", "opengl"}, {"scale", "4"}, {"tex_filter", "0"}, {"smooth", "0"},
+                    {"screen_filter", "0"}, {"filter_strength", "100"},
                     {"fixes", "0"}, {"wide", "0"}, {"wide_mode", "1"}, {"frame_rate", "0"}};
         case Category::Controls:
-            return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"choice_select", "1"},
+            return {{"pad_mode", "0"}, {"pad_play", "1"}, {"stick", "0"}, {"pointer_speed", "1"}, {"virtual_stylus", "1"}, {"choice_select", "1"},
                     {"train_controls", "1"}, {"reverse_detent", "1"}, {"queued_switches", "1"}, {"ship_controls", "1"},
                     {"pad_map", ntr::pad_map_string(ntr::default_button_map())},
                     {"key_map", ntr::key_map_string(ntr::default_button_map())},
                     {"blow_key", "16"}, {"lid_key", "6"}, {"zelda_key", "21"}};
         case Category::Game: {
             std::vector<std::pair<std::string, std::string>> defs = {
-                {"language", "auto"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
-                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"free_cam", "0"},
+                {"language", "auto"}, {"master_volume", "100"}, {"slot", "1"}, {"join_screens", "0"}, {"auto_duet", "0"}, {"auto_blow", "1"}, {"action_prompt", "0"},
+                {"prompt_style", "0"}, {"button_text", "0"}, {"button_icons", "1"}, {"adventure_menu", "1"}, {"free_cam", "0"},
             };
             if (game_id.empty() || game_id == "st") defs.push_back({"zelda_move", "0"});
             if (game_id.empty() || game_id == "ph") {
                 defs.push_back({"sail_speed", "0"});
                 defs.push_back({"sea_cam_invert", "0"});
-                defs.push_back({"adventure_menu", "0"});
+                defs.push_back({"fishing_assist", "0"});
                 defs.push_back({"rumble", "0"});
             }
             return defs;
@@ -979,6 +1024,18 @@ void build_launch_args(std::vector<std::string>& args, const std::map<std::strin
         const int tf = std::clamp(resolve_tex_filter(cfg), 0, 7);
         args.push_back("--textures");
         args.push_back(kTexArgs[tf]);
+    }
+    if (auto sf = cfg.find("screen_filter"); sf != cfg.end() && !sf->second.empty()) {
+        args.push_back("--screen-filter");
+        args.push_back(sf->second);
+    }
+    if (auto fs = cfg.find("filter_strength"); fs != cfg.end() && !fs->second.empty()) {
+        args.push_back("--filter-strength");
+        args.push_back(fs->second);
+    }
+    if (auto mv = cfg.find("master_volume"); mv != cfg.end() && !mv->second.empty()) {
+        args.push_back("--volume");
+        args.push_back(mv->second);
     }
     it = cfg.find("fixes");
     if (it != cfg.end() && !it->second.empty()) {
@@ -1136,8 +1193,8 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     };
     int ok = 0, n = 0;
     auto shot = [&](ntr::launcher::View v, int page, const char* name, double t = -1, bool fade = false, int cat = -1,
-                    int mode = -1) {
-        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat, 1280, mode) ? 1 : 0;
+                    int mode = -1, int edit = -1) {
+        n++; ok += win.capture(v, page, u8(dir / name), t, fade, cat, 1280, mode, edit) ? 1 : 0;
     };
     shot(make(0), 0, "home-ph.png");
     shot(make(1), 0, "home-st.png");
@@ -1153,6 +1210,12 @@ int run_screenshots(ntr::launcher::Window& win, const fs::path& dir) {
     shot(make(0), 1, "settings-gameplay.png", -1, false, 3);
     shot(make(0), 1, "settings-files.png", -1, false, 5);
     shot(make(0), 1, "settings-advanced.png", -1, false, 6);
+    for (const bool open : {false, true}) {  // Linux's Launch options: its row, and its text field
+        auto v = make(1);
+        v.options.push_back(launch_options_row("obs-gamecapture %command%"));
+        shot(v, 1, open ? "launch-options-edit.png" : "launch-options.png", -1, false, 6, -1,
+             open ? int(v.options.size()) - 1 : -1);
+    }
     shot(make(0), 2, "about.png");
     // The Kenney controller map: both presets on their own pad, a custom map on the pad it is closest to
     // (a letter on the dpad, L unbound and showing its physical fallback), and the two vehicle pages.
@@ -1394,7 +1457,9 @@ int main(int argc, char* argv[]) {
             std::vector<std::string> args = {u8(rom), "--no-launcher", "--data-dir", u8(gdir), "--module", u8(mod)};
             build_launch_args(args, merged, g, false, cli_continue, "");
             args.insert(args.end(), opt.game_args.begin(), opt.game_args.end());  // (after --: the player's own)
-            const int rc = spawn_and_wait(exe, args);
+            const auto sh = ntr::suite_cfg::load_ini(data_root / "shared.ini");
+            const auto lo = sh.find(ntr::launch_options::key(g.id));
+            const int rc = spawn_game(exe, args, lo != sh.end() ? lo->second : std::string());
             SDL_Quit();
             return rc < 0 ? cli::kCannotStart : rc;
         }
@@ -1653,6 +1718,8 @@ int main(int argc, char* argv[]) {
                                      settings_scope == 0 ? std::string() : std::string(games[size_t(settings_scope - 1)].id));
         for (auto& o : view.options)  // Advanced says selected game: show that game
             if (o.key == "dev" || o.key == "perf_log") o.chosen = is_on(cfg_get(active_merged, o.key.c_str(), "0")) ? 1 : 0;
+        if (ntr::launch_options::kSupported)
+            view.options.push_back(launch_options_row(cfg_get(shared_cfg, ntr::launch_options::key(active_desc.id))));
         view.has_controls = true;
         view.buttons = ntr::default_button_map();
         // On foot is one map for every game (shared.ini; before it had one, the scope's)
@@ -1779,6 +1846,10 @@ int main(int argc, char* argv[]) {
             if (!defs.empty()) {
                 const int target = win.active_category() == int(ntr::launcher::Category::Advanced) ? selected + 1 : settings_scope;
                 ntr::suite_cfg::restore_scoped_keys(shared_ini_path, game_inis, target, defs);
+                if (win.active_category() == int(ntr::launcher::Category::Advanced)) {
+                    auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                    if (sh.erase(ntr::launch_options::key(active_desc.id))) ntr::suite_cfg::save_ini(shared_ini_path, sh);
+                }
                 if (win.active_category() == int(ntr::launcher::Category::Graphics)) {
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "textures");
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "interpolate");
@@ -1846,6 +1917,11 @@ int main(int argc, char* argv[]) {
 
             if (key == "dev" || key == "perf_log") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, selected + 1, key, std::to_string(chosen));
+            } else if (key == "launch_options") {
+                auto sh = ntr::suite_cfg::load_ini(shared_ini_path);
+                if (opt.value.empty()) sh.erase(ntr::launch_options::key(active_desc.id));
+                else sh[ntr::launch_options::key(active_desc.id)] = opt.value;
+                ntr::suite_cfg::save_ini(shared_ini_path, sh);
             } else if (key == "unpaced") {
                 unpaced_run = (chosen == 1);
             } else if (key == "dev_saves_import") {
@@ -1930,6 +2006,9 @@ int main(int argc, char* argv[]) {
             } else if (key == "slot") {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, "slot",
                                                  std::to_string(std::clamp(chosen + 1, 1, 12)));
+            } else if (key == "filter_strength" || key == "master_volume") {
+                ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, key,
+                                                 std::to_string(std::clamp(chosen, 0, 10) * 10));
             } else if (!key.empty()) {
                 ntr::suite_cfg::write_scoped_key(shared_ini_path, game_inis, settings_scope, key,
                                                  std::to_string(chosen));
@@ -2207,11 +2286,14 @@ int main(int argc, char* argv[]) {
             if (!jingle_playing) music.stop();
             win.hide();
             const uint64_t launched = SDL_GetTicks();
-            const int rc = spawn_and_wait(exe, args);
+            const std::string launch_options = cfg_get(shared_cfg, ntr::launch_options::key(active_desc.id));
+            const int rc = spawn_game(exe, args, launch_options);
             music.stop();
             win.show();
             win.reopen_pads();
-            if (rc != 0 || SDL_GetTicks() - launched < 1500)
+            if (ntr::launch_options::kSupported && !launch_options.empty() && (rc == 126 || rc == 127))
+                toast_msg = "Launch options: command not found. Check them in Settings, Advanced.";
+            else if (rc != 0 || SDL_GetTicks() - launched < 1500)
                 toast_msg = std::string(active_desc.title) + " exited at once. See its data folder logs.";
         }
     }

@@ -8,6 +8,7 @@
 #include "dev_menu.hpp"
 #include "game.hpp"
 #include "st_actions.hpp"
+#include "st_fast_travel.hpp"
 #include "st_hooks.hpp"
 #include "st_scenes.hpp"
 #include "st_warp.hpp"
@@ -84,7 +85,7 @@ public:
             s.health_max = int(rd8(p + 0x01));
             s.train = peek32(p + 0x38) != 0;
             s.land = peek32(p + 0x40) != 0;
-            if (const uint32_t inv = peek32(p + 0x28); in_ram(inv)) {
+            if (const uint32_t inv = peek32(p + 0x2C); in_ram(inv)) {
                 s.inventory_ok = true;
                 s.equipped = peek32(inv + 0x00);
                 s.flags.items = {peek32(inv + 0x08), peek32(inv + 0x0C)};
@@ -347,9 +348,10 @@ bool go_now(NtrCpu* c, uint32_t handler) {
 extern "C" void st_warp_scene_request(NtrCpu* c) { st::warp::take(c, c->r[1], false); }
 extern "C" void st_warp_scene_load(NtrCpu* c) { st::warp::take(c, c->r[1], true); }
 // Hook (hooks.txt, before UnkStruct_027e09a4::func_ov017_020bb660, the adventure update, once a game frame while
-// playing): a queued go now (st_warp.hpp). Nothing otherwise.
+// playing): a queued go now (st_warp.hpp), or fast travel's gate (st_fast_travel.hpp). Nothing otherwise.
 extern "C" void st_warp_adv_update(NtrCpu* c) {
     if (st::warp::go_pending()) st::warp::go_now(c, st::addresses().warp_handler);
+    st::travel::guest_update(c);
 }
 
 namespace ntr::game {

@@ -10,8 +10,10 @@
 #include <ctime>
 #include <cstdlib>
 #include <cstring>
+#include <fstream>
 
 #include "Args.h"
+#include "arm7core.hpp"
 #include "GPU.h"
 #include "GPU_OpenGL.h"
 #include "GPU_Soft.h"
@@ -19,8 +21,12 @@
 #include "SPU.h"
 #include "gx_hook.hpp"
 #include "ntr/hash.hpp"
+#include "ntr/log_redaction.hpp"
 #include "ntr/rom.hpp"
 #include "runtime_internal.hpp"
+#include "sched_owner.hpp"
+#include "sched_shadow.hpp"
+#include "spi_shadow.hpp"
 
 namespace melonDS {
 extern int FfccComputeOutputWidth;
@@ -30,18 +36,54 @@ extern int FfccRtcBatch;  // (RTC.cpp: RTC ticks per event, option rtc_batch)
 extern int FfccSpuBatch;  // (SPU.cpp: output samples per event, option spu_batch)
 extern bool FfccSpiInstant;  // (SPI.cpp: touchscreen/mic SPI bytes complete at once, option spi_instant)
 extern bool FfccMicIrqOff;  // (NDS.cpp SetIRQ: ARM7 timer-3 IRQ dropped while set, option mic_fast)
+struct FfccInterpCensusTap {
+    void* ctx;
+    void (*execute)(void* ctx, u32 cpu, u32 entry_pc, u64 instructions);
+};
+extern FfccInterpCensusTap FfccInterpCensus;  // (ARM.cpp: opt-in interpreter attribution census)
+extern bool FfccAudioPerChannel;
+extern u32 FfccAudioMasterGainQ16;
+extern u32 FfccAudioChannelGainQ16[16];
+extern void* FfccAudioContext;
+extern void (*FfccAudioTickHook)(void*);
+extern void (*FfccAudioKeyOnHook)(void*, int ch, u32 src_addr);
 }
 
 namespace ntr {
 
 using melonDS::CPUExecuteMode;
 
+namespace {
+void interp_census_execute(void* ctx, u32 cpu, u32 entry_pc, u64 instructions) {
+    static_cast<InterpCensus*>(ctx)->record_execute(cpu == 9 ? InterpCpu::Arm9 : InterpCpu::Arm7, entry_pc,
+                                                    instructions);
+}
+}  // namespace
+
 void log(const char* fmt, ...) {
-    va_list ap;
+    va_list ap, again;
     va_start(ap, fmt);
-    std::vfprintf(stderr, fmt, ap);
+    va_copy(again, ap);
+    const int n = std::vsnprintf(nullptr, 0, fmt, ap);
     va_end(ap);
+    if (n > 0) {
+        std::string line(size_t(n) + 1, '\0');
+        std::vsnprintf(line.data(), line.size(), fmt, again);
+        line.pop_back();
+        const std::string safe = redact_log_line(std::move(line));
+        std::fwrite(safe.data(), 1, safe.size(), stderr);
+    }
+    va_end(again);
     std::fflush(stderr);
+}
+
+static std::string resolve_subsystem_mode(const char* name, const std::string& option, const char* env_var) {
+    const char* env = std::getenv(env_var);
+    std::string v = !option.empty() ? option : (env && *env ? std::string(env) : "melonds");
+    if (v == "shadow") v = "compare";
+    if (v == "melonds" || v == "compare" || v == "native") return v;
+    log("%s: unknown mode '%s', falling back to melonds\n", name, v.c_str());
+    return "melonds";
 }
 
 static char g_last_fatal[512];
@@ -53,6 +95,8 @@ const char* last_fatal() { return g_last_fatal; }
     va_start(ap, fmt);
     std::vsnprintf(g_last_fatal, sizeof g_last_fatal, fmt, ap);
     va_end(ap);
+    const std::string safe = redact_log_line(g_last_fatal);
+    std::snprintf(g_last_fatal, sizeof g_last_fatal, "%s", safe.c_str());
     std::fprintf(stderr, "fatal: %s\n", g_last_fatal);
     std::fflush(stderr);
     std::abort();
@@ -96,6 +140,49 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (options.spi_instant) log("spi: touchscreen/mic SPI transfers complete at once\n");
     melonDS::FfccMicIrqOff = false;
     if (options.mic_fast) log("mic-fast: enabled (native silent mic sampler while the game samples and no mic input)\n");
+    {
+        bool want_arm7 = options.arm7_recomp;
+        if (const char* e = std::getenv("NTR_ARM7"); e && e[0]) {
+            if (std::strcmp(e, "recomp") == 0) want_arm7 = true;
+            else if (std::strcmp(e, "interp") == 0) want_arm7 = false;
+            else log("arm7: ignoring unknown NTR_ARM7='%s' (expected 'recomp' or 'interp')\n", e);
+        }
+        if (want_arm7 && functions7_.empty()) {
+            log("arm7: recompiled ARM7 requested, but game module has no ARM7 table%s%s; using melonDS interpreter\n",
+                code.arm7_note.empty() ? "" : ": ", code.arm7_note.c_str());
+        } else if (want_arm7) {
+            // (Spirit Tracks plays its clean, D-pad and QoL ROMs with one module, and the QoL patch changes the ARM7.)
+            u32 at = 0, size = 0;
+            if (rom.size() >= 0x40) std::memcpy(&at, &rom[0x30], 4), std::memcpy(&size, &rom[0x3C], 4);
+            const bool there = size && u64(at) + size <= rom.size();
+            const std::string sha1 = there ? to_hex(ntr::sha1({rom.data() + at, size})) : "";
+            if (there && sha1 == code.arm7_sha1) arm7_recomp_ = true;
+            else log("arm7: the game was built from a ROM with another ARM7 program (%s, this ROM %s); using melonDS "
+                     "interpreter (build the game again from this ROM)\n", code.arm7_sha1.c_str(), sha1.c_str());
+        }
+    }
+    if (!options.interp_census_path.empty()) {
+        interp_census_path_ = options.interp_census_path;
+    } else if (const char* p = std::getenv("NTR_INTERP_CENSUS"); p && p[0]) {
+        interp_census_path_ = p;
+    }
+    if (!interp_census_path_.empty()) {
+        interp_census_ = std::make_unique<InterpCensus>();
+        melonDS::FfccInterpCensus.ctx = interp_census_.get();
+        melonDS::FfccInterpCensus.execute = &interp_census_execute;
+        log("interp-census: recording to %s\n", interp_census_path_.c_str());
+    }
+    audio_gain_.set_gains(options.master_volume, options.music_volume, options.sfx_volume);
+    melonDS::FfccAudioPerChannel = false;
+    melonDS::FfccAudioMasterGainQ16 = 65536u;
+    melonDS::FfccAudioContext = &audio_gain_;
+    melonDS::FfccAudioTickHook = [](void* self) {
+        static_cast<AudioGainController*>(self)->tick(
+            melonDS::FfccAudioMasterGainQ16, melonDS::FfccAudioPerChannel, melonDS::FfccAudioChannelGainQ16);
+    };
+    melonDS::FfccAudioKeyOnHook = [](void* self, int ch, u32 src_addr) {
+        static_cast<AudioGainController*>(self)->on_key_on(ch, src_addr);
+    };
     melonDS::NDSArgs args;
     args.JIT = std::nullopt;
     args.OutputSampleRate = 48000.0;
@@ -139,8 +226,35 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
     nds->Reset();
+    nds->ReleaseScreen();
     apply_cpu_speed(options.cpu_speed);
     nds->SetupDirectBoot("game.nds");
+
+    sched_mode_ = resolve_subsystem_mode("NTR_SCHED", options.sched_mode, "NTR_SCHED");
+    spi_mode_ = resolve_subsystem_mode("NTR_SPI", options.spi_mode, "NTR_SPI");
+    if (sched_mode_ == "native") {
+        sched_owner_ = std::make_unique<SchedOwner>(nds->sched_list(), nds->sched_mask());
+        log("sched: mode=native (ntr::Sched owns NDS scheduler)\n");
+    } else if (sched_mode_ == "compare") {
+        sched_shadow_ = std::make_unique<SchedShadow>();
+        sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
+        log("sched: mode=compare (shadowing melonDS scheduler)\n");
+    }
+    if (spi_mode_ == "native" || spi_mode_ == "compare") {
+        const auto& fw = nds->GetFirmware();
+        const bool is_dsi = nds->ConsoleType != 0;
+        if (spi_mode_ == "native") {
+            spi_native_ = std::make_unique<SpiNative>(nds.get(), is_dsi, fw.Buffer(), fw.Length(),
+                                                      options.spi_instant);
+            log("spi: mode=native (ntr::Spi owns SPI bus%s)\n", options.spi_instant ? ", instant_tsc" : "");
+        } else {
+            spi_shadow_ = std::make_unique<SpiShadow>(&frames_, is_dsi, fw.Buffer(), fw.Length(),
+                                                      options.spi_instant);
+            spi_shadow_->sync_from_nds(nds.get());
+            log("spi: mode=compare (shadowing melonDS SPI%s)\n", options.spi_instant ? ", instant_tsc" : "");
+        }
+    }
+
     nds->Start();
     apply_video(options.video);
     if ((options.gx_probe || options.gx_check || options.gx_dump_at_frame) && !gx_) gx_ = std::make_unique<gx::Streams>(nds->GPU.GPU3D);
@@ -150,13 +264,14 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
         gx_->dump_at_vblank = options.gx_dump_at_frame;
         gx_->interpolate = video_.interpolate && !video_.display_rate && !options.gx_check;
         gx_->display_rate = video_.display_rate && !options.gx_check;
+        gx_->smooth_cuts = video_.smooth_cuts && !options.gx_check;
     }
 
     read_pages_.assign(1u << 20, nullptr);
     write_pages_.assign(1u << 20, nullptr);
     cpu.read_pages = read_pages_.data();
     cpu.write_pages = write_pages_.data();
-    cpu.runtime = this;
+    cpu.runtime = static_cast<GuestCore*>(this);  // (core() reads it back as a GuestCore, the second base class)
     map_pages();
 
     // ARM9 state after the firmware hands over to the cartridge (see melonDS NDS::SetupDirectBoot).
@@ -176,11 +291,51 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     cpu.next_event = int64_t(nds->ARM9Target);
 
     fibers_.push_back({nullptr, entry, true, false});
+    if (arm7_recomp_) {
+        arm7_ = std::make_unique<Arm7Core>(*nds, functions7_);
+        const auto& bios7 = nds->GetARM7BIOS();
+        if (arm7_->check_bios(bios7.data(), bios7.size())) {
+            arm7_swi_hle_check_bios(bios7.data(), bios7.size());
+            log("arm7: recompiled ARM7 enabled (%zu functions)\n", code.arm7_function_count);
+        } else {
+            log("arm7: this ARM7 BIOS handles interrupts in a way recompiled code does not know; using melonDS interpreter\n");
+            arm7_.reset();
+            arm7_recomp_ = false;
+        }
+    }
 }
 
 RuntimeImpl::~RuntimeImpl() {
+    if (interp_census_) {
+        if (melonDS::FfccInterpCensus.ctx == interp_census_.get()) melonDS::FfccInterpCensus = {};
+        std::ofstream out(interp_census_path_, std::ios::binary | std::ios::trunc);
+        std::string error;
+        if (!out) {
+            log("interp-census: cannot open %s\n", interp_census_path_.c_str());
+        } else if (!interp_census_->write_summary(out, error)) {
+            log("interp-census: %s\n", error.c_str());
+        } else {
+            out.close();
+            if (!out) log("interp-census: failed writing %s\n", interp_census_path_.c_str());
+            else log("interp-census: wrote %s\n", interp_census_path_.c_str());
+        }
+    }
+    if (sched_shadow_) sched_shadow_->finish_compare();
+    if (spi_shadow_) spi_shadow_->finish_compare();
+    if (spi_native_) spi_native_->finish();
+    sched_owner_.reset();
+    sched_shadow_.reset();
+    spi_shadow_.reset();
+    spi_native_.reset();
     melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
     melonDS::FfccPost3DContext = nullptr;
+    if (melonDS::FfccAudioContext == &audio_gain_) {
+        melonDS::FfccAudioTickHook = nullptr;
+        melonDS::FfccAudioKeyOnHook = nullptr;
+        melonDS::FfccAudioContext = nullptr;
+        melonDS::FfccAudioPerChannel = false;
+        melonDS::FfccAudioMasterGainQ16 = 65536u;
+    }
     if (!options.profile_path.empty()) {
         if (FILE* f = std::fopen(options.profile_path.c_str(), "w")) {
             std::fprintf(f, "# address first_frame last_frame calls cycles (%llu frames)\n", (unsigned long long)frames_);
@@ -206,6 +361,9 @@ RuntimeImpl::~RuntimeImpl() {
 
 void RuntimeImpl::build_function_index(const GameCode& code) {
     for (size_t i = 0; i < code.function_count; i++) functions_[code.functions[i].addr].push_back(&code.functions[i]);
+    if (code.arm7_functions)
+        for (size_t i = 0; i < code.arm7_function_count; i++)
+            functions7_[code.arm7_functions[i].addr].push_back(&code.arm7_functions[i]);
     for (size_t i = 0; i < code.overlay_count; i++) {
         const NtrOverlayInfo& ov = code.overlays[i];
         if (ov.id >= overlays_by_id_.size()) overlays_by_id_.resize(ov.id + 1, nullptr);
@@ -338,6 +496,12 @@ void RuntimeImpl::advance() {
             n.ARM7Target = target;
             if (n.CPUStop & melonDS::CPUStop_DMA7) {
                 for (int i = 4; i < 8; i++) r.dma(i).Run();
+            } else if (arm7_ && arm7_recomp_) {
+                arm7_->run_until(target, fibers_[current_fiber_].fiber);
+                if (arm7_->handed_over()) {  // (melonDS has its state, and runs it from now on)
+                    arm7_.reset();
+                    arm7_recomp_ = false;
+                }
             } else {
                 n.ARM7.Execute<CPUExecuteMode::Interpreter>();
             }
@@ -553,10 +717,15 @@ void RuntimeImpl::end_frame() {
     const uint32_t keys = latch_.step(buttons_ & 0xFFF, presses_ & 0xFFF, read);
     presses_ = 0;
     n.SetKeyMask(~keys & 0xFFF);
-    if (touch_x_ >= 0)
+    if (touch_x_ >= 0) {
         n.TouchScreen(u16(touch_x_), u16(touch_y_));
-    else
+        if (spi_shadow_) spi_shadow_->set_touch_coords(u16(touch_x_), u16(touch_y_));
+        if (spi_native_) spi_native_->set_touch_coords(u16(touch_x_), u16(touch_y_));
+    } else {
         n.ReleaseScreen();
+        if (spi_shadow_) spi_shadow_->set_touch_coords(0x000, 0xFFF);
+        if (spi_native_) spi_native_->set_touch_coords(0x000, 0xFFF);
+    }
     // The lid: held closed (ntr::set_lid_closed) or a tap (ntr::pulse_lid_close). Open while the DS is asleep, the
     // lid-open IRQ is raised every frame until the DS wakes: a lid opened just before the game went to sleep (a tap
     // shorter than its sleep handshake) still wakes it, as the hardware's lid switch would.
@@ -1087,6 +1256,15 @@ void RuntimeImpl::discard_token(u32 pc) {
     cleanup_dead_fibers();
 }
 
+void RuntimeImpl::cleanup_dead_fibers(std::vector<GuestFiber>& fibers) {
+    for (GuestFiber& f : fibers) {
+        if (!f.alive && f.fiber) {
+            fiber_destroy(f.fiber);
+            f.fiber = nullptr;
+        }
+    }
+}
+
 void RuntimeImpl::cleanup_dead_fibers() {
     for (u32 i = 0; i < fibers_.size(); i++) {
         GuestFiber& f = fibers_[i];
@@ -1114,6 +1292,9 @@ int RuntimeImpl::run() {
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
+    if (sched_shadow_) sched_shadow_->finish_compare();
+    if (spi_shadow_) spi_shadow_->finish_compare();
+    if (spi_native_) spi_native_->finish();
     return exit_code_;
 }
 
@@ -1235,10 +1416,11 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     while (n.GetRenderer().NeedsShaderCompile()) n.GetRenderer().ShaderCompileStep(current, count);
     if (s.renderer == Renderer::Software) s.scale = 1;
     s.display_rate = s.display_rate && s.interpolate && s.renderer != Renderer::Software;
-    if (s.interpolate && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
+    if ((s.interpolate || s.smooth_cuts) && !gx_) gx_ = std::make_unique<gx::Streams>(n.GPU.GPU3D);
     if (gx_) {
         gx_->interpolate = s.interpolate && !s.display_rate && !options.gx_check;
         gx_->display_rate = s.display_rate && !options.gx_check;
+        gx_->smooth_cuts = s.smooth_cuts && !options.gx_check;
     }
     video_ = s;
     video_applied_ = true;
@@ -1298,7 +1480,7 @@ uint32_t RuntimeImpl::peek32(uint32_t a) const {
 }
 
 bool RuntimeImpl::poke32(uint32_t a, uint32_t v) {
-    if (a < 0x02000000u || a >= 0x02400000u) return false;
+    if (a - 0x02000000u >= 0x400000u && a - 0x027E0000u >= 0x4000u) return false;  // (main RAM and DTCM)
     const size_t page = a >> 12;
     if (page >= write_pages_.size() || !write_pages_[page]) return false;
     std::memcpy(write_pages_[page] + (a & 0xFFCu), &v, 4);
@@ -1333,42 +1515,51 @@ void RuntimeImpl::mcr(u32 cp, u32 op1, u32 crn, u32 crm, u32 op2, u32 v) {
 
 using namespace ntr;
 
+void RuntimeImpl::trace_enter(NtrCpu* c, uint32_t addr) {
+    g_entries[g_entry_pos++ % 64] = {(current_token() - kFiberTokenBase) >> 2, addr, c->r[14], c->r[13]};
+    note_entry(addr);
+}
+
 extern "C" {
 
-void ntr_trace_enter(NtrCpu* c, uint32_t addr) {
-    g_entries[g_entry_pos++ % 64] = {(rt(c).current_token() - kFiberTokenBase) >> 2, addr, c->r[14], c->r[13]};
-    rt(c).note_entry(addr);
-}
+void ntr_trace_enter(NtrCpu* c, uint32_t addr) { core(c).trace_enter(c, addr); }
 
-uint32_t ntr_read32_slow(NtrCpu* c, uint32_t a) { return rt(c).bus_read32(a); }
-uint32_t ntr_read16_slow(NtrCpu* c, uint32_t a) { return rt(c).bus_read16(a); }
-uint32_t ntr_read8_slow(NtrCpu* c, uint32_t a) { return rt(c).bus_read8(a); }
-void ntr_write32_slow(NtrCpu* c, uint32_t a, uint32_t v) { rt(c).bus_write32(a, v); }
-void ntr_write16_slow(NtrCpu* c, uint32_t a, uint32_t v) { rt(c).bus_write16(a, v); }
-void ntr_write8_slow(NtrCpu* c, uint32_t a, uint32_t v) { rt(c).bus_write8(a, v); }
+uint32_t ntr_read32_slow(NtrCpu* c, uint32_t a) { return core(c).bus_read32(a); }
+uint32_t ntr_read16_slow(NtrCpu* c, uint32_t a) { return core(c).bus_read16(a); }
+uint32_t ntr_read8_slow(NtrCpu* c, uint32_t a) { return core(c).bus_read8(a); }
+void ntr_write32_slow(NtrCpu* c, uint32_t a, uint32_t v) { core(c).bus_write32(a, v); }
+void ntr_write16_slow(NtrCpu* c, uint32_t a, uint32_t v) { core(c).bus_write16(a, v); }
+void ntr_write8_slow(NtrCpu* c, uint32_t a, uint32_t v) { core(c).bus_write8(a, v); }
 
-void ntr_call(NtrCpu* c, uint32_t target) { rt(c).call(target); }
-void ntr_jump(NtrCpu* c, uint32_t target, uint32_t from, uint32_t entry_lr) { rt(c).jump(target, from, entry_lr); }
-void ntr_swi(NtrCpu* c, uint32_t number, uint32_t pc) { rt(c).swi(number, pc); }
-void ntr_poll(NtrCpu* c) { rt(c).poll(); }
-uint32_t ntr_get_spsr(NtrCpu* c) { return *rt(c).spsr_slot(); }
-void ntr_set_cpsr(NtrCpu* c, uint32_t value, uint32_t mask) { rt(c).set_cpsr(value, mask); }
+void ntr_call(NtrCpu* c, uint32_t target) { core(c).call(target); }
+void ntr_jump(NtrCpu* c, uint32_t target, uint32_t from, uint32_t entry_lr) { core(c).jump(target, from, entry_lr); }
+void ntr_swi(NtrCpu* c, uint32_t number, uint32_t pc) { core(c).swi(number, pc); }
+void ntr_poll(NtrCpu* c) { core(c).poll(); }
+uint32_t ntr_get_spsr(NtrCpu* c) { return *core(c).spsr_slot(); }
+void ntr_set_cpsr(NtrCpu* c, uint32_t value, uint32_t mask) { core(c).set_cpsr(value, mask); }
 void ntr_set_spsr(NtrCpu* c, uint32_t value, uint32_t mask) {
-    uint32_t* s = rt(c).spsr_slot();
+    uint32_t* s = core(c).spsr_slot();
     *s = (*s & ~mask) | (value & mask);
 }
-void ntr_exception_return(NtrCpu* c, uint32_t target) { rt(c).exception_return(target); }
-uint32_t ntr_get_user_reg(NtrCpu* c, uint32_t r) { return rt(c).user_reg(r); }
-void ntr_set_user_reg(NtrCpu* c, uint32_t r, uint32_t v) { rt(c).set_user_reg(r, v); }
+void ntr_exception_return(NtrCpu* c, uint32_t target) { core(c).exception_return(target); }
+uint32_t ntr_get_user_reg(NtrCpu* c, uint32_t r) { return core(c).user_reg(r); }
+void ntr_set_user_reg(NtrCpu* c, uint32_t r, uint32_t v) { core(c).set_user_reg(r, v); }
 uint32_t ntr_mrc(NtrCpu* c, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm, uint32_t op2) {
-    return rt(c).mrc(cp, op1, crn, crm, op2);
+    return core(c).mrc(cp, op1, crn, crm, op2);
 }
 void ntr_mcr(NtrCpu* c, uint32_t cp, uint32_t op1, uint32_t crn, uint32_t crm, uint32_t op2, uint32_t v) {
-    rt(c).mcr(cp, op1, crn, crm, op2, v);
+    core(c).mcr(cp, op1, crn, crm, op2, v);
 }
-void ntr_undefined(NtrCpu* c, uint32_t pc, uint32_t opcode) { fatal("undefined instruction %08x at %08x", opcode, pc); }
-void ntr_bad_jump(NtrCpu* c, uint32_t pc, uint32_t target) { fatal("jump table at %08x: unexpected target %08x", pc, target); }
+void ntr_undefined(NtrCpu* c, uint32_t pc, uint32_t opcode) {
+    core(c).stuck("undefined instruction", pc, opcode);
+    fatal("undefined instruction %08x at %08x", opcode, pc);
+}
+void ntr_bad_jump(NtrCpu* c, uint32_t pc, uint32_t target) {
+    core(c).stuck("unexpected jump table target", target | (pc & 1), pc);
+    fatal("jump table at %08x: unexpected target %08x", pc, target);
+}
 void ntr_unimplemented(NtrCpu* c, uint32_t addr) {
+    core(c).stuck("function not recompiled", addr, c->r[14]);
     fatal("function %08x is not recompiled (DS Protect or a missing hook), lr %08x", addr, c->r[14]);
 }
 

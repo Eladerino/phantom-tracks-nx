@@ -15,6 +15,13 @@ main 020270f8 replace ntr_nitro_save_context   # OS_SaveContext (OS_func_0063)
 main 02027144 replace ntr_nitro_load_context   # OS_LoadContext (OS_func_0064)
 main 0202708c replace ntr_nitro_init_context   # OS_InitContext (OS_func_0062)
 
+# The ARM7's OS functions (engine/tools/arm7_seeds.py --hooks; used with NTR_ARM7=recomp)
+arm7 037fc64c replace ntr_arm7_save_context    # ARM7 OS_SaveContext
+arm7 037fc680 replace ntr_arm7_load_context    # ARM7 OS_LoadContext
+arm7 037fc5c8 replace ntr_arm7_init_context    # ARM7 OS_InitContext
+arm7 037fb488 replace ntr_arm7_irq_handler     # ARM7 OS_IrqHandler
+arm7 038060e8 at ntr_arm7_nested_switch =e12fff10 # nested interrupts: on to the thread switch
+
 # Widescreen: the projection's aspect ratio, in NitroSDK's G3i_PerspectiveW_ (r2 = aspect, 0x1555 = 4:3). Unnamed in
 # the decomp; matched to Phantom Hourglass's (0x02005bfc): the same arguments, the hardware divider, the same scaling.
 main 02022bcc before st_perspective_aspect      # MTX_PerspectiveW (G3i_PerspectiveW_)
@@ -23,10 +30,11 @@ main 02022bcc before st_perspective_aspect      # MTX_PerspectiveW (G3i_Perspect
 main 020249ec instead st_load_mtx44             # G3_LoadMtx44 (the wide projection: the geometry engine's only)
 # ...and the camera's view planes, which decide which actors are drawn, take in the wide picture (st_hooks.cpp).
 ov000 020764a0 before st_camera_planes           # func_ov000_020764c0: the camera's view planes
-# The free camera (frontend/src/st_freecam.hpp): the camera put in the 3D engine (r0: the camera; reached through
-# 0x02078660 only). Its position and view matrix are swung before, and put back after.
-ov000 02076674 before st_freecam_apply_before
-ov000 02076674 after  st_freecam_apply_after
+# The free camera (frontend/src/st_freecam.hpp), in the camera's update (r0, then r10: the camera): the game's own position
+# back in, and the turned one put in once it has this frame's; and the turn in the camera's angle.
+ov000 02077c24 before st_freecam_restore         # func_ov000_02077c44
+ov000 02077e7c at     st_freecam_place =e59a212c  # ...ldr r2, [r10, #0x12c]
+ov000 02078678 after  st_freecam_angle           # UnkStruct_027e09bc_0C::func_ov000_02078698: the angle for a way on the screen
 
 # IRQ dispatch: enters OS_IrqHandler_ThreadSwitch explicitly (frontend/src/st_hooks.cpp).
 itcm 01ffbd70 replace st_os_irq_handler        # OS_IrqHandler

@@ -24,6 +24,12 @@
 // from 0x02056BA0 (68 places) and never from 0x02056BE4, which on USA is 0x44 past the table's end. So USA uses
 // 0x02056BA0. The free camera stays off on Europe until it is played there (its hook is in azee/hooks.txt only).
 //
+// Where it may turn (Limits): the islands' outdoor maps hold up from every side, so there the camera goes all the way
+// round, lower and closer, higher and farther. Everywhere else (the temples, the boss rooms, the Ghost Ship, the ships'
+// cabins) the rooms are built for the DS's own angle only: turned past about 45 degrees, or lowered toward the walls,
+// the view shows the void past a room's edge and the backs of walls the game never made. There it turns 45 degrees
+// either way and only rises from the game's height; the player's angle eases back inside when Link goes in.
+//
 // Pure here: the game's memory through `peek` (tests/test_freecam.cpp); the hook and its state are in ph_freecam.cpp. The
 // orbit and the easing are the engine's (engine/frontend/src/free_camera.hpp), shared with Spirit Tracks.
 #pragma once
@@ -38,6 +44,7 @@ namespace ph::freecam {
 using Peek = std::function<uint32_t(uint32_t)>;
 
 constexpr uint32_t kCameraManager = 0x027E0F64;  // -> +4 the field's camera, +8 the other one
+constexpr uint32_t kCameraCtrl = 0x160;          // in a camera: the controller working it
 constexpr uint32_t kUiMode = 0x027E077C;         // the touch screen's mode: 1 in play
 // Per touch-screen mode, a byte; bit 0: the camera at +8 (decomp `data_02056be4`, byte[64], main RAM, so it moves).
 constexpr uint32_t kCameraTableUsa = 0x02056BA0;     // AZEE
@@ -52,13 +59,27 @@ constexpr uint32_t camera_table(bool europe) { return europe ? kCameraTableEurop
 uint32_t active_camera(const Peek& peek, uint32_t table = kCameraTable);
 
 using ntr::freecam::FreeCam;
+using ntr::freecam::Limits;
 using ntr::freecam::game_angle;
 using ntr::freecam::kStickDead;
 using ntr::freecam::orbit;
 using ntr::freecam::stick_dead_zone;
 using ntr::freecam::turn_stick;
+
+constexpr float kIndoorYaw = 45 * 0.0174533f;
+constexpr Limits kOutdoors{};
+constexpr Limits kIndoors{kIndoorYaw, 0.0f};
+// For a course by its internal name (ph_warp.hpp's course_name; nullptr: none): the islands' (isle_*) are outdoors.
+inline Limits limits_for(const char* course) {
+    const bool isle = course && course[0] == 'i' && course[1] == 's' && course[2] == 'l' && course[3] == 'e' &&
+                      course[4] == '_';
+    return isle ? kOutdoors : kIndoors;
+}
+
 namespace detail {
-using namespace ntr::freecam::detail;
+using ntr::freecam::detail::in_ram;
+using ntr::freecam::detail::q12;
+using ntr::freecam::detail::to_q12;
 inline uint32_t byte_at(const Peek& peek, uint32_t a) { return (peek(a & ~3u) >> (8 * (a & 3))) & 0xFF; }
 }  // namespace detail
 

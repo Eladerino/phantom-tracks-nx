@@ -121,7 +121,7 @@ void set_dir(const std::filesystem::path& dir, bool all_floors) {
 
 uint32_t frame(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held) {
     static uint32_t s_prev = 0;
-    constexpr uint32_t kKeyL = 1u << 9;
+    constexpr uint32_t kKeyR = 1u << 8, kKeyL = 1u << 9, kKeys = kKeyL | kKeyR;
     const uint32_t pressed = held & ~s_prev;
     s_prev = held;
     const uint32_t field0 = peek32(kMapManager);
@@ -140,17 +140,13 @@ uint32_t frame(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held) {
     if (course != kLobbyCourse) return 0;
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_floors.empty() || g_floors.rbegin()->first < 2) return 0;  // (nothing past B1 yet)
-    if (!(pressed & kKeyL)) return kKeyL;
+    if (!(pressed & kKeys)) return kKeys;
     // The choices: B1 (the game's own, -1), then every floor reached past it, in order.
     std::vector<int> choices{-1};
     for (const auto& [map, entrance] : g_floors)
         if (map >= 2) choices.push_back(map);
-    size_t at = 0;
-    for (size_t i = 0; i < choices.size(); i++)
-        if (choices[i] == g_selected) at = i;
-    at = (at + 1) % choices.size();  // (L: the next floor, around to B1)
-    g_selected = choices[at];
-    return kKeyL;  // (L chooses the floor here: the game does not see it)
+    g_selected = next_floor(choices, g_selected, pressed & kKeyL ? 1 : -1);  // (L: the next floor down; R: back up)
+    return kKeys;  // (they choose the floor here: the game does not see them)
 }
 
 std::string picker_text() {
@@ -158,7 +154,7 @@ std::string picker_text() {
     std::lock_guard<std::mutex> lock(g_mutex);
     if (g_floors.empty() || g_floors.rbegin()->first < 2) return {};
     const std::string where = g_selected < 2 ? std::string("B1") : floor_label(g_selected);
-    return "1F Stairs Down: " + where + "   (L)";
+    return "1F Stairs Down: " + where + "   (L / R)";
 }
 
 }  // namespace ph::temple

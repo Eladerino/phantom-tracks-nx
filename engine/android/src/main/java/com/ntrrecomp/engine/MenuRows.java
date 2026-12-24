@@ -98,18 +98,28 @@ final class MenuRows {
         add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
                 "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
                         + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");
+        add("game.master_volume", GAME, "SOUND", "Master volume", CHOICE,
+                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
-                        + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
+                        + "and open the sea chart; the triggers go and stop too, the left stick moves the crosshair, the "
+                        + "right stick looks around. On the "
                         + "touch screen the ship is the game's own. On foot nothing changes.", false, PH, "");
         add("ship.sail_speed", GAME, MAIN, "", "Sailing speed", CHOICE,
                 "How fast the ship sails: 1.5 or 2 times its own speed (USA release; normal speed on a Europe ROM).",
                 false, PH, "");
         add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
                 "");
+        add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
+                "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
+                        + "You set the hook.", false, PH, "");
+        add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
+                "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
+                        + "release; classic route mode on a Europe ROM).", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
-                        + "rail switch and pull the whistle; the triggers change gear too, the right stick looks around.",
+                        + "rail switch, pull the whistle, fire the cannon and open the rail map; the triggers change gear "
+                        + "too, the left stick moves the crosshair, the right stick looks around.",
                 false, ST, "");
         add("train.detent", GAME, MAIN, "", "Stop before reverse", TOGGLE,
                 "Pulling the lever back stops the train at Stop first; one more press a moment later goes into "
@@ -127,7 +137,7 @@ final class MenuRows {
                 "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
                 "");
         add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda", CHOICE,
-                "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move hands "
+                "The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move hands "
                         + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
 
         // ---- DISPLAY
@@ -181,6 +191,9 @@ final class MenuRows {
                 "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
                         + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
+        add("graphics.smooth_cuts", GRAPHICS, MAIN, "", "Camera cuts", CHOICE,
+                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+                        + "the game draws it.", false, BOTH_GAMES, "");
         add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
@@ -190,6 +203,12 @@ final class MenuRows {
         add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
                 "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                 false, BOTH_GAMES, "");
+        add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
+                "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
+                        + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "
+                        + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
+        add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
+                "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,
@@ -207,15 +226,20 @@ final class MenuRows {
                         + "circle pad). D-pad: the stick is the D-pad.");
         add("controls.pointer_speed", CONTROLS, "", "Pointer speed", CHOICE,
                 "How fast the right stick and the D-pad move the controller's pointer.");
+        add("controls.virtual_stylus", CONTROLS, "", "Virtual stylus", CHOICE,
+                "When a controller brings up its pointer on the touch screen. Fallback: only where the buttons cannot do "
+                        + "it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: never. Touch "
+                        + "and mouse stay the stylus.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
         add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,
                 "Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.");
-        add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
-                "On foot, the right stick turns the camera around Link (USA release).", false, BOTH_GAMES, "");
         add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
-                "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                        + "collection, the map, the sea chart and the save (USA release).", false, PH, "");
+                "The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                        + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
+        add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
+                "On foot, the right stick turns the camera around Link (a little in temples; USA release).", false,
+                BOTH_GAMES, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,
@@ -225,6 +249,8 @@ final class MenuRows {
                 "How fast the stick draws a path or moves the reticle while aiming an item.");
         add("controls.item_hold", CONTROLS, "", "Item hold", CHOICE,
                 "Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.");
+        add("controls.quick_cycle", CONTROLS, "", "D-pad quick-cycle", TOGGLE,
+                "On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.");
         add("controls.pad_layout", CONTROLS, "BUTTONS", "Gamepad layout", CHOICE,
                 "Nintendo: the right face button is the DS's A (by position). Xbox: the button labeled A is the DS's "
                         + "A. Custom: your own, from Gamepad buttons.");
