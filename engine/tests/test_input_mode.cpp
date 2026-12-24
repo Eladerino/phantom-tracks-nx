@@ -177,9 +177,18 @@ void test_screen_press() {
                                   "(controller not seen, Controls Touch, Virtual stylus 0, pointer hidden, Link held)", "a finger");
 }
 
+void test_buttons_play() {
+    check(buttons_play(0, false, true), "Auto, a keyboard alone: its keys play");
+    check(buttons_play(0, true, false) && buttons_play(0, true, true), "Auto, a controller");
+    check(!buttons_play(0, false, false), "Auto, a phone with no controller: touched");
+    check(buttons_play(1, false, false), "Controller: always");
+    check(!buttons_play(2, true, true), "Touch: never");
+}
+
 }  // namespace
 
 int main() {
+    test_buttons_play();
     test_screen_press();
     test_names_and_clamp();
     test_priority();

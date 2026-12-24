@@ -209,8 +209,9 @@ final class MenuRows {
 
         // ---- CONTROLS
         add("controls.mode", CONTROLS, "INPUT", "Input mode", CHOICE,
-                "Auto: a controller in use brings the pointer for menus and hides the on-screen buttons; a touch "
-                        + "brings them back. Controller and Touch keep one way.");
+                "Auto is right for keyboard, controller and touch: a controller in use hides the on-screen buttons, a "
+                        + "touch brings them back. Controller always shows the pointer. Touch turns off the pointer, "
+                        + "item aiming, and playing choices, shops, menu bars and blocks with buttons.");
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
         add("controls.lock_on", CONTROLS, MAIN, "", "Lock-on", TOGGLE,
                 "LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a controller, "

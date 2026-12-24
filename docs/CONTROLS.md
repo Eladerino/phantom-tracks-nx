@@ -103,7 +103,7 @@ quick action, and an LT set as a DS button stays that button.
 Push blocks: in Phantom Hourglass, A on a block holds it, pushing toward it pushes, away pulls, and
 sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while its arrows are up the left stick or
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
-lets go (with a controller; the touch screen's own arrows still work by touch).
+lets go (with a controller or the keyboard, not in Input mode Touch; the touch screen's own arrows still work by touch).
 
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
 something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.

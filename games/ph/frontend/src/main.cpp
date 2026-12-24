@@ -822,6 +822,13 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
 }
 
 // ---- what the main thread and the game thread share ---------------------------------------------------------------
+// The PC always has a keyboard; a phone with no controller is played by touch.
+#ifdef __ANDROID__
+constexpr bool kHasKeyboard = false;
+#else
+constexpr bool kHasKeyboard = true;
+#endif
+
 struct Shared {
     // Input, written by the main thread.
     std::atomic<uint32_t> held{0};
@@ -1339,6 +1346,8 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
+        // (the buttons' own ways of playing the touch screen - answers, wares, menu bars, blocks - are the keyboard's too)
+        const bool buttons_on = ntr::buttons_play(mode, s_.pad_connected.load(), kHasKeyboard);
         // Item-aware aiming (item_aim.hpp, ph_aim.hpp): the item held ready used its own way, by the gamepad or the
         // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
         // way of its own (then the pointer, as before).
@@ -1545,7 +1554,7 @@ public:
             std::vector<ntr::ShopWare> wares;
             ntr::ChoiceBox page;
             bool turn_page = false;
-            if (pointer_on && s_.choice_select.load() && message) {
+            if (buttons_on && s_.choice_select.load() && message) {
                 // (the answers: their own boxes, or lines of one box beside the question's - Yes / No)
                 std::vector<ph::TextBox> top, bottom, bottom_lines;
                 ph::text_boxes(0, top);
@@ -1565,7 +1574,7 @@ public:
             boat_answers_ = !answers.empty();
             // (a shop's wares to choose from, no answers up: A picks one up, it does not also turn a page. The Single
             // layout's shop page names its keys, so they work on it with no controller too, whatever the settings)
-            if (((pointer_on && s_.choice_select.load()) || shop_page_) && answers.empty()) wares = shop_wares(f);
+            if (((buttons_on && s_.choice_select.load()) || shop_page_) && answers.empty()) wares = shop_wares(f);
             if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
@@ -1597,7 +1606,7 @@ public:
         const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
         {
-            const bool look = pointer_on && s_.choice_select.load();
+            const bool look = buttons_on && s_.choice_select.load();
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;

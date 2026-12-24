@@ -819,6 +819,13 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
 }
 
 // ---- what the main thread and the game thread share ---------------------------------------------------------------
+// The PC always has a keyboard; a phone with no controller is played by touch.
+#ifdef __ANDROID__
+constexpr bool kHasKeyboard = false;
+#else
+constexpr bool kHasKeyboard = true;
+#endif
+
 struct Shared {
     bool europe = false;  // a BKIP (Europe) ROM: the menu also offers German and Italian
     bool rom_patched = false;  // a game built from a D-pad patched ROM: its own code plays Link (no Button actions)
@@ -1268,6 +1275,8 @@ public:
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
         // the pointer, hidden, would otherwise still take the on-screen A and D-pad)
         const bool pointer_on = mode == 1 || (mode == 0 && s_.pad_connected.load());
+        // (the buttons' own ways of playing the touch screen - answers, wares, menu bars, blocks - are the keyboard's too)
+        const bool buttons_on = ntr::buttons_play(mode, s_.pad_connected.load(), kHasKeyboard);
         // Item-aware aiming (item_aim.hpp, st_aim.hpp): the item held ready used its own way, by the gamepad or the
         // mouse, instead of the pointer - unless the setting is Classic, the Controls are Touch, or the item has no
         // way of its own (then the pointer, as before).
@@ -1493,7 +1502,7 @@ public:
         float stick_x = live ? float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f : 0.0f;
         float stick_y = live ? float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f : 0.0f;
         if (phantom_out_.takes_camera) vraw_.rx = vraw_.ry = 0.0f;  // (the right stick chooses an eye)
-        // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
+        // The selector for a conversation's choices (choice_select.hpp): with a controller or the keyboard, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. In a conversation or a
         // cutscene, the answers on the touch screen and the question shown too (another text box). Its keys are neither the
         // pointer's nor the game's meanwhile; the pointer stays for the rest (B, the right stick). In a cutscene or an
@@ -1507,7 +1516,7 @@ public:
             // (the save's question is no conversation: Link counts as free under it. Told by its boxes)
             const bool conversation = dialogue || cutscene;
             question_ = false;
-            if (pointer_on && s_.choice_select.load() && !flute_active &&
+            if (buttons_on && s_.choice_select.load() && !flute_active &&
                 (conversation || (!train && !item && !map_open()))) {
                 // (the answers: their own boxes - bubbles - or lines of one box beside the question's)
                 std::vector<st::TextBox> top, bottom, bottom_lines;
@@ -1542,7 +1551,7 @@ public:
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
                 train_choice_keys_ = 0;
             }
-            if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
+            if (buttons_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
             else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
             choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
@@ -1556,14 +1565,14 @@ public:
             last_shop_ = shop_.active;
             if (choice_.active || shop_.active) stick_x = stick_y = 0.0f, vraw_.lx = vraw_.ly = 0.0f;
         }
-        // Push blocks (st_block.hpp, #310): with a controller, while Link holds a block (its arrows are up on the touch
+        // Push blocks (st_block.hpp, #310): with a controller or the keyboard, while Link holds a block (its arrows are up on the touch
         // screen), the stick or the D-pad taps the arrow that way - a square at a time - and B or A lets go by a tap
         // on free ground beside him (the DS's own B would leave him holding on, unable to walk). Its keys and the
         // stick are its own meanwhile; Select + D-pad still opens the game's screens.
         {
             st::block::Hold::Out bo;
             st::block::Hold::In bi;
-            if (!pointer_on) {
+            if (!buttons_on) {
                 block_.reset();
             } else if (!link_free || cutscene || train || dialogue || talking || item || aiming || flute_active ||
                        choice_.active || shop_.active || pointer_.shown()) {
@@ -1651,10 +1660,10 @@ public:
         }
         bool menu_bar = false;       // (a bar is open that the selector may play)
         {
-            const bool look = pointer_on && s_.choice_select.load();
+            const bool look = buttons_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free));
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free));
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;

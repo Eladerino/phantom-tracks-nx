@@ -568,10 +568,10 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     const bool ph = s.game == MenuGame::PhantomHourglass;
     MenuRow r = choice(kRowPadMode, "controls.mode", tr("Input mode", "Modo de entrada"),
                        {tr("Auto", "Auto"), tr("Controller", "Mando"), tr("Touch", "Táctil")}, s.pad_mode,
-                       tr("Auto: a controller in use gives the pointer and hides the on-screen buttons. Controller and "
-                          "Touch keep one way.",
-                          "Auto: un mando activo muestra el puntero y oculta los botones en pantalla. Mando y Táctil "
-                          "fijan un solo modo."));
+                       tr("Auto is right for keyboard, controller and touch. Controller always shows the pointer. Touch turns "
+                          "off the pointer, item aiming, and playing choices, shops, menu bars and blocks with buttons.",
+                          "Auto sirve para teclado, mando y táctil. Mando siempre muestra el puntero. Táctil desactiva el "
+                          "puntero, apuntar objetos y usar con botones las respuestas, tiendas, barras de menú y bloques."));
     r.section = tr("INPUT", "ENTRADA");
     out.push_back(std::move(r));
     r = toggle(kRowPadPlay, "controls.pad_play", tr("Button actions", "Acciones con botones"),
