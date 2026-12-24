@@ -3602,8 +3602,10 @@ private:
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // with the software renderer. Outside Single only Top text on touch's, the top screen without its sprites,
         // so a minimap there can leave out a dialogue box whose words are the subtitles.
+        // (Single: also for a talk over the minimap, only while it lasts: that picture is a whole screen more to draw)
         if (!single) layer_want_.clear();
-        if (view.subtitles && view.layout != Layout::Both && frame.gl_texture && !two_displays) layer_want_.add(ntr::top_without_sprites(frame));
+        if ((view.subtitles || (single && (single_message_ || map_message_.on()))) && view.layout != Layout::Both && frame.gl_texture && !two_displays)
+            layer_want_.add(ntr::top_without_sprites(frame));
         if (count_game_frame) {
             if ((single || layer_want_.count() > 0) && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
             else layer_req_.stop(*rt_);
@@ -3838,7 +3840,7 @@ private:
             }
             const int map_engine = ntr::engine_of_screen(0, frame.wide_layer);
             if (single_.mini_shown)
-                ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles || single_message_, float(h),
+                ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles || single_message_ || map_message_.on(), float(h),
                                          mini_fade_.now() * ntr::master_fade(frame, map_engine));
         }
         if (!single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !hud_gone && !dual_3d_) {

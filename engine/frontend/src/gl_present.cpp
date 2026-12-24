@@ -645,7 +645,8 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
 }
 
 void GlPresenter::framed_screen(const ntr::Frame& frame, int layer, const Rect& where, float unit, float alpha,
-                                bool wide, bool held, float v0, float v1, float c0, float c1) {
+                                bool wide, bool held, float v0, float v1, float c0, float c1, const Rect* inside,
+                                int inside_layer) {
     if (where.w <= 0 || where.h <= 0 || alpha <= 0.0f) return;
     const auto a = [&](float k) { return uint32_t(std::clamp(alpha * k, 0.0f, 1.0f) * 255.0f + 0.5f) << 24; };
     const float radius = unit * 0.02f, b = std::max(1.0f, unit * 0.006f);
@@ -653,7 +654,27 @@ void GlPresenter::framed_screen(const ntr::Frame& frame, int layer, const Rect& 
     round_rect({rim.x + unit * 0.006f, rim.y + unit * 0.008f, rim.w, rim.h}, radius + b, a(1.0f / 3.0f));
     round_rect(rim, radius + b, a(1.0f) | 0x2A2018u);
     round_ = {radius, alpha};
-    screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+    // (in whole pixels, each drawn once: the part inside, and the four sides round it)
+    const int x0 = inside ? std::clamp(int(std::lround(inside->x)), 0, width_) : 0;
+    const int x1 = inside ? std::clamp(int(std::lround(inside->x + inside->w)), 0, width_) : 0;
+    const int y0 = inside ? std::clamp(int(std::lround(inside->y + shift_)), 0, height_) : 0;
+    const int y1 = inside ? std::clamp(int(std::lround(inside->y + inside->h + shift_)), 0, height_) : 0;
+    if (x1 <= x0 || y1 <= y0 || inside_layer < 0 || inside_layer >= frame.layer_count ||
+        !frame.layer[inside_layer].gl_texture) {
+        screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+    } else {
+        const auto part = [&](int l, int t, int r, int b) {
+            glScissor(l, height_ - b, std::max(0, r - l), std::max(0, b - t));
+            return r > l && b > t;
+        };
+        glEnable(GL_SCISSOR_TEST);
+        if (part(0, 0, width_, y0)) screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+        if (part(0, y1, width_, height_)) screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+        if (part(0, y0, x0, y1)) screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+        if (part(x1, y0, width_, y1)) screen(frame, layer, where, true, wide, held, v0, v1, c0, c1);
+        if (part(x0, y0, x1, y1)) this->layer(frame, inside_layer, where, true, wide, c0, v0, c1, v1);
+        glDisable(GL_SCISSOR_TEST);
+    }
     round_ = {};
 }
 
@@ -761,9 +782,15 @@ bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, b
         a = float(p.width - 256) * 0.5f / float(p.width);
         b = 1 - a;
     }
-    glUniform1i(u_mode_, 5);
+    const bool rounded = round_.alpha > 0.0f;  // (a part of a framed screen: its corners, as see-through as it)
+    glUniform1i(u_mode_, rounded ? 9 : 5);
     glUniform1f(u_layer_, 0.0f);
-    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(alpha, 0.0f, 1.0f));
+    if (rounded) {
+        glUniform1i(u_swap_, 0);
+        glUniform4f(u_rect_, where.x, where.y, where.w, where.h);
+        glUniform1f(u_radius_, round_.radius);
+    }
+    glUniform4f(u_color_, 1.0f, 1.0f, 1.0f, std::clamp(rounded ? round_.alpha : alpha, 0.0f, 1.0f));
     quad(where, a + (b - a) * u0, v0, a + (b - a) * u1, v1);
     return true;
 }
