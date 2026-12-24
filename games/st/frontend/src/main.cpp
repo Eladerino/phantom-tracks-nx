@@ -1237,6 +1237,8 @@ public:
             std::fprintf(stderr, "pad: touch screen %d -> %d (Link free %d, frame %llu)\n", last_touch_mode_, touch_mode,
                          int(link_free), (unsigned long long)f);
         last_touch_mode_ = touch_mode, last_link_free_ = link_free;
+        // (B or the map key went down: the log's line, below)
+        const bool screen_b = (pressed & ntr::KeyB) != 0, screen_map = (pressed & ntr::KeyDown) && (held & ntr::KeySelect);
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
         // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
@@ -1753,7 +1755,7 @@ public:
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && st::menus::ui_back_arrow(touch_mode));  // (no pointer: keys alone)
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1821,6 +1823,14 @@ public:
         if (pointing != was_pointing && st::pad_debug())
             std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
                          pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+        if ((screen_b || screen_map) && touch_mode > 1) {  // (for a player's log: input_mode.hpp)
+            ntr::ScreenPress sp;
+            sp.b = screen_b, sp.map = screen_map, sp.screen = int(touch_mode), sp.link_free = link_free;
+            sp.pad = s_.pad_connected.load(), sp.pointer = pointing, sp.controls = mode, sp.stylus = int(vstylus), sp.finger = touching;
+            sp.tap = !touching && ((pt.on && pt.is_ds));
+            sp.x = pt.x, sp.y = pt.y;
+            std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
+        }
         const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x) : st::actions::Pointer::Touch{};
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);

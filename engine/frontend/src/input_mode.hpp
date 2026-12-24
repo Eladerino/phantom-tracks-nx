@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <string>
 
 namespace ntr {
 
@@ -150,6 +151,29 @@ inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g,
     if (setting == VirtualStylusMode::Off && !s.main_menu && !s.item_unmapped)  // (no arrow there)
         w.back_only = pointer_want(s, g, VirtualStylusMode::Fallback).needed;
     return w;
+}
+
+// The log's line for a B or map press while one of the game's own screens fills the touch screen: what it was taken for,
+// so that a player's log.txt shows why a controller is stuck there. One line a press, always on.
+struct ScreenPress {
+    bool b = false, map = false;  // which was pressed
+    int screen = 0;               // the game's number for the touch screen's mode
+    bool link_free = false, pad = false, pointer = false;  // Link may move; a controller is seen; the pointer is shown
+    int controls = 0, stylus = 0;  // the Controls setting (0 Auto, 1 Controller, 2 Touch) and Virtual stylus
+    bool finger = false;          // the player's own finger or mouse button is down
+    bool tap = false;             // the press became a tap at (x, y)
+    int x = 0, y = 0;
+};
+
+inline std::string screen_press_line(const ScreenPress& p) {
+    std::string s = std::string("screen: ") + (p.b ? "B" : "the map button") + " on touch screen " + std::to_string(p.screen);
+    s += p.tap ? ": tap at " + std::to_string(p.x) + "," + std::to_string(p.y)
+         : p.finger ? ": not used, a finger or the mouse is down"
+                    : ": left to the game";
+    s += std::string(" (controller ") + (p.pad ? "seen" : "not seen") + ", Controls " +
+         (p.controls == 1 ? "Controller" : p.controls == 2 ? "Touch" : "Auto") + ", Virtual stylus " + std::to_string(p.stylus) +
+         ", pointer " + (p.pointer ? "shown" : "hidden") + ", Link " + (p.link_free ? "free" : "held") + ")";
+    return s;
 }
 
 }  // namespace ntr

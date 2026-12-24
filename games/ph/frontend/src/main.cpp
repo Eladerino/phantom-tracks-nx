@@ -1438,6 +1438,7 @@ public:
                              map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
                              (unsigned long long)f);
         }
+        bool screen_b = false, screen_map = false;  // (B or the map key went down: the log's line, below)
         // A picture on a wall, or the slate (ph_assist.hpp, WallPicture): B taps its back arrow, the map key its Map button.
         {
             std::vector<ntr::ObjRect> objs;
@@ -1451,6 +1452,7 @@ public:
             if ((picture || wall_picture_.active()) && s_.single_peek.exchange(false)) wi.map_key = true;
             wi.busy = message || touching;
             wi.held = held, wi.pressed = pressed;
+            screen_b = (pressed & ntr::KeyB) != 0, screen_map = wi.map_key;
             picture_out_ = wall_picture_.step(wi);
             held &= ~picture_out_.keys, pressed &= ~picture_out_.keys;
             s_.picture_map = wall_picture_.active();
@@ -1760,7 +1762,7 @@ public:
         gate.right_stick_taken = aiming || boat_on;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && ph::assist::back_arrow(touch_mode));  // (no pointer: keys alone)
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1823,6 +1825,14 @@ public:
         // (the pointer up: the game does not also see its buttons - Button actions' Layout already takes them away)
         if (pointing && !pad_play) held &= ~ntr::Pointer::kKeys, pressed &= ~ntr::Pointer::kKeys;
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
+        if ((screen_b || screen_map) && rt_->peek32(ph::freecam::kGameMode) == 2 && touch_mode != 1) {  // (for a player's log: input_mode.hpp)
+            ntr::ScreenPress sp;
+            sp.b = screen_b, sp.map = screen_map, sp.screen = int(touch_mode), sp.link_free = link_free;
+            sp.pad = s_.pad_connected.load(), sp.pointer = pointing, sp.controls = mode, sp.stylus = int(vstylus), sp.finger = touching;
+            sp.tap = !touching && (picture_out_.touch || (pt.on && pt.is_ds));
+            sp.x = picture_out_.touch ? picture_out_.x : pt.x, sp.y = picture_out_.touch ? picture_out_.y : pt.y;
+            std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
+        }
         if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
             touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
         if (picture_out_.touch && !touching) touching = true, tx = picture_out_.x, ty = picture_out_.y;  // (DS pixels)

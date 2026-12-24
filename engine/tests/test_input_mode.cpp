@@ -164,9 +164,23 @@ void test_every_combination() {
     check(off, "Off: never");
 }
 
+void test_screen_press() {
+    ScreenPress p;
+    p.b = true, p.screen = 55, p.link_free = true, p.pad = true, p.stylus = 1;
+    check(screen_press_line(p) == "screen: B on touch screen 55: left to the game (controller seen, Controls Auto, "
+                                  "Virtual stylus 1, pointer hidden, Link free)", "a B nothing took");
+    p.tap = true, p.x = 15, p.y = 175, p.pointer = true, p.controls = 1;
+    check(screen_press_line(p) == "screen: B on touch screen 55: tap at 15,175 (controller seen, Controls Controller, "
+                                  "Virtual stylus 1, pointer shown, Link free)", "the back arrow");
+    p = {}, p.map = true, p.screen = 4, p.finger = true, p.controls = 2;
+    check(screen_press_line(p) == "screen: the map button on touch screen 4: not used, a finger or the mouse is down "
+                                  "(controller not seen, Controls Touch, Virtual stylus 0, pointer hidden, Link held)", "a finger");
+}
+
 }  // namespace
 
 int main() {
+    test_screen_press();
     test_names_and_clamp();
     test_priority();
     test_screens();
