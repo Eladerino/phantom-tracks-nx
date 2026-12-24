@@ -133,6 +133,16 @@ inline Rect single_map_screen_rect(const Rect& mini) {
     return {mini.x - 6.0f * sx, mini.y - 6.0f * sy, 256.0f * sx, 192.0f * sy};
 }
 
+// A part of a DS screen (`w` x `h` DS pixels from x0, y0) drawn at x, y, `scale` window pixels to a DS pixel: where the
+// whole 256 x 192 would be, for its HD text, and the part drawn, which the text is kept to.
+struct CutScreen {
+    Rect screen, shown;
+};
+inline CutScreen cut_screen_place(float x, float y, float scale, int x0, int y0, int w, int h) {
+    return {{x - float(x0) * scale, y - float(y0) * scale, 256.0f * scale, 192.0f * scale},
+            {x, y, float(w) * scale, float(h) * scale}};
+}
+
 // The seam camera's framing (ntr/seam_camera.h): the view of screen `k` (0 top, 1 touch) widened `s` times and moved
 // `cy` screen heights towards the other screen. LinkFarore's seam camera takes 1.5 and 1 (three quarters of each
 // screen, the line between them in the middle); here 2 and 1, both screens whole (the touch screen's HUD is drawn over the
@@ -316,7 +326,8 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             // bottom (the logo above it).
             const float m = win_h * 0.04f;
             s.side = win_w >= win_h * 1.6f;
-            const float ts = (s.side ? win_h * 0.80f : win_h * 0.66f) / 192.0f;
+            // (never wider than the window: a phone held upright)
+            const float ts = std::min((s.side ? win_h * 0.80f : win_h * 0.66f) / 192.0f, win_w / 256.0f);
             const float tw = 256.0f * ts, th = 192.0f * ts;
             s.views.bottom = {s.side ? win_w - m - tw : (win_w - tw) * 0.5f, s.side ? (win_h - th) * 0.5f : win_h - m - th,
                               tw, th};

@@ -288,6 +288,12 @@ public:
 
     bool board() const { return board_seen_.on(3) && !mb_px_[0].empty(); }
     bool file_select() const { return fs_seen_.on(3); }
+    // Where the file select's last picture has the top screen: `screen` its whole 256 x 192, `shown` the part drawn. Its
+    // HD text ("Enter a name.", "Choose a mode to play.") goes there. False: nothing of it was drawn.
+    bool top_screen(Rect& screen, Rect& shown) const {
+        screen = fs_top_.screen, shown = fs_top_.shown;
+        return shown.w > 0 && shown.h > 0;
+    }
 
     // Draws the scene's pictures (Board, FileSelect) under the screens' HD text, which the frontend draws at
     // s.views.top / .bottom as usual. The menu board's corner buttons go to `moved`.
@@ -348,6 +354,7 @@ private:
 
     void draw_file_select(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth) {
         const float cw = s.picture.w, ch = s.picture.h;
+        fs_top_ = {};
         const int bi = find_layer(f, fsbg_);
         if (bi >= 0 && f.layer[bi].width > 0) {
             const int bw = f.layer[bi].width;
@@ -394,6 +401,7 @@ private:
         }
         gl.layer(f, oi, {lx, ly, float(w) * ls, float(h) * ls}, smooth, false, float(x0) / 256.0f, float(y0) / 192.0f,
                  float(x0 + w) / 256.0f, float(y0 + h) / 192.0f);
+        fs_top_ = cut_screen_place(lx, ly, ls, x0, y0, w, h);
     }
 
     bool ph_ = true, menu_ok_ = false, fs_ok_ = false;
@@ -404,6 +412,7 @@ private:
     CornerPiece corner_[2];
     bool board_dirty_ = false, logo_ok_ = false;
     int built_w_ = 0, built_h_ = 0, logo_[4] = {};
+    CutScreen fs_top_;
 };
 
 // ---- The shop monitor (his ledger: place_ledger; PH-PC-Recomp 4797c2a, GPL-2.0-or-later; rewritten). The frontend

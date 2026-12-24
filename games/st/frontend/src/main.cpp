@@ -136,6 +136,7 @@
 #include "ui_text.hpp"
 #include "tr.hpp"
 #include "choice_select.hpp"
+#include "scene_skip.hpp"
 #include "menu_chord.hpp"
 #include "start_hold.hpp"
 #include "shop_select.hpp"
@@ -1474,6 +1475,15 @@ public:
         float stick_x = live ? float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f : 0.0f;
         float stick_y = live ? float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f : 0.0f;
         if (phantom_out_.takes_camera) vraw_.rx = vraw_.ry = 0.0f;  // (the right stick chooses an eye)
+        // A scene's "Skip" (scene_skip.hpp): Start brings it up, Start again taps it.
+        ntr::SceneSkip::Out skip;
+        {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t skip_seq = 0;
+            if (cutscene && (pressed & ntr::KeyStart)) st::touch_objs(1, objs, skip_seq);
+            skip = scene_skip_.step(cutscene, objs, held, pressed);
+            held &= ~skip.keys, pressed &= ~skip.keys;
+        }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. In a conversation or a
         // cutscene, the answers on the touch screen and the question shown too (another text box). Its keys are neither the
@@ -1526,7 +1536,10 @@ public:
             if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
             else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
-            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
+            // (erasing a file, or copying over one, starts on "No")
+            const bool last_first = !answers.empty() && st::dialogue::may_lose_a_file() &&
+                                    st::game_mode_file_select([this](uint32_t a) { return rt_->peek32(a); });
+            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr, last_first);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             // The shop's selector (shop_select.hpp, st_shop.hpp).
             shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
@@ -1635,7 +1648,7 @@ public:
             const bool look = pointer_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free));
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free) || cutscene);
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;
@@ -1808,6 +1821,7 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        if (skip.touch && !touching) touching = true, tx = skip.x, ty = skip.y;           // (a scene's "Skip")
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
         bool aim_touch = false;  // (the touch is the aiming's: Link may still walk, if the item lets him)
@@ -3010,6 +3024,8 @@ private:
         const int set_extra = vs.wide_extra;
         if ((boss_cam_extra_ > 0 || single_width_) && view.gpu) vs.wide_extra = boss_cam_extra_;
         if (joined_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
+        // (Single's file select draws the list's own 256 pixels: its back arrow, moved to a wide edge, would be cut off)
+        if (file_select_) vs.hud_edges = vs.hud_sides = false;
         st::set_wide_extra(joined_wide_ ? vs.wide_extra : set_extra);
         rt_->set_video(vs);
     }
@@ -3166,8 +3182,12 @@ private:
                                        : single_width ? scene_width_.frame(single_scene_, w, h, view.wide)
                                                       : 0;
             const bool want_joined = joined && want_cam_extra > 0;
-            if (want_cam_extra != boss_cam_extra_ || want_joined != joined_wide_ || single_width != single_width_) {
+            const bool file_select = view.layout == Layout::Single &&
+                                     st::game_mode_file_select([this](uint32_t a) { return rt_->peek32(a); });
+            if (want_cam_extra != boss_cam_extra_ || want_joined != joined_wide_ || single_width != single_width_ ||
+                file_select != file_select_) {
                 boss_cam_extra_ = want_cam_extra, joined_wide_ = want_joined, single_width_ = single_width;
+                file_select_ = file_select;
                 set_scene_video(view);
                 video_asked_ = frames_;
             }
@@ -3245,7 +3265,9 @@ private:
                 ntr::SingleFrame sf;
                 sf.train = train;
                 sf.dual_3d = dual_3d_;
-                sf.playing = st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); });
+                // (any mode but the adventure is not play: the start-up's logos and Battle's menus are their own modes, and
+                // as a field their top screen would be a minimap or a message box over the buttons)
+                sf.playing = st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); }) == 1 ? 1 : 0;
                 sf.wide_layer = frame.wide_layer;
                 // A two-screen menu in play (engine A's 2D over the top screen, both screens' backdrops whole) and the
                 // file select (its triangle board whole): one board each (single_draw.hpp, his single.c).
@@ -3300,7 +3322,7 @@ private:
                     map_message_.reset();
                 }
                 const bool hud_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
-                                    (train || ui == 1 || ui == -2) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
+                                    (train || ((ui == 1 || ui == -2) && !last_cutscene_)) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
                 const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
                 single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
@@ -3424,7 +3446,11 @@ private:
                 gl_->draw_hd_text(1, whole, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                                   hud_bot ? frame_hud_count : 0, &v.bottom);
             }
-            if (!v.top_shown && (view.subtitles || (single && map_message_.on())) && !(single && message_.shown)) {
+            // (Single's file select: the top screen's words in the part of it drawn beside the list, not over the list)
+            ntr::Rect fs_top, fs_shown;
+            const bool fs_words = single && single_.scene == ntr::SingleScene::FileSelect && boards_.top_screen(fs_top, fs_shown);
+            if (fs_words) gl_->draw_hd_text(0, fs_top, 0, nullptr, 0, &fs_shown);
+            if (!v.top_shown && !fs_words && (view.subtitles || (single && map_message_.on())) && !(single && message_.shown)) {
                 // (Single: a remark over the scene - Zelda's on the train - in a box of its own, at the top)
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui,
                                                   single && single_.scene == ntr::SingleScene::Field ? -0.035f : 0.0f);
@@ -3958,6 +3984,7 @@ private:
     bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
+    ntr::SceneSkip scene_skip_;      // a scene's "Skip", by Start (scene_skip.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
     ntr::ShopSelect::Out shop_;      // ... this frame
@@ -4276,6 +4303,7 @@ private:
     ntr::SeamFit seam_fit_;          // ...its framing, fitted to the scene
     ntr::SceneWidth scene_width_;    // Single: the width its scene is drawn at
     bool single_width_ = false;      // (boss_cam_extra_ is Single's, 0 too)
+    bool file_select_ = false;       // (Single's file select: its sprites stay on the list)
     static bool seam_set_by_test() {
         static const bool set = std::getenv("PT_SEAM") != nullptr;
         return set;

@@ -126,14 +126,18 @@ Where the touch screen has to be played, a pointer appears: sticks or D-pad move
 or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
 
 - **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title and
-  file select, maps and charts, notes and puzzles, the Spirit Flute. On foot and in the menu bars
-  the right stick summons it only with Button actions off (or a patched ROM, which turns them off) or
+  file select, Phantom Hourglass's pause and Game Over screens, maps and charts, notes and puzzles,
+  the Spirit Flute. On foot and in the menu bars the right stick summons it only with Button actions off (or a patched ROM, which turns them off) or
   Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
 - **Off:** never. Screens without a button scheme then need touch or the mouse.
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
+
+To skip a scene in either game, press Start: "Skip" comes up in the corner for a moment. Press Start again
+while it is there (a second press within half a second does not count). In Spirit Tracks' file select, the
+questions about erasing a file or copying over one start on "No".
 
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
