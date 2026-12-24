@@ -59,6 +59,19 @@ inline std::vector<DialogueBox> dialogue_boxes(const std::vector<TextBox>& canva
     return out;
 }
 
+// What a talk covers on its screen: the speech bubble's own sprites where they are known (`bubble`: their place, null for
+// none), else the boxes round its canvases. (Those are guessed larger than the bubble: a part of the map beside it
+// would lose its sprites too.)
+inline std::vector<DialogueBox> covered_boxes(const std::vector<TextBox>& canvases, const TextBox* bubble) {
+    std::vector<DialogueBox> out = dialogue_boxes(canvases);
+    if (!bubble || bubble->x1 <= bubble->x0) return out;
+    out.erase(std::remove_if(out.begin(), out.end(), [&](const DialogueBox& b) {
+        return b.x0 < bubble->x1 && b.x1 > bubble->x0 && b.y0 < bubble->y1 && b.y1 > bubble->y0;
+    }), out.end());
+    out.push_back({bubble->x0, bubble->y0, bubble->x1, bubble->y1});
+    return out;
+}
+
 namespace game {
 
 // Implemented by the game, at the end of <game>_text.cpp.
