@@ -279,6 +279,17 @@ static void test_left_handed() {
     CHECK(control_at(kLeverLeftX, kLeverGoY, true, true) && control_at(kLeverLeftX, kLeverStopY, true, true));
     CHECK(!control_at(kLeverX, kLeverGoY, true, true) && !control_at(kLeverLeftX, kLeverGoY, true));
     CHECK(!control_at(kLeverLeftX, kLeverGoY, false, true) && !control_at(-10, kLeverGoY, true, true));
+
+    // (the save's own setting, the lever shown or not: as read from the same save loaded both ways)
+    CHECK(!left_handed(a, peek) && !left_handed({}, peek) && !left_handed(a, {}));
+    mem[0x020EC6F4] = 0x00400000;
+    CHECK(!left_handed(a, peek));
+    mem[0x020EC6F4] = 0x00000100, mem[0x020EC6F8] = 1;  // (its neighbours)
+    CHECK(!left_handed(a, peek));
+    mem[0x020EC6F4] = 0x40010100;
+    CHECK(left_handed(a, peek) && !left_handed(addresses_for("AZEP", 0), peek));
+    mem[0x020EC754] = 0x40010100;
+    CHECK(left_handed(addresses_for("AZEP", 0), peek) && !left_handed(addresses_for("AZEJ", 0), peek));
 }
 
 static ntr::ObjRect obj(float x, float y, float w, float h, int pal, uint16_t a2) {

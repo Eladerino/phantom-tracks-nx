@@ -71,6 +71,8 @@ public final class NativeInput {
     public static native void nativeSetTrainOptions(int bits);
     /** The vehicle the game is in (0 none; else ntr::VehicleMode): DsPad steps aside while its touch controls are on. */
     public static native int nativeVehicleMode();
+    /** Phantom Hourglass's Go / Stop lever is at the left edge (the game's own Hand Setting: Left-handed). */
+    public static native boolean nativeShipLeft();
     public static native boolean nativeVehicleZonesOn();
     /** The vehicle's touch controls: their size and opacity (percent), and bits: 1 on, 2 classic stylus (the touch
      *  screen is the stylus), 4 the throttle on the left (DsPad.sendVehicleOverlay). */
