@@ -194,6 +194,14 @@ void ItemAim::radial(const AimCtx& c, const In& in, const AimTuning& t, AimOut& 
     h.x = h.down ? float(out.touch.x) : ax, h.y = h.down ? float(out.touch.y) : ay;
     h.line = true, h.line_x = c.anchor_x, h.line_y = c.anchor_y;
     if (h.down && std::hypot(pen_.pen_x() - ax, pen_.pen_y() - ay) > 1.5f) h.lag = true, h.lag_x = ax, h.lag_y = ay;
+    if (c.sight_y < 0) {
+        h.far_on = true;
+        if (in.mouse && mouse_d > c.radius_px) h.far_x = in.mx, h.far_y = in.my;
+        else {
+            const float d = dir_y_ < -0.05f ? std::min((c.sight_y - oy) / dir_y_, 320.0f) : 2.0f * c.radius_px;
+            h.far_x = ox + dir_x_ * d, h.far_y = oy + dir_y_ * d;
+        }
+    }
     if (c.throws) h.ring = true, h.ring_x = c.anchor_x, h.ring_y = c.anchor_y, h.ring_r = c.range_px;
 }
 

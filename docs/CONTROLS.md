@@ -132,7 +132,10 @@ The optional action prompt (off by default) only labels what A will do. It chang
 
 ## Items
 
-Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once.
+Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once. The Shooting Range in
+Phantom Hourglass, and the Whip Race and the Pirate Hideout in Spirit Tracks, put the item in your hands: there you aim
+and use it straight away, without L or R. Those three fill the window whatever the Screen setting but Both, and
+with the mouse you can click a target anywhere in the picture.
 
 - **Use:** RT, A, or left mouse button
 - **Quick action:** LT or right mouse button
@@ -233,7 +236,9 @@ stylus does. On releases other than USA and Europe the mouse and the pointer sta
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
-The salvage arm slider is on either stick on the USA release, and a mouse drag elsewhere.
+The salvage arm: the left stick, the D-pad or Left and Right move it along, and it stays where you leave it. The right
+stick or Up and Down set its speed (up slower, down faster), as do LT (slower) and RT (faster). B is the Back button, and
+the mouse can drag the lever. The arm's view under water fills the window.
 
 ### Fishing
 
@@ -274,6 +279,9 @@ In the fog before the Ghost Ship, and nowhere else, the ship has a wheel to stee
 | Camera | Right stick | Hold the right mouse button and move |
 | Boost | Hold L or R, both for more | Hold Q or W, both for more |
 | Route map | Top face button (Y) | R, or click Route |
+
+Catching a rabbit: either stick or the arrow keys move the crosshair and A (X on the keyboard) or F throws the net; with
+the mouse, click where it should land. The train's other controls do nothing until the rabbit is caught or gone.
 
 The mouse still works the lever, the whistle's cord, the rail switch, Menu and Route as the stylus does: a press that
 starts on one of them drags it, anywhere else it fires.

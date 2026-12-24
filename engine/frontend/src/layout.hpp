@@ -161,6 +161,26 @@ inline float unmove_hud_exact(float x, float y, const HudMove* moves = nullptr, 
     return x + float(unmove_hud_x(wx, int(std::floor(y)), moves, count) - wx);
 }
 
+// A touch aimed at the scene where a moved HUD piece would be on the DS: the game still has its button there, out of
+// sight and a little bigger than its picture, so the touch goes beside it. False where it was clear already.
+inline bool clear_of_moved_hud(int& x, int& y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        constexpr int kAround = 12;
+        HudMove m = moves[i];
+        m.x0 -= kAround, m.y0 -= kAround, m.x1 += kAround, m.y1 += kAround;
+        if (m.dx == 0 || x < m.x0 || x >= m.x1 || y < m.y0 || y >= m.y1) continue;
+        const int to[4][2] = {{m.x0 - 1, y}, {m.x1, y}, {x, m.y0 - 1}, {x, m.y1}};
+        int best = -1, far = 1 << 20;
+        for (int k = 0; k < 4; k++) {
+            if (to[k][0] < 0 || to[k][0] > 255 || to[k][1] < 0 || to[k][1] > 191) continue;
+            const int d = std::abs(to[k][0] - x) + std::abs(to[k][1] - y);
+            if (d < far) best = k, far = d;
+        }
+        if (best >= 0) return x = to[best][0], y = to[best][1], true;
+    }
+    return false;
+}
+
 // The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
 inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
     for (int i = 0; i < count; i++) {

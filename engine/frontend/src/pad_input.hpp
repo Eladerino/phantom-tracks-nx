@@ -104,6 +104,7 @@ extern std::atomic<bool> unpaced;          // developer option (testing only): n
 // DsPad.java places it (the bottom-left corner by default) and swaps the screens when it is tapped.
 extern std::atomic<int> map_x, map_y, map_w, map_h;
 extern std::atomic<int> left_clear;  // the phone's own buttons at the upper left reach this far in (pixels; 0: none shown)
+extern std::atomic<int> top_clear;   // ...and those of the row along the top, at its left end
 extern std::atomic<int> map_dy;      // the minimap is drawn this far up from its place (pixels): a text box is under it
 extern std::atomic<bool> map_hidden;  // the game shows no HUD now (a cutscene): the minimap is not drawn
 extern std::atomic<bool> stylus_screen;  // a menu, a map or a conversation: the stylus does everything there (DsPad, Hide in menus)

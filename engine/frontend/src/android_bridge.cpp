@@ -62,8 +62,9 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMap)(JNIEnv*
     ntr::pad::map_w.store(int(w));
 }
 
-extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLeftClear)(JNIEnv*, jclass, jint x) {
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLeftClear)(JNIEnv*, jclass, jint x, jint top) {
     ntr::pad::left_clear.store(int(x));
+    ntr::pad::top_clear.store(int(top));
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmooth)(JNIEnv*, jclass, jboolean on) {

@@ -74,6 +74,10 @@ public:
     // The same picture out of focus and darkened to `light` (0..1), over all of `where`, behind a panel (his
     // backdrop_blur: 32 x 24 samples spread out). Black with the software renderer.
     void backdrop(const ntr::Frame& frame, int layer, const Rect& where, float light, bool wide = false, bool held = false);
+    // Over a wide picture just drawn by screen() (`held` as there): a scene the game builds only `half` DS pixels each side
+    // of the middle leaves the bare backdrop beyond it. There the scene's own edge is carried on, toward `deep`; whatever
+    // else is drawn there (the HUD) stays.
+    void continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep);
     // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
     // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
     // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,

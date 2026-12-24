@@ -232,7 +232,7 @@ static void test_own_views() {
     CHECK(single_scene(f) == SingleScene::Field);
     SeamView v;
     CHECK(single_fixed_view(SingleScene::Opening, v) && v.k == 1 && v.s > 1 && v.cy == 0);
-    CHECK(single_fixed_view(SingleScene::Title, v) && v.k == 0 && v.s > 1 && v.cy == 0);
+    CHECK(single_fixed_view(SingleScene::Title, v) && v.k == 1 && v.s > 1 && v.cy == 1);
     CHECK(!single_fixed_view(SingleScene::OneCamera, v) && !single_fixed_view(SingleScene::Field, v));
     // Each covers the window at any shape; the glass stays inside it.
     for (const auto& win : {std::pair<float, float>{1920, 1080}, {1280, 960}, {2560, 1080}, {2400, 1080}}) {

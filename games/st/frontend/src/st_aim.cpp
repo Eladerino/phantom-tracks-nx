@@ -25,6 +25,12 @@ int equipped(const std::function<uint32_t(uint32_t)>& peek32) {
     return guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
 }
 
+bool game_holds_item(int course, const std::function<uint32_t(uint32_t)>& peek32) {
+    if ((course != 56 && course != 59) || !peek32) return false;
+    constexpr uint32_t kKeptOut = 0x027E057C, kBoth = 0x300;
+    return (peek32(kKeptOut) & kBoth) == kBoth;
+}
+
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free,
                     const uint32_t* loaded, int count) {
     ntr::AimCtx c;

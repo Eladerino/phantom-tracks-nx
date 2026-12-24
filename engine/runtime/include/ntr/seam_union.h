@@ -30,6 +30,8 @@ extern "C" {
 #endif
 
 // 1 while the frontend asks for the union (with the seam camera on: ffcc_seam_k 1). melonDS keeps it (GPU3D.cpp).
+// (2: of the top screen's list only what is flat on the screen, Phantom Hourglass's title logo; its halves are one camera
+// at two tilts, which no map joins.)
 extern int ffcc_seam_union;
 // The last fit: -1 none yet, 1 the halves are one camera, 0 they are not. ffcc_union_bad: fits in a row that were not
 // (the frontend leaves the one camera after a few; it sets it back to 0).

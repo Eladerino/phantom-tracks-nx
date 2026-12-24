@@ -227,7 +227,9 @@ public:
             const int te = engine_of_screen(1, f.wide_layer), oe = engine_of_screen(0, f.wide_layer);
             const int board = ph ? LayerJob::BG2 : LayerJob::BG3;
             fsbg_ = LayerJob{te, uint8_t(board), false, false, true};
-            fstop_ = LayerJob{oe, LayerJob::BG0 | LayerJob::BG1 | LayerJob::BG3 | LayerJob::OBJ, false, false, true};
+            // (Spirit Tracks' frieze is two backgrounds, 1 and 2, the second carrying the part that has scrolled in)
+            fstop_ = LayerJob{oe, uint8_t(LayerJob::BG0 | LayerJob::BG1 | LayerJob::BG3 | LayerJob::OBJ |
+                                          (ph ? 0 : LayerJob::BG2)), false, false, true};
             fstouch_ = LayerJob{te, uint8_t(LayerJob::ALL & ~board & ~(ph ? 0 : LayerJob::BG2)), false, false, false};
             fs_ok_ = true;
             for (const LayerJob& j : {fsbg_, fstop_, fstouch_}) wants.add(j);
@@ -275,7 +277,8 @@ public:
             if (!bg) {
                 fs_seen_.skip();
             } else if (bg->pixels_new) {
-                fs_seen_.frame(coverage_pct(bg->pixels, bg->pixels_width, 4, true, true) >= 94);  // (his: 15/16 of it opaque)
+                // (his: 15/16 of it opaque; Spirit Tracks' board is the DS's 256 pixels, whatever the picture's width)
+                fs_seen_.frame(coverage_pct(bg->pixels, bg->pixels_width, 4, ph_, true) >= 94);
             }
             if (top) logo_ok_ = content_box(top, tw, &logo_[0], &logo_[1], &logo_[2], &logo_[3]);
         }
@@ -558,6 +561,19 @@ inline void draw_shop(GlPresenter& gl, const Frame& f, const SingleViews& s, con
 // Menu, Items) at the field's size over the window's height, its pieces at the edges, as his draw_hud (a touch on them:
 // OneCameraHud). The 3D is engine A's BG0 alone (its 2D layers are not in it); the 2D comes from the engines without
 // their bitmaps (the copies of the other screen's last picture the DS shows meanwhile).
+// A one-camera room seen past its own walls (Phantom Hourglass's Shooting Range: the painted sky boards behind its windows
+// and the bare edges of its model): what is outside two outlines, from the top down, is covered, and the top screen's
+// HUD goes to the picture's edges, its outer quarters each to their side.
+struct OneCameraRoom {
+    struct Point { float x, y; };  // DS pixels of the picture (192 high), x from its middle
+    const Point* left = nullptr;
+    int left_count = 0;
+    const Point* right = nullptr;
+    int right_count = 0;
+    float hud = 0;  // the HUD's two sides reach out this far from the middle instead (0: to the picture's edges)
+    uint32_t outside = 0xFF000000u;
+};
+
 class SingleOneCamera {
 public:
     // Once a frame in Single with a GL frame: the layer renders the scene needs from the next frame on (`on`: the
@@ -610,12 +626,16 @@ public:
     // `boxes` (the Single layout; LinkFarore's place_one_camera): of the top screen's 2D its message box alone, at
     // reading size near the window's top, its HD letters with it.
     bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr,
-              bool boxes = false) {
+              bool boxes = false, const OneCameraRoom* room = nullptr) {
         if (hud) hud->clear();
         const int i3d = find_layer(f, k3d_);
         if (i3d < 0 || s.picture.w <= 0) return false;
         gl.fill(s.picture, 0xFF000000u);
         gl.layer(f, i3d, s.picture, smooth, true);
+        if (room) {
+            cover(gl, s.picture, room->left, room->left_count, s.picture.x, room->outside);
+            cover(gl, s.picture, room->right, room->right_count, s.picture.x + s.picture.w, room->outside);
+        }
         const float width = 256.0f + 2.0f * float(f.wide_extra);
         for (int screen = 0; screen < 2; screen++) {
             // (the touch screen: engine A's 2D, the HUD, over the window's height; engine B's there is not shown, as on
@@ -631,7 +651,17 @@ public:
                 // (a 256-pixel picture is the screen's DS pixels, the middle of its wide place)
                 const float side = (width - float(p.width)) * 0.5f / width;
                 const Rect where{r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h};
-                gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
+                if (room && screen == 0) {
+                    const float q = where.w * 0.25f, mid = s.picture.x + s.picture.w * 0.5f, u = s.picture.h / 192.0f;
+                    const float out = room->hud > 0 ? std::min(room->hud * u, s.picture.w * 0.5f) : s.picture.w * 0.5f;
+                    const float from = mid - out, end = mid + out;
+                    const uint32_t* px = p.dirty ? p.px.data() : nullptr;
+                    gl.image(e, px, p.width, 192, {from, where.y, q, where.h}, smooth, 1.0f, 0.0f, 0.0f, 0.25f, 1.0f);
+                    gl.image(e, nullptr, p.width, 192, {where.x + q, where.y, 2 * q, where.h}, smooth, 1.0f, 0.25f, 0.0f, 0.75f, 1.0f);
+                    gl.image(e, nullptr, p.width, 192, {end - q, where.y, q, where.h}, smooth, 1.0f, 0.75f, 0.0f, 1.0f, 1.0f);
+                } else {
+                    gl.image(screen * 2 + e, p.dirty ? p.px.data() : nullptr, p.width, 192, where, smooth);
+                }
                 p.dirty = false;
                 if (hud && screen == 1 && e == 0 && s.hud.w > 0 && hud_.width == p.width) {
                     *hud = hud_;
@@ -648,22 +678,14 @@ public:
         return true;
     }
 
-    // One screen's camera from a little further off (single_fixed_view): its 3D over s.picture and, with `flat`, engine
-    // A's 2D on the top screen (the title's logo) where that screen is in it. False as draw.
-    bool draw_view(GlPresenter& gl, const Frame& f, const SingleViews& s, const SeamView& v, bool smooth, bool flat) {
+    // One screen's camera from a little further off (single_fixed_view): its 3D over s.picture (a logo is in the 3D, both
+    // games'). False as draw.
+    bool draw_view(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth) {
         const int i3d = find_layer(f, k3d_);
         const Rect& p = s.views.bottom;
         if (i3d < 0 || p.w <= 0) return false;
         gl.fill(p, 0xFF000000u);
         gl.layer(f, i3d, p, smooth, true);
-        if (HeldScreens2D::Picture& q = held_.at(0, 0); flat && q.width > 0) {
-            const float width = 256.0f + 2.0f * float(f.wide_extra);
-            const Rect r = seam_screen_rect(p, width, v, 0);
-            const float side = (width - float(q.width)) * 0.5f / width;
-            gl.image(0, q.dirty ? q.px.data() : nullptr, q.width, 192,
-                     {r.x + r.w * side, r.y, r.w * float(q.width) / width, r.h}, smooth);
-            q.dirty = false;
-        }
         bool white = false;
         const float fade = master_fade(f, 0, &white);
         if (fade < 1.0f)
@@ -689,6 +711,17 @@ private:
             const float k = r.w / float(b.w);
             gl.draw_hd_text(0, {r.x - float(b.cut.x0) * k, r.y - float(b.cut.y0) * k, 256.0f * k, 192.0f * k}, 0, nullptr, 0, &r);
             return;
+        }
+    }
+    // From an outline (its points from the top down) out to the picture's side at `edge`.
+    static void cover(GlPresenter& gl, const Rect& p, const OneCameraRoom::Point* line, int n, float edge, uint32_t argb) {
+        const float u = p.h / 192.0f, cx = p.x + p.w * 0.5f;
+        for (int i = 0; i + 1 < n; i++) {
+            const float x0 = cx + line[i].x * u, y0 = p.y + line[i].y * u;
+            const float x1 = cx + line[i + 1].x * u, y1 = p.y + line[i + 1].y * u;
+            if (y1 <= y0) continue;  // (a step across)
+            gl.triangle(edge, y0, x0, y0, x1, y1, argb);
+            gl.triangle(edge, y0, x1, y1, edge, y1, argb);
         }
     }
     bool on_ = false;

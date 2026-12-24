@@ -205,13 +205,38 @@ private:
     float s_ = SeamView{}.s, cy_ = SeamView{}.cy;
 };
 // The scenes shown from one screen's camera alone, a little further off so that a window that is wide does not cut what
-// the DS screen showed (LinkFarore's single.c, g_3d_zoom): the opening at sea 1.35 times, the title 1.5 (the logo with
-// sky round it, room for the words). False: `scene` is not one of them.
+// the DS screen showed (LinkFarore's single.c, g_3d_zoom): the opening at sea 1.35 times. The title: the same camera, twice
+// as wide and moved up to the join of the two screens (as his Spirit Tracks' title), so Link on the bow and the sky over
+// him, the logo in it, are one picture. False: `scene` is not one of them.
 inline bool single_fixed_view(SingleScene scene, SeamView& v) {
     if (scene == SingleScene::Opening) return v.s = 1.35f, v.cy = 0.0f, v.k = 1, true;
-    if (scene == SingleScene::Title) return v.s = 1.5f, v.cy = 0.0f, v.k = 0, true;
+    if (scene == SingleScene::Title) return v.s = 2.0f, v.cy = 1.0f, v.k = 1, true;
     return false;
 }
+// Spirit Tracks' opening and title (its logo is in the 3D): the upper screen's camera, further off and lower, so that the
+// lower screen's scene is in the picture too (LinkFarore's seam camera there: 1.5 times, one half screen down).
+constexpr SeamView kTitleViewST{1.5f, 1.0f, 0};
+// ...and once the logo is up, that camera's own middle from further off (his: 2.2 times).
+constexpr SeamView kTitleLogoViewST{2.2f, 0.0f, 0};
+// From the opening's view to the title's once its logo is up, eased (his: 6 % of the way a frame).
+struct TitleEase {
+    TitleEase(const SeamView& opening, const SeamView& title) : from_(opening), to_(title) {}
+    void frame(bool logo) {
+        k_ += ((logo ? 1.0f : 0.0f) - k_) * 0.06f;
+        if (k_ < 0.002f) k_ = 0;
+        if (k_ > 0.998f) k_ = 1;
+    }
+    void reset() { k_ = 0; }
+    SeamView view() const {
+        SeamView v = from_;
+        v.s += (to_.s - v.s) * k_, v.cy += (to_.cy - v.cy) * k_;
+        return v;
+    }
+
+private:
+    SeamView from_, to_;
+    float k_ = 0;
+};
 // Where DS screen `screen` (0 top, 1 touch; its whole `width` DS pixels, the wide sides included) is in the seam
 // camera's picture `p` (`width` x 192 DS pixels shown at p), if the two screens' views are one camera: the other screen
 // continues it 2 clip units (one screen height) further on.
@@ -611,7 +636,7 @@ inline int fishing_wide_extra(int win_w, int win_h, bool wide) {
 constexpr int kOneViewMaxExtra = 213;  // (32:9)
 inline int single_wide_extra(SingleScene scene, int win_w, int win_h, bool wide) {
     if (win_w <= 0 || win_h <= 0) return 0;
-    if (scene == SingleScene::Stitched || scene == SingleScene::TitleJoined || scene == SingleScene::Catch)
+    if (scene == SingleScene::Stitched || scene == SingleScene::TitleJoined)
         return fishing_wide_extra(win_w, win_h, wide);
     if (!wide && scene != SingleScene::OneCamera) return 0;
     const int extra = int(std::lround((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
@@ -636,6 +661,11 @@ private:
     SingleScene scene_ = SingleScene::Field;
     int w_ = 0, h_ = 0, still_ = 0, extra_ = 0;
 };
+// ...and for a scene of one screen shown alone (SingleScene::Catch): the columns that make it the window's shape.
+inline int touch_wide_extra(int win_w, int win_h) {
+    if (win_w <= 0 || win_h <= 0) return 0;
+    return std::clamp(int(std::ceil((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f)), 0, 176);
+}
 // How far in from the picture's left edge the gauge goes (DS pixels) to be clear of the phone's buttons, which reach
 // `clear` window pixels in (ntr::pad::left_clear); `deck` the touch screen as shown, `extra` its wide pixels each side.
 inline int gauge_inset(int clear, const Rect& deck, int extra) {
@@ -696,6 +726,12 @@ inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu,
 inline bool single_one_camera_ph(const char* course, bool in_shop) {
     const std::string c = course ? course : "";
     return !in_shop && c != "boss_pluck" && c != "sea_fishing" && c != "sea_salvage" && c != "demo_title";
+}
+
+// Spirit Tracks' (LinkFarore's st_halves_scene): the last fights' scenes whose halves are two shots stay two.
+inline bool single_one_camera_st(const char* course) {
+    const std::string c = course ? course : "";
+    return c != "b_last2" && c != "b_forest" && c != "b_last23";
 }
 
 // Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one

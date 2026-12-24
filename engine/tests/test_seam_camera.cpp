@@ -211,6 +211,9 @@ static void test_fishing() {
     CHECK(fishing_wide_extra(960, 720, true) == 128 && fishing_wide_extra(1280, 720, false) == 128);
     CHECK(fishing_wide_extra(1080, 2400, true) == 0 && fishing_wide_extra(5000, 720, true) == 352);
     CHECK(fishing_wide_extra(0, 0, true) == 0);
+    // One screen alone over the window (the salvage dive): no strip left at the sides, 21:9 and wider included.
+    CHECK(touch_wide_extra(1280, 720) == 43 && touch_wide_extra(960, 720) == 0 && touch_wide_extra(1280, 540) == 100);
+    CHECK(touch_wide_extra(1080, 2400) == 0 && touch_wide_extra(0, 0) == 0 && touch_wide_extra(9000, 720) == 176);
     // The gauge beside the phone's buttons: 195 of 2280 pixels at 810 across; none shown, or bars wider than they reach: 0.
     CHECK(gauge_inset(195, Rect{0, 540, 2280, 540}, 277) == 70 && gauge_inset(0, Rect{0, 540, 2280, 540}, 277) == 0);
     CHECK(gauge_inset(195, Rect{420, 540, 1440, 540}, 128) == 0 && gauge_inset(2000, Rect{0, 540, 2280, 540}, 277) == 100);
