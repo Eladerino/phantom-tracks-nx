@@ -1716,9 +1716,14 @@ public:
         // bar slides in or away.)
         scene_quiet_ = scene || link_free || menu_bar || bar_opening ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
-        // above do not know - the train pulling out of a station - is played on with no pointer in the way).
+        // above do not know - the train pulling out of a station - is played on with no pointer in the way). Not with a
+        // new message on the touch screen: that waits for a tap (an item handed over in a conversation, as Russell's
+        // sword: Link holds it up, in no talk state), and A must close it with no stick pushed first, as after a chest.
+        // (the conversation's own last box still fading is not a new one: it has to have gone first)
+        if (scene) scene_box_ = true;
+        else if (!message_box) scene_box_ = false;
         if (scene && s_.choice_select.load()) scene_wait_ = true;
-        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
+        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || (message_box && !scene_box_))
             scene_wait_ = false;
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
@@ -4232,6 +4237,7 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    bool scene_box_ = false;                 // ... and its last message box has not gone yet
     ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.

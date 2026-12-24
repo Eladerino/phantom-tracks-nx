@@ -150,7 +150,8 @@ The optional action prompt (off by default) only labels what A will do. It chang
 
 Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once. The Shooting Range in
 Phantom Hourglass, and the Whip Race and the Pirate Hideout in Spirit Tracks, put the item in your hands: there you aim
-and use it straight away, without L or R. Those three fill the window whatever the Screen setting but Both, and
+and use it straight away, without L or R. (In the Whip Race the game puts the whip away on each ledge: hold L or R
+there, or tap its button, to take it out again.) Those three fill the window whatever the Screen setting but Both, and
 with the mouse you can click a target anywhere in the picture.
 
 - **Use:** RT, A, or left mouse button
