@@ -789,6 +789,7 @@ struct Shared {
     std::atomic<bool> left_handed{false};  // the save in play: its Menu button is at the left (st::left_handed)
     std::atomic<int> zelda_move{0};
     std::atomic<bool> zelda_key{false}, zelda_pad_up{false}, zelda_lt{false};
+    std::atomic<bool> touch_only{false};  // the phone, with no controller in use
     // ...and Direct's own keys: left Shift (her shield), G (Call; with Shift: Stay); she is there, so the right mouse
     // button is hers.
     std::atomic<bool> zelda_shift{false}, zelda_call{false}, zelda_mouse{false};
@@ -2546,7 +2547,7 @@ private:
         ntr::remaster::PhantomInput in;
         in.lx = zi.sx, in.ly = zi.sy, in.rx = now.live ? vraw_.rx : script_rx_, in.ry = now.live ? vraw_.ry : script_ry_;
         const bool shift = now.live ? s_.zelda_shift.load() : script_shift_, g = now.live ? s_.zelda_call.load() : script_call_;
-        in.swap = zi.key, in.swap_is_shield = now.lt, in.shield = shift;
+        in.swap = zi.key, in.swap_is_shield = now.lt || ntr::pad::zelda_key.load(), in.shield = shift;  // (held LT, or the phone's ZELDA button)
         in.attack = zi.slash, in.action = zi.action, in.eyes = (held & ntr::KeyY) != 0;
         in.call = (g && !shift) || (zi.key && (pad_dpad & ntr::KeyDown));
         in.stay = (g && shift) || (zi.key && now.lt && (pad_dpad & ntr::KeyUp));
@@ -2582,20 +2583,22 @@ private:
         z.steering = !z.active ? -1 : o.state == PhantomState::ZeldaTacticalPath ? 3 : o.state == PhantomState::ZeldaDirect ? 1 : 0;
         zelda_out_ = z;
         s_.zelda_mouse = z.active;
-        // (one screen shows who has the stick by itself: the DS's view and Call icons are left out)
-        st::hide_zelda_icons(z.active && s_.single_now.load());
+        // (one screen shows who has the stick by itself: the DS's view and Call icons are left out, but not for a
+        // player with only the phone's touch screen, who taps them)
+        st::hide_zelda_icons(z.active && s_.single_now.load() && !s_.touch_only.load());
         if (st::pad_debug() && int(o.state) != direct_state_)
             std::fprintf(stderr, "pad: phantom control %s (%s, gate %d)\n", ntr::remaster::phantom_state_name(o.state),
                          ntr::remaster::phantom_form_name(o.form), int(ntr::remaster::phantom_gate(phantom_game_.context())));
         direct_state_ = int(o.state);
     }
     // ...and what it shows: who has the stick and her Phantom's kind, and the thing A, a send or the path would use.
-    void draw_direct(const ntr::Rect& bottom, int extra, const std::string& key) {
+    void draw_direct(const ntr::Rect& bottom, int extra, const std::string& key, const ntr::HudMove* moves, int count) {
         using Kind = ntr::remaster::PhantomTargetKind;
         using ntr::remaster::PhantomState;
         const auto& o = phantom_out_;
         if (o.state == PhantomState::Off || o.form == ntr::remaster::PhantomForm::None) return;  // (paused: a menu, a warp)
-        const bool seen = o.marker.sx >= 0 && o.marker.sx < 256 && o.marker.sy >= 0 && o.marker.sy < 192;
+        const float left = float(-extra), right = float(256 + extra);  // (the picture's edges: widescreen shows more)
+        const bool seen = o.marker.sx >= left && o.marker.sx < right && o.marker.sy >= 0 && o.marker.sy < 192;
         if (o.has_marker && (seen || o.aiming_eye)) {
             const char* verb = o.marker.kind == Kind::Eye       ? "Warp"
                                : o.marker.kind == Kind::Torch   ? "Light"
@@ -2604,25 +2607,31 @@ private:
                                : o.marker.kind == Kind::Phantom ? "Talk"
                                                                 : "Attack";
             if (seen) {
-                draw_label(bottom, extra, std::clamp(o.marker.sx, 26.0f, 230.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);
+                draw_label(bottom, extra, std::clamp(o.marker.sx, left + 26.0f, right - 26.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);
             } else {  // (an eye off the picture: an arrow at the edge it is past, clear of the hearts, the map and the badge)
                 const float dx = o.marker.sx - 128.0f, dy = o.marker.sy - 96.0f;
                 const bool side = std::fabs(dx) * 0.75f > std::fabs(dy);
                 const std::string s = side ? (dx < 0 ? std::string("< ") + verb : std::string(verb) + " >")
                                            : std::string(dy < 0 ? "^ " : "v ") + verb;
-                const float x = std::clamp(o.marker.sx, 34.0f, 222.0f);
-                draw_label(bottom, extra, x, std::clamp(o.marker.sy, x > 140.0f ? 114.0f : 44.0f, 156.0f), s, true);
+                const float x = std::clamp(o.marker.sx, left + 34.0f, right - 34.0f);
+                draw_label(bottom, extra, x, std::clamp(o.marker.sy, x > right - 116.0f ? 114.0f : 44.0f, 156.0f), s, true);
             }
         }
         const bool hers = o.state != PhantomState::LinkActive;
         std::string who = hers ? std::string("Zelda: ") + ntr::remaster::phantom_form_name(o.form) : "Link";
         if (!key.empty()) who = key + " " + who;
-        const auto& icons = zelda_out_.icons;  // (beside the DS's icons, or where they were)
-        if (icons.view) draw_label(bottom, extra, icons.view_box.x1 + 2, icons.view_box.cy(), who, false);
-        else draw_label(bottom, extra, 6, 176, who, false);
+        // Where the DS's icons were, or beside them: at the picture's edge, as they are in widescreen. While they slide in
+        // or out, beside their last place.
+        if (s_.single_now.load() && !s_.touch_only.load()) return draw_label(bottom, extra, left + 6, 176, who, false);
+        if (zelda_out_.icons.view) {
+            direct_icon_ = zelda_out_.icons.view_box;
+            const int cx = int(direct_icon_.cx());
+            direct_icon_dx_ = ntr::move_hud_x(cx, int(direct_icon_.cy()), moves, count) - cx;
+        }
+        draw_label(bottom, extra, direct_icon_.x1 + 2 + float(std::max(direct_icon_dx_, -extra)), direct_icon_.cy(), who, false);
     }
-    void draw_zelda(const ntr::Rect& bottom, int extra, const std::string& key) {
-        if (direct_on_) return draw_direct(bottom, extra, key);
+    void draw_zelda(const ntr::Rect& bottom, int extra, const std::string& key, const ntr::HudMove* moves, int count) {
+        if (direct_on_) return draw_direct(bottom, extra, key, moves, count);
         const st::zelda::Out& z = zelda_out_;
         if (!z.active) return;
         if (z.marker && z.verb) draw_label(bottom, extra, z.mx, z.my, z.verb, true);
@@ -2659,7 +2668,7 @@ private:
     // draw_pointer's marks on the picture. False: none, so the action prompt may show.
     bool draw_marks(const ntr::Rect& bottom, int extra, const ntr::HintKeys& keys, const ntr::HudMove* moves, int count) {
         const ntr::GlPresenter::BentOver bent(*gl_, bottom);
-        draw_zelda(bottom, extra, keys.zelda);
+        draw_zelda(bottom, extra, keys.zelda, moves, count);
         ntr::ChoiceBox b;
         const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
         if (lit) {
@@ -3668,6 +3677,8 @@ private:
     st::zelda::PhantomAdapter phantom_game_;
     ntr::remaster::PhantomOutput phantom_out_;
     bool direct_on_ = false;
+    st::zelda::Box direct_icon_{0, 156, 47, 188};  // the DS's view icon, where last seen, and how far widescreen moved it
+    int direct_icon_dx_ = 0;
     uint32_t direct_drop_ = 0, direct_dpad_ = 0;  // (presses and D-pad ways taken until they are let go)
     int direct_health_ = -1, direct_state_ = -1;
     bool zelda_here_ = false;
@@ -6352,8 +6363,11 @@ int main(int argc, char** argv) {
                 ntr::HintKeys hk;
                 SDL_Gamepad* pad = pads.empty() ? nullptr : pads.front();
 #ifdef __ANDROID__
-                (void)pad;
                 hk.map = hk.hide = "";  // (touch: the hints are tapped; L3 and F6 are the PC's)
+                // (Direct's badge names a connected controller's Zelda button; the on-screen ZELDA button says its own)
+                shared.touch_only = !pad || settings.pad_mode == 2;
+                if (!shared.touch_only.load())
+                    hk.zelda = pad_text_name(pad, shared.zelda_lt.load() && has_stick(pad) ? ntr::kPadLeftTrigger : ntr::kPadUp, settings.button_icons);
 #else
                 const bool pad_used = pad && settings.pad_mode != 2;
                 const bool icons = settings.button_icons;

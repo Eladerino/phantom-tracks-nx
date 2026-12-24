@@ -346,6 +346,9 @@ Direct, while Zelda is in a Phantom:
 | Link: send her ahead | Hold LT, D-pad Right | Right-click the spot |
 | Draw her a path | Hold LT, left stick | Right-drag |
 
+On a phone without a controller, the ZELDA button on the screen is LT: tap it to swap, hold it for Zelda's shield, or,
+as Link, hold it and steer the D-pad to draw her a path. The DS's own icons stay on the screen for touch.
+
 Left Shift and G do this only if they are not mapped to something else. The stick goes back to Link by himself when
 he is hurt, in a cutscene, in another room, or when she leaves the Phantom. In the Single layout the DS's view and
 Call icons are replaced by a small badge naming who has the stick.
