@@ -3266,7 +3266,8 @@ private:
         ntr::set_even_veil(single && view.layout == Layout::Single);
         ntr::set_full_bars(single && view.layout == Layout::Single);
         ring_h_ = single && view.layout == Layout::Single ? float(h) : 0.0f;
-        ffcc_seam_raw_read = single_seam_ || far_view ? 1 : 0;
+        // (not with the union: this game places its sky and Cyclok from what it reads, and the two lists no longer fit)
+        ffcc_seam_raw_read = far_view ? 1 : 0;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
         ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;

@@ -298,6 +298,15 @@ u16* vtxbuf = SpriteVtxData;
     int ph_copies = 0;
 ]=])
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                if (menu_bar && left && right) { if (FfccHudProfile & 1)" [=[
+                static ntr::BarTab ph_tab[2]; // ph patch: the closed bars' tabs, left and right
+                if (FfccFullBars && !window && menu_bar && left != right && cx1[r] - cx0[r] <= 96)
+                {
+                    ntr::BarPiece piece[16];
+                    int np = 0;
+                    for (int j = 0; j < n && np < 16; j++)
+                        if (ok[j] && find(j) == r) piece[np++] = {x0[j], y0[j], x1[j], y1[j], 0, (int)SpriteConfig.uOAM[j].TileOffset};
+                    ph_tab[right].see(piece, np);
+                }
                 if (FfccFullBars && FfccHudEdges && menu_bar && left && right && scale == 1.0f && FfccWideExtra > 0) // ph patch: the whole width
                 {
                     ntr::BarPiece piece[128];
@@ -309,6 +318,22 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                if (menu_bar && left &
                             at[np] = j;
                             piece[np++] = {x0[j], y0[j], x1[j], y1[j], (int)(sp.PalOffset > 16 ? sp.PalOffset >> 4 : sp.PalOffset), (int)sp.TileOffset};
                         }
+                    const int slide = ntr::bar_sliding(piece, np, ph_tab[1]) ? 1 : ntr::bar_sliding(piece, np, ph_tab[0]) ? -1 : 0;
+                    if (slide)
+                    {
+                        for (int k = 0; k < np; k++)
+                        {
+                            float* q = hud[at[k]];
+                            q[0] = q[1] = 0; q[2] = (float)(slide * FfccWideExtra); q[3] = 1;
+                            ph_bar[at[k]] = true;
+                        }
+                        if (!window && FfccHudMovedCount < 32)
+                        {
+                            int* m = FfccHudMoved[FfccHudMovedCount++];
+                            m[0] = cx0[r]; m[1] = cy0[r]; m[2] = cx1[r]; m[3] = cy1[r]; m[4] = slide * FfccWideExtra;
+                        }
+                        continue;
+                    }
                     ntr::BarCopy copy[64];
                     const int nc = ntr::widen_bar(piece, np, FfccWideExtra, copy, 64 - ph_copies, &cut);
                     for (int k = 0; k < np; k++)

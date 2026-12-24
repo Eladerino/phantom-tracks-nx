@@ -65,6 +65,17 @@ int main() {
         for (int i = 0; i < 32; i++) q.push_back({i * 8, 163, i * 8 + 8, 192, 1, 1});
         CHECK(ntr::widen_bar(q.data(), 32, 200, copy, 5) <= 5);
     }
+    {   // a bar on its way in or out carries its tab; at rest it does not
+        const std::vector<ntr::BarPiece> closed{{215, 163, 223, 187, 1, 70}, {223, 167, 255, 183, 1, 71}};
+        ntr::BarTab tab;
+        std::vector<ntr::BarPiece> p{{-26, 163, -18, 187, 4, 70}, {-18, 167, 14, 183, 4, 71}, {14, 163, 78, 192, 1, 2}};
+        CHECK(!ntr::bar_sliding(p.data(), 3, tab));  // (no tab seen yet)
+        tab.see(closed.data(), 2);
+        CHECK(ntr::bar_sliding(p.data(), 3, tab));
+        CHECK(!ntr::bar_sliding(p.data() + 2, 1, tab));
+        p[1].x0 += 5;  // (not moved together: some other sprite with that picture)
+        CHECK(!ntr::bar_sliding(p.data(), 3, tab));
+    }
     {   // Spirit Tracks' dock: the ends and the tab go out, the middle stays, no gaps
         std::vector<ntr::BarPiece> p{{0, 129, 32, 161, 2, 1},   {28, 129, 60, 161, 2, 1},  {56, 129, 230, 161, 2, 3},
                                      {224, 129, 256, 161, 2, 1}, {0, 161, 128, 199, 2, 5}, {128, 161, 256, 199, 2, 5},

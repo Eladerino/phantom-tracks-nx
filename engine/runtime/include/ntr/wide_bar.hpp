@@ -41,6 +41,38 @@ inline int bar_cut(const BarPiece* p, int n) {
     return best;
 }
 
+// A closed bar's tab (Menu at the left edge, Items at the right) as last seen: its pieces.
+struct BarTab {
+    BarPiece p[16];
+    int n = 0;
+    void see(const BarPiece* q, int count) {
+        n = 0;
+        for (int i = 0; i < count && n < 16; i++) p[n++] = q[i];
+    }
+};
+
+// Whether the bar is still sliding in or out: it carries its tab with it (two of the tab's pieces, or its only one, moved
+// by the same amount). It then goes as one piece to the side it comes from: cut in the middle of the slide, its things
+// would jump to the other side for a step and back.
+inline bool bar_sliding(const BarPiece* p, int n, const BarTab& tab) {
+    if (tab.n <= 0) return false;
+    const int need = std::min(2, tab.n);
+    for (int i = 0; i < n; i++) {
+        if (p[i].tile != tab.p[0].tile && (tab.n < 2 || p[i].tile != tab.p[1].tile)) continue;
+        const BarPiece& t = p[i].tile == tab.p[0].tile ? tab.p[0] : tab.p[1];
+        const int dx = p[i].x0 - t.x0;
+        int same = 0;
+        for (int k = 0; k < tab.n; k++)
+            for (int j = 0; j < n; j++)
+                if (p[j].tile == tab.p[k].tile && p[j].x0 - tab.p[k].x0 == dx && p[j].y0 == tab.p[k].y0) {
+                    same++;
+                    break;
+                }
+        if (same >= need) return true;
+    }
+    return false;
+}
+
 // Sets each piece's dx (`extra` DS pixels are added on each side) and lists the copies that fill the opening, at most
 // `max`. Returns how many; `cut_out` is the column it was cut at.
 inline int widen_bar(BarPiece* p, int n, int extra, BarCopy* out, int max, int* cut_out = nullptr) {
