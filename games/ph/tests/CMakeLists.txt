@@ -310,7 +310,7 @@ add_test(NAME texfilter COMMAND test_texfilter)
 
 # Faster sailing, the hurt rumble and the map closed in a conversation (frontend/src/ph_assist.hpp): a made-up memory.
 add_executable(test_assist test_assist.cpp)
-target_include_directories(test_assist PRIVATE ${NTR_GAME_DIR}/frontend/src)
+target_include_directories(test_assist PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME assist COMMAND test_assist)
 
 # The free camera (frontend/src/ph_freecam.hpp): the camera found, the orbit round the look-at point, the easing.

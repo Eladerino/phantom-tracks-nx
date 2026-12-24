@@ -46,6 +46,7 @@ constexpr int kFireGap = 15;         // frames between two shots (the cannon tak
 struct Addresses {
     uint32_t oam_lo = 0, oam_hi = 0;  // main RAM: the range scanned for the lever's sprite
     bool usa = false;                 // the USA release: where the item flags are known (has_cannon)
+    uint32_t hand = 0;                // main RAM: the word with the save's Hand Setting (left_handed)
 };
 Addresses addresses_for(const std::string& game_code, int revision);  // "AZEE" USA, "AZEP" Europe (two states)
 void set_release(const std::string& game_code, int revision);
@@ -60,6 +61,11 @@ struct Readback {
 };
 // Reads it through `peek` (a 32-bit read of the game's memory).
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
+
+// The save in play is left-handed (the game's Hand Setting, which a loaded save sets): on every screen the hearts are at
+// the top right and the item box at the top left, and the ship's lever is at the left edge. Menu, Items, Route and the
+// back arrows stay where they are. False if not known.
+bool left_handed(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 // Whether (x, y) (DS pixels) is on one of the deck's own touch controls: Menu, Jump and Route along the bottom, and the
 // lever while it is shown (`left`: at the left edge). The mouse works those as the stylus does; anywhere else it is the

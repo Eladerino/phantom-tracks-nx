@@ -73,6 +73,17 @@ void test_screens() {
           "driving: never, the cannon has its own crosshair");
     check(!shown(&InputModeSignals::link_free, kFallback) && !shown(&InputModeSignals::link_free, kAlways), "on foot: not by itself");
     check(!pointer_want({}, g, kOff).needed && !pointer_want({}, g, kOff).can_summon, "Off: never");
+    const auto back = [&](bool InputModeSignals::*signal, VirtualStylusMode v) {
+        InputModeSignals s;
+        s.*signal = true;
+        return pointer_want(s, g, v).back_only;
+    };
+    check(pointer_want({}, g, kOff).back_only && back(&InputModeSignals::map_chart, kOff), "Off: B still leaves a screen");
+    check(!pointer_want({}, g, kFallback).back_only && !pointer_want({}, g, kAlways).back_only, "the pointer up: its own B");
+    check(!back(&InputModeSignals::link_free, kOff) && !back(&InputModeSignals::vehicle, kOff) &&
+              !back(&InputModeSignals::menu_bar, kOff) && !back(&InputModeSignals::item_unmapped, kOff) &&
+              !back(&InputModeSignals::main_menu, kOff),
+          "Off: no arrow in play, in a bar or on the title");
 
     // The title and the file select: at once, whatever scene the game's memory still shows.
     InputModeSignals title;
@@ -153,9 +164,23 @@ void test_every_combination() {
     check(off, "Off: never");
 }
 
+void test_screen_press() {
+    ScreenPress p;
+    p.b = true, p.screen = 55, p.link_free = true, p.pad = true, p.stylus = 1;
+    check(screen_press_line(p) == "screen: B on touch screen 55: left to the game (controller seen, Controls Auto, "
+                                  "Virtual stylus 1, pointer hidden, Link free)", "a B nothing took");
+    p.tap = true, p.x = 15, p.y = 175, p.pointer = true, p.controls = 1;
+    check(screen_press_line(p) == "screen: B on touch screen 55: tap at 15,175 (controller seen, Controls Controller, "
+                                  "Virtual stylus 1, pointer shown, Link free)", "the back arrow");
+    p = {}, p.map = true, p.screen = 4, p.finger = true, p.controls = 2;
+    check(screen_press_line(p) == "screen: the map button on touch screen 4: not used, a finger or the mouse is down "
+                                  "(controller not seen, Controls Touch, Virtual stylus 0, pointer hidden, Link held)", "a finger");
+}
+
 }  // namespace
 
 int main() {
+    test_screen_press();
     test_names_and_clamp();
     test_priority();
     test_screens();

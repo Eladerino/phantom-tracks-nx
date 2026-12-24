@@ -1233,6 +1233,13 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
+        const int touch_mode = st::ui_mode([this](uint32_t a) { return rt_->peek32(a); });
+        if ((touch_mode != last_touch_mode_ || link_free != last_link_free_) && st::pad_debug())
+            std::fprintf(stderr, "pad: touch screen %d -> %d (Link free %d, frame %llu)\n", last_touch_mode_, touch_mode,
+                         int(link_free), (unsigned long long)f);
+        last_touch_mode_ = touch_mode, last_link_free_ = link_free;
+        // (B or the map key went down: the log's line, below)
+        const bool screen_b = (pressed & ntr::KeyB) != 0, screen_map = (pressed & ntr::KeyDown) && (held & ntr::KeySelect);
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
         // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
@@ -1367,7 +1374,8 @@ public:
             uint32_t vptr = 0;
             const int state = link_state(vptr);
             talking = (state == kDemo3 || state == kDemo4) && !map_open();
-            dialogue = text && (talking || (train && message)) && !map_open();
+            // (the Collection's letters are text boxes too)
+            dialogue = text && (talking || (train && message)) && !map_open() && !st::menus::ui_back_arrow(touch_mode);
             message_box = message && !map_open();
         }
         if (dialogue != last_dialogue_ && st::pad_debug())
@@ -1394,7 +1402,9 @@ public:
         s_.menu_bar_open = game_bar;
         // Real states, as Phantom Hourglass's boat answers: driving, or map/conversation/cutscene/menu bar where the
         // picture is the stylus alone and no lever or cord gesture can be queued into the wrong screen.
-        const bool train_driving = train_on && !train_map && !dialogue && !cutscene && !game_bar;
+        // (the Collection and its pages, no overlay of their own: kept while one slides to the next, -1)
+        if (touch_mode != -1) train_screen_ = train_on && st::menus::ui_back_arrow(touch_mode);
+        const bool train_driving = train_on && !train_map && !train_screen_ && !dialogue && !cutscene && !game_bar;
         const ntr::VehicleMode train_mode = !train_on ? ntr::VehicleMode::None
                                             : train_driving ? ntr::VehicleMode::Train : ntr::VehicleMode::Map;
         if (int(train_mode) != ntr::pad::vehicle_mode.load() && st::pad_debug())
@@ -1738,6 +1748,8 @@ public:
         if (scene && s_.choice_select.load()) scene_wait_ = true;
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || (message_box && !scene_box_))
             scene_wait_ = false;
+        else if ((pressed & ntr::KeyB) && st::menus::ui_back_arrow(touch_mode))
+            scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
         const auto mode_peek = [this](uint32_t a) { return rt_->peek32(a); };
@@ -1761,7 +1773,7 @@ public:
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && st::menus::ui_back_arrow(touch_mode));  // (no pointer: keys alone)
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1823,11 +1835,20 @@ public:
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
+        if (pin.back_only && !pin.item) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && st::pad_debug())
             std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
                          pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+        if ((screen_b || screen_map) && touch_mode > 1) {  // (for a player's log: input_mode.hpp)
+            ntr::ScreenPress sp;
+            sp.b = screen_b, sp.map = screen_map, sp.screen = int(touch_mode), sp.link_free = link_free;
+            sp.pad = s_.pad_connected.load(), sp.pointer = pointing, sp.controls = mode, sp.stylus = int(vstylus), sp.finger = touching;
+            sp.tap = !touching && ((pt.on && pt.is_ds));
+            sp.x = pt.x, sp.y = pt.y;
+            std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
+        }
         const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x) : st::actions::Pointer::Touch{};
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
@@ -4260,6 +4281,9 @@ private:
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_shout_ = false;
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    bool train_screen_ = false;  // on the train, the map or the Collection fills the touch screen
+    int last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
+    bool last_link_free_ = false;
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far

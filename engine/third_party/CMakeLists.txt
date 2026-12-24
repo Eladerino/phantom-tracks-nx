@@ -258,18 +258,19 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                hud[i][3] = scale;\n"
 # when it now touches something too big to move (the Menu button under a dialogue box).
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n"
   "                }\n            }\n            if (FfccHudSides) // ph patch\n            {\n                static int ph_prev_n = 0;\n                static int ph_prev[128][5];  // tile, palette, x, y, offset\n                if (!ph_hud_active) ph_prev_n = 0;\n                else\n                {\n                    for (int i = 0; i < n; i++)\n                    {\n                        if (!ok[i] || hud[i][2] != 0.0f) continue;\n                        const auto& sp = SpriteConfig.uOAM[i];\n                        for (int k = 0; k < ph_prev_n; k++)\n                        {\n                            if (ph_prev[k][0] != (int)sp.TileOffset || ph_prev[k][1] != (int)sp.PalOffset || ph_prev[k][2] != x0[i] || ph_prev[k][3] != y0[i]) continue;\n                            hud[i][0] = 0; hud[i][1] = 0; hud[i][2] = (float)ph_prev[k][4]; hud[i][3] = scale;\n                            if (FfccHudMovedCount < 32)\n                            {\n                                int* m = FfccHudMoved[FfccHudMovedCount++];\n                                m[0] = x0[i]; m[1] = y0[i]; m[2] = x1[i]; m[3] = y1[i]; m[4] = ph_prev[k][4];\n                            }\n                            break;\n                        }\n                    }\n                    ph_prev_n = 0;\n                    for (int i = 0; i < n; i++)\n                    {\n                        if (!ok[i] || hud[i][2] == 0.0f) continue;\n                        const auto& sp = SpriteConfig.uOAM[i];\n                        int* q = ph_prev[ph_prev_n++];\n                        q[0] = (int)sp.TileOffset; q[1] = (int)sp.PalOffset; q[2] = x0[i]; q[3] = y0[i]; q[4] = (int)hud[i][2];\n                    }\n                }\n            }\n        }\n        glUniform4fv(glGetUniformLocation(SpriteShader, \"uHud\"), 128, &hud[0][0]);\n")
-# FfccHudEdgeMid 2 (ntr::set_hud_edge_controls, left_column): the sprites in the left 48 columns are one HUD group of
+# FfccHudEdgeMid 2 (ntr::set_hud_edge_controls, columns 1): the sprites in the left 48 columns are one HUD group of
 # their own, however tall, hearts or not (Phantom Hourglass's fishing: the strain gauge, "Danger!", the back arrow).
+# 3: those in the right 48 columns too, to the right edge (the gauge in a left-handed save; the back arrow stays left).
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                    if (ok[i] && ok[j] && x0[i] <= x1[j] + 1"
-  "                    if (ok[i] && ok[j] && (FfccHudEdgeMid != 2 || (x1[i] <= 48) == (x1[j] <= 48)) && x0[i] <= x1[j] + 1")
+  "                    if (ok[i] && ok[j] && ffcc_column(x0[i], x1[i]) == ffcc_column(x0[j], x1[j]) && x0[i] <= x1[j] + 1")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                if (!ph_hud_active) continue; // ph patch: keep"
-  "                const bool column = FfccHudEdgeMid == 2 && cx1[r] <= 48; // ph patch: the left column (gx_hook.hpp)\n                if (!ph_hud_active && !column) continue; // ph patch: keep")
+  "                const int column = ffcc_column(cx0[r], cx1[r]); // ph patch: the left or right column (gx_hook.hpp)\n                if (!ph_hud_active && !column) continue; // ph patch: keep")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "(cy1[r] - cy0[r] > 110 && !(hanging && cx1[r] - cx0[r] <= 64))) continue;"
   "(cy1[r] - cy0[r] > 110 && !column && !(hanging && cx1[r] - cx0[r] <= 64))) continue;")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "cy1[r] < 150 && !hanging && !edge_mid) continue;"
   "cy1[r] < 150 && !hanging && !edge_mid && !column) continue;")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "                bool left = cx0[r] <= 4, right = cx1[r] >= 252;\n                if (FfccHudSides"
-  "                bool left = cx0[r] <= 4 || column, right = cx1[r] >= 252;\n                if (FfccHudSides")
+  "                bool left = cx0[r] <= 4 || column == 1, right = cx1[r] >= 252 || column == 2;\n                if (FfccHudSides")
 # The 2018 Adreno 5xx driver (LG V30, Snapdragon 835: OpenGL ES 3.2 V@251.0) crashes inside its own buffer checks
 # (EsxContext::ValidateBufferBindings / BufferObjectDisableReorderCheck, a null pointer) on the compositor's second draw of
 # a frame, with the GPU and Compute renderers alike. Sending the queued work first (glFlush) avoids it; only on Adreno 5xx,
@@ -289,7 +290,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "        if (x0 <= x1)\n        {\n    
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    if ((GPU2D.DispCnt & (1<<13)) && (GPU2D.Win0Active & 0x1))\n"
   "    if ((GPU2D.DispCnt & (1<<13)) && ((GPU2D.Win0Active & 0x1) || (FfccNoBars && GPU2D.Win0Coords[0] <= 16 && GPU2D.Win0Coords[1] >= 240))) // ph patch\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "static bool ph_veil = false;" "int FfccVeilEven = 0; // ph patch: ntr::set_even_veil\nstatic bool ph_veil = false;")
-ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudEdgeMid = 0;" "int FfccNoBars = 0; // ph patch: a letterbox window is open on every row (gx_hook.hpp)\nint FfccHudColumnIn = 0; // ph patch: the left column's gauge this far in from the edge (gx_hook.hpp)\nint FfccHudEdgeMid = 0;\nstatic int ffcc_column_in(int y0, int x1) { return FfccHudEdgeMid == 0 || (FfccHudEdgeMid == 2 && x1 <= 48 && y0 < 150) ? FfccHudColumnIn : 0; }")
+ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "int FfccHudEdgeMid = 0;" "int FfccNoBars = 0; // ph patch: a letterbox window is open on every row (gx_hook.hpp)\nint FfccHudColumnIn = 0; // ph patch: the left column's gauge this far in from the edge (gx_hook.hpp)\nint FfccHudEdgeMid = 0;\nstatic int ffcc_column(int x0, int x1) { return FfccHudEdgeMid >= 2 && x1 <= 48 ? 1 : FfccHudEdgeMid == 3 && x0 >= 208 ? 2 : 0; }\nstatic int ffcc_column_in(int y0, int x1) { return FfccHudEdgeMid == 0 || (FfccHudEdgeMid == 2 && x1 <= 48 && y0 < 150) ? FfccHudColumnIn : 0; }")
 # FfccFullBars (ntr::set_full_bars, the Single layout): a bar as wide as the DS screen (Phantom Hourglass's Items and
 # Menu bars) is cut once and widened to the wide picture (runtime/include/ntr/wide_bar.hpp, after LinkFarore's), instead
 # of going to one side. Its copies are the same sprites drawn again further along.

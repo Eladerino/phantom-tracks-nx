@@ -76,6 +76,9 @@ static void test_field() {
     // At sea it goes up to the top.
     const SingleViews sea = compute_single_views(W, H, SingleScene::Field, k169, 1, true, true);
     CHECK(sea.mini.y < s.mini.y && close_to(sea.mini.y, p.y + p.h * 0.035f));
+    // (Phantom Hourglass left-handed has the hearts in that corner, two rows of eight, 31 DS pixels: at the land's place
+    // it is clear of them, which is where the frontend then keeps it.)
+    CHECK(s.mini.y > p.y + p.h * 31 / 192 && sea.mini.y < p.y + p.h * 31 / 192);
     // The minimap's HD text: placed on the whole top screen, of which the minimap is the 6, 6, 244 x 170 part,
     // so a letter at a DS point lands where that point's pixels are (and one in the margin is clipped away).
     {
