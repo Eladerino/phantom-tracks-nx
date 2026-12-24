@@ -67,6 +67,23 @@ uniform float uRadius;
 uniform float uBorder;
 uniform float uFade;
 uniform vec2 uView;  // (the vertex shader's: window size, for uMode 6's gl_FragCoord flip)
+// uMode 8's backdrop, a on the left and b on the right: as it is, as the floor's haze darkens it, or with a fish's white
+// jet over it.
+bool is_backdrop(vec3 c, vec3 a, vec3 b) {
+    float ka = dot(c, a) / max(dot(a, a), 0.0001), kb = dot(c, b) / max(dot(b, b), 0.0001);
+    vec3 w = vec3(1.0) - a;
+    float kw = dot(c - a, w) / max(dot(w, w), 0.0001);
+    return min(distance(c, a), distance(c, b)) <= 0.04 || (ka > 0.6 && ka < 1.0 && distance(c, a * ka) < 0.05) ||
+           (kb > 0.6 && kb < 1.0 && distance(c, b * kb) < 0.05) ||
+           (kw > 0.0 && kw < 0.8 && distance(c, a + w * kw) < 0.06);
+}
+// (a whole column of it: most of the heights looked at, since the HUD or a fish may be over one)
+bool bare_column(float x, vec3 a, vec3 b) {
+    int n = 0;
+    for (int i = 0; i < 5; i++) n += is_backdrop(texture(uTex, vec3(x, 0.3 + 0.12 * float(i), uLayer)).rgb, a, b) ? 1 : 0;
+    return n >= 3;
+}
+
 void main() {
     if (uMode == 0) {
         vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
@@ -107,8 +124,12 @@ void main() {
         // floor comes up to a quarter of the way down).
         vec3 a = texture(uTex, vec3(0.5 * uRect.y, 0.5 * uRect.z, uLayer)).rgb;
         vec3 b = texture(uTex, vec3(1.0 - 0.5 * uRect.y, 0.1, uLayer)).rgb;
-        if (out_by <= 0.0) discard;
+        // (a mine's blow shakes the scene sideways, and for a moment the backdrop shows within its edge as well: a column
+        // of it, or the one its smoothing mixes with it)
+        float outward = left ? -uRect.y : uRect.y;
+        if (out_by <= 0.0 && !bare_column(vUV.x, a, b) && !bare_column(vUV.x + outward, a, b)) discard;
         float x = left ? uRect.x + 2.0 * uRect.y : 1.0 - uRect.x - 2.0 * uRect.y;
+        if (bare_column(x, a, b)) x -= 3.0 * outward;
         // (the left one's corners may hold the HUD, moved clear of a phone's buttons: the rows beside it instead)
         float v0 = left ? 46.0 * uRect.z : 0.0, v1 = left ? 1.0 - 34.0 * uRect.z : 1.0;
         vec3 sum = vec3(0.0);
@@ -119,13 +140,7 @@ void main() {
         vec3 d = a - e;
         float t = clamp(dot(c - e, d) / max(dot(d, d), 0.0001), 0.0, 1.0);
         vec3 mixed = e + d * t;
-        // (the backdrop, as the floor's haze darkens it, or with a fish's white jet over it)
-        float ka = dot(c, a) / max(dot(a, a), 0.0001), kb = dot(c, b) / max(dot(b, b), 0.0001);
-        bool bare = min(distance(c, a), distance(c, b)) <= 0.04 || (ka > 0.6 && ka < 1.0 && distance(c, a * ka) < 0.05) ||
-                    (kb > 0.6 && kb < 1.0 && distance(c, b * kb) < 0.05);
-        vec3 w = vec3(1.0) - a;
-        float kw = dot(c - a, w) / max(dot(w, w), 0.0001);
-        bare = bare || (kw > 0.0 && kw < 0.8 && distance(c, a + w * kw) < 0.06);
+        bool bare = is_backdrop(c, a, b);
         if (!bare && out_by >= 3.0 * uRect.y) discard;
         if (!bare && (t < 0.15 || distance(c, mixed) > 0.1)) {
             // (the scene itself, but the smooth filter mixed the backdrop into its last pixel: that pixel as it was)
@@ -622,8 +637,9 @@ void GlPresenter::continue_sides(const ntr::Frame& frame, int layer, const Rect&
     glUniform1f(u_layer_, from_held ? 0.0f : float(layer));
     glUniform4f(u_rect_, in, 1.0f / total, 1.0f / 192.0f, 0.0f);
     set_color(u_color_, deep);
-    quad({where.x, where.y, where.w * in, where.h}, 0, 0, in, 1);
-    quad({where.x + where.w * (1 - in), where.y, where.w * in, where.h}, 1 - in, 0, 1, 1);
+    const float to = in + 4.0f / total;  // (and a little within the edge, for when the scene shakes)
+    quad({where.x, where.y, where.w * to, where.h}, 0, 0, to, 1);
+    quad({where.x + where.w * (1 - to), where.y, where.w * to, where.h}, 1 - to, 0, 1, 1);
 }
 
 bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide, float u0,
