@@ -227,9 +227,10 @@ struct TitleEase {
         if (k_ > 0.998f) k_ = 1;
     }
     void reset() { k_ = 0; }
-    SeamView view() const {
+    // (`far`: the title that many times further off still, cover_title)
+    SeamView view(float far = 1.0f) const {
         SeamView v = from_;
-        v.s += (to_.s - v.s) * k_, v.cy += (to_.cy - v.cy) * k_;
+        v.s += (to_.s * far - v.s) * k_, v.cy += (to_.cy - v.cy) * k_;
         return v;
     }
 
@@ -468,6 +469,7 @@ public:
         return now_ * kFull;
     }
     float now() const { return now_ * kFull; }
+    float shown() const { return now_; }  // (0..1, for what goes with the map: its key hints)
     // Whether the window point (x, y), a thing on the scene, is hidden by the map at `mini` (`unit` the window's height;
     // `above`, `below`: how far over and under the map it still counts, in its own reach).
     static bool hides(const Rect& mini, float unit, float x, float y, float above, float below) {
@@ -478,6 +480,37 @@ public:
 private:
     float now_ = 1.0f;
 };
+
+// Whether a text box the game shows on the touch screen (a place's or a boss's name, an answer; `boxes` in DS pixels,
+// `picture` that screen's place in the window, `extra` its widescreen DS pixels a side) reaches the corner map or its
+// key hints: they step aside for the words. Narrow boxes (a number on a button) are left alone.
+template <class Box>
+inline bool text_over_map(const SingleViews& s, const Rect& picture, float extra, const std::vector<Box>& boxes) {
+    if (!s.mini_shown || s.mini.w <= 0 || picture.w <= 0 || picture.h <= 0) return false;
+    const float px = picture.w / (256.0f + 2.0f * extra), py = picture.h / 192.0f;
+    const float hints = s.picture.h * 0.20f, rim = 12.0f;  // (the hints' column beside the map; the name's ribbon past its text)
+    const bool left = s.mini.x + s.mini.w / 2 < s.picture.x + s.picture.w / 2;
+    const float x0 = s.mini.x - (left ? 0 : hints), x1 = s.mini.x + s.mini.w + (left ? hints : 0);
+    for (const Box& b : boxes) {
+        if (b.x1 - b.x0 < 40.0f) continue;
+        const float bx0 = picture.x + (b.x0 - rim + extra) * px, bx1 = picture.x + (b.x1 + rim + extra) * px;
+        const float by0 = picture.y + b.y0 * py, by1 = picture.y + b.y1 * py;
+        if (bx1 > x0 && bx0 < x1 && by1 > s.mini.y && by0 < s.mini.y + s.mini.h) return true;
+    }
+    return false;
+}
+
+// The title from one camera (single_fixed_view) in a window narrower than 4:3, square or tall: its picture covers the
+// window's height too, with no black over and under it, and is seen from further off where the logo would not fit the
+// width any more. Returns how many times further (TitleEase::view); 1, and nothing changed, in a wider window.
+inline float cover_title(SingleViews& s, float win_w, float win_h) {
+    if (s.scene != SingleScene::Title || win_w <= 0 || win_h <= 0) return 1.0f;
+    const float zoom = (win_h / 192.0f) / (win_w / 256.0f);  // (covering, against fitting the width)
+    if (zoom <= 1.0f) return 1.0f;
+    const float w = 256.0f * win_h / 192.0f;
+    s.views.top = s.views.bottom = {(win_w - w) / 2, 0, w, win_h};
+    return std::max(1.0f, zoom / 1.6f);
+}
 
 // The message box over the field (his single.c): `w` x `h` DS pixels (its mirrored rows included), at the top of the
 // picture, a little under reading size (0.8 of the picture's DS scale), at most 62% of its width, centred.

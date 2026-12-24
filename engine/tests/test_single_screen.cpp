@@ -278,6 +278,34 @@ static void test_mini_fade() {
     CHECK(!MiniMapFade::hides(r, 1080, 1000, 300, 1, 1) && !MiniMapFade::hides(r, 1080, 1600, 700, 1, 1));
 }
 
+// The corner map steps aside for a name or an answer that reaches it or its key hints, not for a button's number.
+static void test_text_over_map() {
+    struct B { float x0, y0, x1, y1; };
+    SingleViews s;
+    s.picture = {0, 0, 1280, 720};
+    s.mini = {907, 170, 347, 205}, s.mini_shown = true;
+    const Rect touch{0, 0, 1280, 720};
+    const auto over = [&](B b) { return text_over_map(s, touch, 43.0f, std::vector<B>{b}); };
+    CHECK(over({64, 40, 192, 56}));    // (a temple's name: its ribbon is under the hints)
+    CHECK(!over({64, 150, 192, 180})); // (a message at the bottom)
+    CHECK(!over({20, 40, 90, 56}));    // (on the other side)
+    CHECK(!over({200, 50, 220, 60}));  // (a number)
+    s.mini_shown = false;
+    CHECK(!over({64, 40, 192, 56}));
+}
+
+// The title covers a square and a tall window, further off once the logo would not fit; a wide one is left as it was.
+static void test_cover_title() {
+    SingleViews s = compute_single_views(1280, 720, SingleScene::Title, 43, 2);
+    const Rect was = s.views.top;
+    CHECK(cover_title(s, 1280, 720) == 1.0f && close_to(s.views.top.w, was.w));
+    s = compute_single_views(720, 720, SingleScene::Title, 0, 2);
+    CHECK(cover_title(s, 720, 720) == 1.0f && close_to(s.views.top.h, 720) && close_to(s.views.top.x, -120));
+    s = compute_single_views(540, 960, SingleScene::Title, 0, 2);
+    const float far = cover_title(s, 540, 960);
+    CHECK(far > 1.4f && far < 1.6f && close_to(s.views.bottom.h, 960));
+}
+
 // The renderer's width in Single: the window's shape for every scene, a dragged window's when it has come to rest.
 static void test_width() {
     CHECK(single_wide_extra(SingleScene::Field, 1920, 1080, true) == 43);
@@ -484,6 +512,8 @@ int main() {
     test_boards();
     test_own_views();
     test_mini_fade();
+    test_text_over_map();
+    test_cover_title();
     test_width();
     test_hints();
     test_hint_tap();

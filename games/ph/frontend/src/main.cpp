@@ -3254,7 +3254,8 @@ private:
         static const char* const title_test = std::getenv("PT_TITLE_VIEW");  // ("s,cy,k": another framing, a test)
         if (far_view) {
             if (count_game_frame) title_ease_.frame(single_.scene == ntr::SingleScene::Title);
-            fixed = title_ease_.view();
+            fixed = title_ease_.view(ntr::cover_title(single_, float(w), float(h)));
+            v = single_.views;
             if (single_.scene == ntr::SingleScene::Title) ntr::parse_seam_view(title_test, fixed);
         } else {
             title_ease_.reset();
@@ -3425,7 +3426,7 @@ private:
         if (single && single_.scene == ntr::SingleScene::Eye)  // (what Crayk sees)
             gl_->round_glass(frame, 0, single_.mini, float(h), layer_wide(0), layer_held(0));
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
-            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits);
+            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f);
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
@@ -3488,7 +3489,13 @@ private:
                 if (!single_at_sea_ && link_seen_ && at(link_at_[0], link_at_[1], 2.0f, 0.5f)) over = ntr::MiniMapFade::Under;
                 if (prompt_.on && at(prompt_.x, prompt_.y, 1.0f, 2.0f)) over = ntr::MiniMapFade::Under;
                 if (aim_active_ || choice_.active) over = ntr::MiniMapFade::Aside;
+                // (a place's or a boss's name, an answer: the map and its key hints step aside for the words)
+                std::vector<ph::TextBox> words;
+                ph::text_boxes(1, words);
+                const bool named = ntr::text_over_map(single_, v.bottom, float(extra), words);
+                if (named) over = ntr::MiniMapFade::Aside;
                 mini_fade_.frame(over);
+                hint_fade_.frame(named || choice_.active ? ntr::MiniMapFade::Aside : ntr::MiniMapFade::Clear);
             }
             const int map_engine = ntr::engine_of_screen(0, frame.wide_layer);
             if (single_.mini_shown)
@@ -3922,6 +3929,7 @@ private:
         return set;
     }
     ntr::MiniMapFade mini_fade_;      // Single: how strongly its minimap shows
+    ntr::MiniMapFade hint_fade_;     // ... and its key hints
     bool single_at_sea_ = false;
     ntr::EyeScene eye_scene_;         // Single: Crayk's lair
     bool single_far_ = false;         // ... the opening or the title, one camera from further off

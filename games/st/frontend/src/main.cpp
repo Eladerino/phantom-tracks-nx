@@ -3059,7 +3059,8 @@ private:
         if (far_view) {
             // (the logo is up: eased to the screens' own centre, further off - sky above it, the prompt over the grass)
             if (count_game_frame) title_ease_.frame(single_.scene == ntr::SingleScene::Title);
-            fixed = title_ease_.view();
+            fixed = title_ease_.view(ntr::cover_title(single_, float(w), float(h)));
+            v = single_.views;
             static const char* const title_test = std::getenv("PT_TITLE_VIEW");  // ("s,cy,k": another framing, a test)
             ntr::parse_seam_view(title_test, fixed);
         } else {
@@ -3155,7 +3156,7 @@ private:
         }
         if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
-            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits);
+            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f);
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
@@ -3220,7 +3221,13 @@ private:
                                                           v.bottom.y + prompt_.y * py, 1.0f, 2.0f))
                     over = ntr::MiniMapFade::Under;
                 if (aim_active_ || choice_.active) over = ntr::MiniMapFade::Aside;
+                // (a place's or a boss's name, an answer: the map and its key hints step aside for the words)
+                std::vector<st::TextBox> words;
+                st::text_boxes(1, words);
+                const bool named = ntr::text_over_map(single_, v.bottom, float(extra), words);
+                if (named) over = ntr::MiniMapFade::Aside;
                 mini_fade_.frame(over);
+                hint_fade_.frame(named || choice_.active ? ntr::MiniMapFade::Aside : ntr::MiniMapFade::Clear);
             }
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles || map_message_.on(), float(h),
                                      mini_fade_.now() * ntr::master_fade(frame, ntr::engine_of_screen(0, frame.wide_layer)));
@@ -3934,6 +3941,7 @@ private:
     ntr::UnionLatch union_latch_;
     int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
     ntr::MiniMapFade mini_fade_;     // Single: how strongly its minimap shows
+    ntr::MiniMapFade hint_fade_;     // ... and its key hints
     bool single_far_ = false;        // ... the opening or the title, one camera from further off
     bool single_seam_ = false;       // the Single layout's one camera is up
     ntr::TitleEase title_ease_{ntr::kTitleViewST, ntr::kTitleLogoViewST};      // the opening's view, and the title's once its logo is up
