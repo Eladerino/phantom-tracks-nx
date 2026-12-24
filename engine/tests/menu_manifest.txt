@@ -13,6 +13,7 @@ ph GAME main ship.controls toggle Ship controller controls
 ph GAME main ship.sail_speed choice Sailing speed
 ph GAME main ship.sea_camera choice Sea camera
 ph GAME main ship.fishing_assist toggle Fishing assist
+ph GAME main fight.auto_hourglass toggle Auto hourglass
 ph GAME main ship.free_sailing toggle Free sailing
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.two_screen choice Two-screen scenes

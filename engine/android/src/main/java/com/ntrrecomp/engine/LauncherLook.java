@@ -1080,6 +1080,10 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "fishing_assist", v);
                     host.onRefresh();
                 });
+                toggleRow(rows, "Auto hourglass (PH)", sp.getBoolean("auto_hourglass", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "auto_hourglass", v);
+                    host.onRefresh();
+                });
                 toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
                     host.onRefresh();

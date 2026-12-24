@@ -286,6 +286,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFishingAssis
     ntr::pad::fishing_assist.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAutoHourglass)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::auto_hourglass.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeSailing)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::free_sailing.store(on != JNI_FALSE ? 1 : 0);
 }

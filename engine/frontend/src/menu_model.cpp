@@ -243,6 +243,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
                              tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
                                 "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
+        out.push_back(toggle(kRowAutoHourglass, "fight.auto_hourglass", tr("Auto hourglass", "Reloj de arena automático"),
+                             s.auto_hourglass,
+                             tr("In the last fights, with the Phantom Sphere ready: LT, the R key or a tap on its icon stops time, "
+                                "the hourglass drawn for you.",
+                                "En los últimos combates, con la esfera espectral lista: LT, la tecla R o un toque en su icono "
+                                "detienen el tiempo; el reloj de arena se dibuja solo.")));
         r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
                    !s.europe && s.free_sailing,
                    s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
@@ -1178,6 +1184,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
         case kRowFishing: s.fishing_assist = c == 1; break;
+        case kRowAutoHourglass: s.auto_hourglass = c == 1; break;
         case kRowFreeSailing:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_sailing = c == 1;

@@ -315,6 +315,11 @@ add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME rub COMMAND test_rub)
 
+# The Phantom Sphere's hourglass drawn by itself (frontend/src/ph_sphere.hpp), on a made-up game.
+add_executable(test_sphere test_sphere.cpp)
+target_include_directories(test_sphere PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME sphere COMMAND test_sphere)
+
 # Layout::Auto (auto_settle.hpp, cameras.hpp, layout.hpp).
 add_executable(test_auto_layout ${NTR_ENGINE_DIR}/tests/test_auto_layout.cpp)
 target_include_directories(test_auto_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)

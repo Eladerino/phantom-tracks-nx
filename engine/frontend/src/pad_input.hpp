@@ -61,6 +61,7 @@ extern std::atomic<int> quick_cycle;  // D-pad quick-cycle (0 off, 1 on); -1: no
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> fishing_assist;  // 0 off, 1 on
+extern std::atomic<int> auto_hourglass;  // 0 off, 1 on
 extern std::atomic<int> free_sailing;    // 0 off, 1 on (ph_sailing.hpp; USA only)
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> adventure_menu;  // 0 off, 1 on
