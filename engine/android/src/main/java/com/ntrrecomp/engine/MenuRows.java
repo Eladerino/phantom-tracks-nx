@@ -168,6 +168,9 @@ final class MenuRows {
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner: drag it to move it, pinch it to size it, tap it to swap the "
                         + "screens.");
+        add("display.minimap_hints", DISPLAY, "", "Minimap hints", TOGGLE,
+                "In Single, the Map and Hide buttons shown beside the minimap. Off hides them; tapping the minimap itself "
+                        + "still works.");
         add("display.fps", DISPLAY, "COUNTER", "FPS counter", TOGGLE,
                 "The game's frames a second. Drag it anywhere on the screen.");
 

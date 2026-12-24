@@ -369,6 +369,11 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "Única, para mirar el mapa). No aplica con Ambas pantallas. F6 lo activa y desactiva."));
     r.section = tr("MINIMAP", "MINIMAPA");
     out.push_back(std::move(r));
+    out.push_back(toggle(kRowMinimapHints, "display.minimap_hints", tr("Minimap hints", "Ayudas del minimapa"), s.minimap_hints,
+                         tr("In Single, the Map and Hide buttons shown beside the minimap. Off hides them; their keys and the "
+                            "minimap itself still work.",
+                            "En Única, los botones Map y Hide junto al minimapa. Desactivado los oculta; sus teclas y el "
+                            "propio minimapa siguen funcionando.")));
     r = action(kRowMinimapEdit, "display.minimap_edit", tr("Move and resize minimap", "Mover y ajustar minimapa"),
                tr("Open", "Abrir"),
                tr("Closes this menu and lets you place the minimap: stick or D-pad moves it, L and R size it, A keeps it, "
@@ -1099,6 +1104,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowHdText: s.hd_text = c == 1; break;
         case kRowSubtitles: s.subtitles = c == 1; break;
         case kRowMinimap: s.minimap = c == 1; break;
+        case kRowMinimapHints: s.minimap_hints = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
             if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single ||
