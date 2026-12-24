@@ -2127,6 +2127,7 @@ public:
                 s_.save_dialog = false;
                 ntr::pad::overlay_open = false;
                 adv_mask_ |= overlay_held, adv_touch_eaten_ = true;
+                sea_a_held_ = true;  // (nor does the A that answered fire the cannon)
             }
         }
         // The adventure menu (ph_adventure.hpp): with its setting on (the USA release), where the game's own Menu bar
@@ -2460,13 +2461,11 @@ public:
         // (what is held now, or was just pressed, is not the game's until let go)
         adv_mask_ = s_.held.load() | (last_held & (ntr::KeyStart | ntr::KeySelect | ntr::KeyA | ntr::KeyB | ntr::KeyUp));
         adv_touch_eaten_ = true;     // (nor a touch still down)
+        sea_a_held_ = true;          // (nor does the A that chose here fire the cannon, until it is let go)
         next_ = {}, perf_end_ = {};  // (the time open is not a slow frame)
         // The game's own screen: the Menu bar's button for it (ph_menus.hpp).
-        int bx = -1, by = 0;
+        const auto [bx, by] = adv::bar_spot(done, at_sea);
         switch (done) {
-            case adv::Action::OpenMap: bx = at_sea ? 122 : 208, by = 178; break;  // (at sea: the Sea Chart)
-            case adv::Action::OpenChart: bx = at_sea ? 122 : 164, by = 178; break;
-            case adv::Action::OpenSlate: bx = 161, by = 178; break;
             case adv::Action::OpenSave: ask_save(adv_from_bar_); break;
             case adv::Action::AskQuit: ask_save(false, true); break;
             case adv::Action::Travel: {
@@ -2482,7 +2481,9 @@ public:
         std::fprintf(stderr, "adventure menu: closed%s (frame %llu)\n", bx >= 0 ? ", opening the game's screen" : "",
                      (unsigned long long)frames_);
         if (bx >= 0) {
-            if (!adv_from_bar_) seq_.tap(kMenuButtonX, kMenuButtonY), seq_.wait(24);
+            // (Salvage and Fish are the last to slide in with the bar)
+            const bool late = done == adv::Action::Salvage || done == adv::Action::Fish;
+            if (!adv_from_bar_) seq_.tap(kMenuButtonX, kMenuButtonY), seq_.wait(late ? 50 : 24);
             seq_.tap(bx, by, 3);
         }
         adv_from_bar_ = false;

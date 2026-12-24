@@ -116,6 +116,9 @@ The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
 opens the game's map, chart, Cyclone Slate or save screen, and B, Start, V or the phone's Back closes it.
+In Phantom Hourglass "The game's Collection" on the Collection tab ("Choose a spirit" once there is one) opens the game's
+own screen, where the spirits are chosen. At sea the Sea Chart tab also has Salvage and Fish, once Link has the salvage arm
+or the rod: the same as those buttons in the game's Menu bar.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
