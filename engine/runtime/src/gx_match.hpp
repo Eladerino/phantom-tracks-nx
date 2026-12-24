@@ -55,6 +55,10 @@ struct Chunk {
     bool has_pose = false;
     std::array<int32_t, 9> linear = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000};
     int64_t tx = 0, ty = 0, tz = 0;
+    // Where its first vertex list stands in the world (its matrix with the scene's camera taken out), when known.
+    bool placed = false;
+    std::array<float, 9> world_linear = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<float, 3> world = {0, 0, 0};
 };
 std::vector<Chunk> chunks(const std::vector<Entry>& e);
 
@@ -139,6 +143,7 @@ struct Pairs {
     size_t na = 0, nb = 0;
     std::vector<Chunk> ca, cb;
     std::vector<std::pair<size_t, size_t>> pairs;
+    std::vector<std::pair<size_t, size_t>> moved;  // the same thing drawn at another point of the stream
 };
 Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vector<Entry>& out, int num, int den,
             Pairs* pairs = nullptr);
