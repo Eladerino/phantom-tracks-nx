@@ -260,7 +260,8 @@ On the chart, and on land and dungeon maps, hold A with the pointer or drag the 
 A picture on a wall (Phantom Hourglass: the numbered map in the Temple of Fire, the smith's Triforce, the sun crest's
 tablet) and the Cyclone Slate fill the touch screen: B goes back to play, and the map button (Select + Down, or L3 or
 Tab in the Single layout) does what their green Map or Sea Chart button does. There the map button, or B, goes back to
-the picture or the slate. This works with every Controls and Virtual stylus setting.
+the picture or the slate. This works with every Controls and Virtual stylus setting. If a screen does not close,
+log.txt has a line starting "screen:" for each B or map press there, saying what it was taken for.
 
 The salvage arm: the left stick, the D-pad or Left and Right move it along, and it stays where you leave it. The right
 stick or Up and Down set its speed (up slower, down faster), as do LT (slower) and RT (faster). B is the Back button, and
