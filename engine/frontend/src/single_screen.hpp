@@ -362,7 +362,10 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             s.picture = s.views.bottom;
             const float h = std::max(0.0f, std::min(win_h * 0.80f, win_w * 0.94f / kSingleMapAspect));
             const float w = h * kSingleMapAspect;
-            s.mini = {(win_w - w) * 0.5f, (win_h - h) * 0.5f, w, h};
+            // (a phone held upright: over the picture, which is at the window's top with the phone's buttons under it)
+            const bool tall = win_h > win_w * 1.25f;  // (as compute_views)
+            const float y = tall ? s.picture.y + s.picture.h * 0.5f : win_h * 0.5f;
+            s.mini = {(win_w - w) * 0.5f, std::max(0.0f, y - h * 0.5f), w, h};
             s.mini_shown = true;
             break;
         }

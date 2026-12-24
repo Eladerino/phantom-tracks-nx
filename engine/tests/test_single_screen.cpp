@@ -340,6 +340,7 @@ static void test_hints() {
     CHECK(!p.views.top_shown && p.views.bottom_shown && p.mini_shown && close_to(p.mini.h, H * 0.8f));
     CHECK(close_to(p.mini.x + p.mini.w / 2, W / 2) && close_to(p.mini.y + p.mini.h / 2, H / 2));
     p = compute_single_views(1080, 2400, SingleScene::Peek, 0, 1);  // (a phone upright: its width)
+    CHECK(p.mini.y >= p.picture.y && p.mini.y + p.mini.h <= p.picture.y + p.picture.h);  // (not over the phone's buttons)
     CHECK(p.mini.x > 0 && p.mini.w < 1080 && close_to(p.mini.w / p.mini.h, kSingleMapAspect));
     // The minimap's place is kept when it is not shown (the hints go beside it).
     SingleViews s = compute_single_views(W, H, SingleScene::Field, k169, 1, false);

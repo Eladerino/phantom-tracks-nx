@@ -3263,7 +3263,8 @@ private:
         }
         // (Crayk's entrance: the other screen's name for him goes over it, and no cutscene bar)
         const bool eye_intro = single && single_.scene == ntr::SingleScene::EyeIntro;
-        single_far_ = far_view || eye_intro;
+        // (nor as the fight begins: the bars close on the touch screen's view a moment before the player has Link)
+        single_far_ = far_view || eye_intro || (single && single_.scene == ntr::SingleScene::Eye);
         const ntr::SeamView cam_view = far_view ? fixed : ntr::seam_view_now();
         if (seam || far_view) ffcc_seam_s = cam_view.fixed_s(), ffcc_seam_cy = cam_view.fixed_cy();
         ffcc_seam_k = seam || far_view ? cam_view.k : -1;
@@ -3438,7 +3439,7 @@ private:
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
             // ("Back", top right)
-            const float hh = float(h) * 0.062f, m = float(h) * 0.02f;
+            const float uh = std::min(float(h), float(w) * 0.75f), hh = uh * 0.062f, m = uh * 0.02f;  // (a phone held upright)
             const float bw = ntr::hint_pill(*gl_, 0, 0, hh, hint_keys.map, "Back", 1, false);
             const ntr::Rect r{single_.mini.x + single_.mini.w - bw - m, single_.mini.y + m, bw, hh};
             if (bw > 0) ntr::hint_pill(*gl_, r.x, r.y, hh, hint_keys.map, "Back", 0.9f), hint_hits.add(r, ntr::HintAction::Map);
@@ -3446,7 +3447,8 @@ private:
         {
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             s_.hint_hits = hint_hits;
-            s_.single_mini = single && single_.mini_shown ? single_.mini : ntr::Rect{};
+            // (not the big map of the peek: a tap on that closes it)
+            s_.single_mini = single && single_.mini_shown && single_.scene != ntr::SingleScene::Peek ? single_.mini : ntr::Rect{};
             s_.single_moved = board_moved;
             s_.single_hud = cam_hud;
         }
@@ -3939,7 +3941,7 @@ private:
     ntr::MiniMapFade hint_fade_;     // ... and its key hints
     bool single_at_sea_ = false;
     ntr::EyeScene eye_scene_;         // Single: Crayk's lair
-    bool single_far_ = false;         // ... the opening or the title, one camera from further off
+    bool single_far_ = false;         // ... the opening or the title, one camera from further off, or Crayk's lair
     bool single_seam_ = false;        // the Single layout's one camera is up
     ntr::TitleEase title_ease_{ntr::SeamView{1.35f, 0.0f, 1}, ntr::SeamView{2.0f, 1.0f, 1}};  // the opening's view to the title's
     ntr::SeamFit seam_fit_;           // ...its framing, fitted to the scene

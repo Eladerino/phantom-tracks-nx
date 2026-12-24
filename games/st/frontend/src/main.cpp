@@ -3161,7 +3161,7 @@ private:
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
-            const float hh = float(h) * 0.062f, m = float(h) * 0.02f;  // ("Back", top right)
+            const float uh = std::min(float(h), float(w) * 0.75f), hh = uh * 0.062f, m = uh * 0.02f;  // (a phone held upright)  // ("Back", top right)
             const float bw = ntr::hint_pill(*gl_, 0, 0, hh, hint_keys.map, "Back", 1, false);
             const ntr::Rect r{single_.mini.x + single_.mini.w - bw - m, single_.mini.y + m, bw, hh};
             if (bw > 0) ntr::hint_pill(*gl_, r.x, r.y, hh, hint_keys.map, "Back", 0.9f), hint_hits.add(r, ntr::HintAction::Map);
@@ -3169,7 +3169,8 @@ private:
         {
             std::lock_guard<std::mutex> lock(s_.hint_mutex);
             s_.hint_hits = hint_hits;
-            s_.single_mini = single && single_.mini_shown ? single_.mini : ntr::Rect{};
+            // (not the big map of the peek: a tap on that closes it)
+            s_.single_mini = single && single_.mini_shown && single_.scene != ntr::SingleScene::Peek ? single_.mini : ntr::Rect{};
             s_.single_moved = board_moved;
             s_.single_hud = cam_hud;
         }
@@ -5676,12 +5677,12 @@ int main(int argc, char** argv) {
         }
         return true;
     };
+    uint64_t map_key_at = 0;  // when Tab went down on the Single layout's map peek (0: not)
     uint64_t start_closed_menu_at = 0;  // when a gamepad's Start (alone) last closed this menu
     // L3, let go within kL3Hold: swaps the screen shown (Single: the map peek); held that long: the minimap on / off.
     // When it went down (0: none waiting) and on which gamepad. R3 while it waits makes it a shout, neither.
 #ifndef __ANDROID__
     uint64_t l3_down_at = 0;
-    uint64_t map_key_at = 0;  // when Tab went down on the Single layout's map peek (0: not)
     SDL_JoystickID l3_pad = 0;
     constexpr uint64_t kL3Hold = 500;
 #endif
