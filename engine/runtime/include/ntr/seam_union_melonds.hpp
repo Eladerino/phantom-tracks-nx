@@ -159,6 +159,8 @@ inline void ffcc_union_before(GPU3D& g, FfccUnion*& u, int screen, int probe_onl
             ffcc_union_good = 1, ffcc_union_model = 2, ffcc_union_matched = sm, ffcc_union_inliers = si;
         }
     }
+    if (ffcc_union_good)
+        ffcc_union_reach(u->t, u->top.n, u->m, ffcc_seam_s / 4096.0, ffcc_seam_cy / 4096.0, &ffcc_union_ytop);
     if (probe_only) return;
     ffcc_union_added = 0;
     const double(*use)[4] = ffcc_union_pick(ffcc_union_good, ffcc_union_keep, ffcc_union_matched, ffcc_union_inliers,

@@ -448,7 +448,8 @@ struct Settings {
     bool dev = false;       // developer only, by hand (dev=1): the test state library on the menu (--dev for one run)
     bool join_screens = false;  // a test, off by default: two-screen 3D joined as in Spirit Tracks (join_screens=1)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
-    bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
+    bool one_camera = false;  // boss fights as one picture in the Touch and Top layouts ("Two-screen scenes", single_screen.hpp)
+    bool single_one_camera = true;  // ...and every two-screen scene in Single (on unless turned off there)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
     ntr::MapPlace single_map_place;  // the Single minimap, once dragged (single_minimap_place=...; absent: the scene's own)
 };
@@ -538,6 +539,7 @@ Settings load_settings(const fs::path& p) {
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
         else if (k == "one_camera") s.one_camera = v == "1";
+        else if (k == "single_one_camera") s.single_one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
 #endif
         else if (k == "single_minimap_place") ntr::minimap::parse(v, s.single_map_place);  // (the phone too: its drag is native)
@@ -637,6 +639,7 @@ void save_settings(const fs::path& p, const Settings& s) {
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
     f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
+    f << "single_one_camera=" << (s.single_one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
 #endif
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
@@ -1252,7 +1255,7 @@ public:
         // (widescreen: the lever goes to the edge with the HUD; so do fishing's gauge and back arrow, not a message's box)
         ntr::set_hud_edge_controls(boat_on, ph::warp::current_course() == ph::minigames::kCourseFishing &&
                                                 (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0, gauge_in_);
-        ntr::set_no_letterbox(fishing_wide_);  // (the catch fills the window)
+        ntr::set_no_letterbox(fishing_wide_ || single_seam_);  // (the catch fills the window; so does Single's one camera)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
         const bool pad_play = s_.pad_play.load();
@@ -2741,9 +2744,9 @@ private:
     void set_scene_video(const Settings& view) {
         ntr::VideoSettings vs = video_for(view);
         const int set_extra = vs.wide_extra;
-        if (boss_cam_extra_ > 0 && view.gpu) vs.wide_extra = boss_cam_extra_;
+        if ((boss_cam_extra_ > 0 || single_width_) && view.gpu) vs.wide_extra = boss_cam_extra_;
         if (fishing_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
-        ph::set_wide_extra(fishing_wide_ ? vs.wide_extra : set_extra);
+        ph::set_wide_extra(fishing_wide_ || (view.layout == Layout::Single && view.wide) ? vs.wide_extra : set_extra);
         rt_->set_video(vs);
     }
 
@@ -2882,12 +2885,19 @@ private:
             const bool boss = rt_->peek32(0x027E0618u) == 2 && ntr::boss_course_ph(course);
             if (union_latch_.course != (course ? course : "")) ffcc_union_have_good = 0;  // (a new course: a new fit)
             // (a boss fight in play: both lists are the one camera, a weak fit keeps the last good map: seam_union.h)
-            ffcc_union_keep = boss && play ? 1 : 0;
-            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad);
+            // (Single: every two-screen scene in play, not a boss fight alone)
+            const bool single_cam = view.layout == Layout::Single && dual_3d_ && rt_->peek32(0x027E0618u) == 2 &&
+                                    ntr::single_one_camera_ph(course, in_shop);
+            // (LinkFarore's: a scene that fitted once stays one camera through frames that do not, a cut or fast parts)
+            ffcc_union_keep = (boss && play) || single_cam ? 1 : 0;
+            union_off_ = union_latch_.update(course ? course : "", play, ffcc_union_good, ffcc_union_bad,
+                                              single_cam && !play && ffcc_union_have_good);
             if (union_off_) ffcc_union_have_good = 0;  // (fell back to halves: don't reuse an older phase's map on resume)
             const bool wide_view = extra > 0 || (h > 0 && float(w) * 3.0f > float(h) * 4.0f + 0.5f);
-            want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
-                                               view.layout == Layout::Both, two_displays, false, wide_view);
+            const bool in_single = view.layout == Layout::Single;
+            want_boss_cam = ntr::one_camera_on(in_single ? view.single_one_camera : view.one_camera,
+                                               in_single ? single_cam : boss, dual_3d_, frame.gl_texture,
+                                               view.layout == Layout::Both, two_displays, false, wide_view || in_single);
             boss_cam = want_boss_cam && !union_off_;
             // (fishing: the two screens joined, as wide as the window (ntr::fishing_wide_extra) - in Single, and as a boss
             // fight can be whatever the Screen setting but Both: on the phone too, which starts on the touch screen)
@@ -2895,11 +2905,17 @@ private:
                                  (view.layout == Layout::Single ||
                                   (dual_3d_ && view.layout != Layout::Both)) &&
                                  ph::warp::current_course() == ph::minigames::kCourseFishing;
-            const int want_cam_extra = boss_cam  ? ntr::one_camera_wide_extra(w, h)
-                                       : fishing ? ntr::fishing_wide_extra(w, h, view.wide)
-                                                 : 0;
-            if (want_cam_extra != boss_cam_extra_) {
-                boss_cam_extra_ = want_cam_extra, fishing_wide_ = fishing && !boss_cam && want_cam_extra > 0;
+            // (Single: as wide as the window for every scene, SceneWidth; the scene is the last frame's)
+            const bool single_width = in_single && view.gpu && frame.gl_texture && !two_displays;
+            if (!single_width) scene_width_.reset();
+            const int want_cam_extra =
+                boss_cam && !in_single ? ntr::one_camera_wide_extra(w, h)
+                : fishing              ? ntr::fishing_wide_extra(w, h, view.wide)
+                : single_width ? scene_width_.frame(boss_cam ? ntr::SingleScene::OneCamera : single_scene_, w, h, view.wide)
+                               : 0;
+            const bool want_fishing = fishing && !boss_cam && want_cam_extra > 0;
+            if (want_cam_extra != boss_cam_extra_ || want_fishing != fishing_wide_ || single_width != single_width_) {
+                boss_cam_extra_ = want_cam_extra, fishing_wide_ = want_fishing, single_width_ = single_width;
                 set_scene_video(view);
                 video_asked_ = frames_;
             }
@@ -3142,7 +3158,10 @@ private:
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
-        if (seam) ffcc_seam_s = ntr::seam_view().fixed_s(), ffcc_seam_cy = ntr::seam_view().fixed_cy();
+        single_seam_ = seam && view.layout == Layout::Single;
+        if (!single_seam_) seam_fit_.reset();
+        else if (count_game_frame && ffcc_union_have_good && !seam_set_by_test()) seam_fit_.frame(ffcc_union_ytop);
+        if (seam) ffcc_seam_s = ntr::seam_view_now().fixed_s(), ffcc_seam_cy = ntr::seam_view_now().fixed_cy();
         ffcc_seam_k = seam ? ntr::seam_view().k : -1;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
@@ -3175,7 +3194,7 @@ private:
         if (single && single_.custom)  // (the menu board, the file select: drawn from layer renders)
             boards_.draw(*gl_, frame, single_, view.smooth, board_moved);
         if (seam) {  // (two-screen 3D as one picture; its first frame, before the 3D's layer render: the view's screen)
-            if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud))
+            if (!one_cam_.draw(*gl_, frame, single_, view.smooth, &cam_hud, single_seam_))
                 gl_->screen(frame, ntr::seam_view().k, single_.picture, view.smooth, extra > 0,
                             layer_held(ntr::seam_view().k));
         } else {
@@ -3206,7 +3225,9 @@ private:
             const ntr::Rect whole{v.top.x, v.top.y - float(ntr::kStoryBandY0) * px, v.top.w, 192.0f * px};
             gl_->draw_hd_text(0, whole, 0, nullptr, 0, &v.top);
         }
-        if (v.top_shown && !story) {
+        // (Single's one camera: the touch screen's 2D is over the whole window, OneCameraHud, and what goes on it too)
+        const ntr::Rect& flat = single_seam_ ? single_.hud : v.bottom;
+        if (v.top_shown && !story && !single_seam_) {
             if (!(single && single_.custom)) gl_->screen(frame, 0, v.top, view.smooth, extra > 0, layer_held(0));
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
             gl_->draw_hd_text(0, v.top, layer_wide(0) ? extra : 0, wide_top ? frame_hud.data() : nullptr,
@@ -3216,9 +3237,9 @@ private:
             if (!(single && single_.custom)) gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));
             const bool wide_bot = extra > 0 && frame.wide_layer == 1;
             const int bot_extra = layer_wide(1) ? extra : 0;
-            gl_->draw_hd_text(1, v.bottom, bot_extra, wide_bot ? frame_hud.data() : nullptr,
+            gl_->draw_hd_text(1, flat, bot_extra, wide_bot ? frame_hud.data() : nullptr,
                               wide_bot ? frame_hud_count : 0);
-            draw_pause_buttons(1, v.bottom, bot_extra);
+            draw_pause_buttons(1, flat, bot_extra);
             // (Single: the top screen's words while the minimap is away for a message; HD text, GPU renderers.)
             if (!v.top_shown && !(single && message_.shown) && !in_shop &&
                 (view.subtitles || (single && (single_message_ || map_message_.on())))) {
@@ -3231,15 +3252,15 @@ private:
                 const bool lit = (choice_.active && choice_sel_.highlighted(b)) || (menu_.active && menu_sel_.highlighted(b));
                 if (lit) {  // the choice selector's highlight, or the menu selector's
                     ntr::HighlightRect rects[ntr::kHighlightRects];
-                    const int n = ntr::choice_highlight(b, v.bottom, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
+                    const int n = ntr::choice_highlight(b, flat, bot_extra, rects, wide_bot ? frame_hud.data() : nullptr,
                                                         wide_bot ? frame_hud_count : 0);
                     for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
                 } else if (ntr::ChoiceBox w; shop_.active && shop_sel_.highlighted(w)) {  // the shop selector's highlight
                     ntr::HighlightRect rects[ntr::kHighlightRects];
-                    const bool flat = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
+                    const bool button = shop_sel_.highlighted_flat();  // (a 2D button: goes with the wide HUD's moves)
                     const int n = ntr::choice_highlight(w, v.bottom, bot_extra, rects,
-                                                        flat && wide_bot ? frame_hud.data() : nullptr,
-                                                        flat && wide_bot ? frame_hud_count : 0);
+                                                        button && wide_bot ? frame_hud.data() : nullptr,
+                                                        button && wide_bot ? frame_hud_count : 0);
                     for (int i = 0; i < n; i++) gl_->fill(rects[i].r, rects[i].argb);
                 } else if (aim_active_) {  // the item-aware aiming's marks, else cannon crosshair, else pointer (aim_hud.hpp)
                     ntr::draw_aim_hud(*gl_, v.bottom, bot_extra, aim_hud_);
@@ -3562,7 +3583,7 @@ private:
             ms.unpaced = ntr::pad::unpaced.load();
             ms.subtitles = view.subtitles;
             ms.minimap = view.minimap;
-            ms.one_camera = view.one_camera;
+            ms.one_camera = view.one_camera, ms.single_one_camera = view.single_one_camera;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
             ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
@@ -3740,6 +3761,15 @@ private:
     bool fishing_wide_ = false;       // (boss_cam_extra_ is fishing's: the two screens joined)
     bool union_off_ = false;          // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
+    // (PT_SEAM, a test's framing: not fitted)
+    static bool seam_set_by_test() {
+        static const bool set = std::getenv("PT_SEAM") != nullptr;
+        return set;
+    }
+    bool single_seam_ = false;        // the Single layout's one camera is up
+    ntr::SeamFit seam_fit_;           // ...its framing, fitted to the scene
+    ntr::SceneWidth scene_width_;     // Single: the width its scene is drawn at
+    bool single_width_ = false;       // (boss_cam_extra_ is Single's, 0 too)
     int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or fishing's window aspect ratio)
     int one_cam_why_ = 0;             // (the one camera's log: what it was last decided from)
     uint64_t one_cam_logged_ = 0;     // (... and when it last said so)
@@ -5446,7 +5476,7 @@ int main(int argc, char** argv) {
         ms.unpaced = ntr::pad::unpaced.load();
         ms.subtitles = settings.subtitles;
         ms.minimap = settings.minimap;
-        ms.one_camera = settings.one_camera;
+        ms.one_camera = settings.one_camera, ms.single_one_camera = settings.single_one_camera;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
         ms.trophy_key = g_trophy_key.load(), ms.trophy_icons_ok = ntr::http_available();
@@ -5566,7 +5596,7 @@ int main(int argc, char** argv) {
         }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap;
-        settings.one_camera = ms.one_camera;
+        settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
         if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -6570,6 +6600,7 @@ int main(int argc, char** argv) {
             changed = true;
         }
         if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
+        if (const int want = ntr::pad::single_one_camera.exchange(-1); want >= 0) settings.single_one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {
             settings.subtitles = want != 0;
             ph::set_hd_text_enabled(settings.hd_text, settings.subtitles);

@@ -13,6 +13,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -151,6 +152,46 @@ inline bool parse_seam_view(const char* text, SeamView& v) {
     v.s = s, v.cy = cy, v.k = k;
     return true;
 }
+// The framing fitted to the scene (LinkFarore's single.c, single_compose, "fitted to the scene"; the Single layout,
+// Phantom Hourglass): from the touch screen's bottom edge up to how high the top screen's picture reaches in this camera
+// (ntr/seam_union.h, ffcc_union_ytop), the highest of the last two seconds, so the view does not pump with a boss that
+// comes and goes; it widens within a second and closes in slowly. Set by the game thread, read by both (a press on the
+// scene goes through the framing it was drawn with, or a frame's easing from it).
+inline std::atomic<uint64_t>& seam_fitted() {
+    static std::atomic<uint64_t> v{0};  // (s and cy as 20.12, the high and the low half; 0: none)
+    return v;
+}
+inline SeamView seam_view_now() {
+    SeamView v = seam_view();
+    if (const uint64_t f = seam_fitted().load(std::memory_order_relaxed)) {
+        v.s = float(uint32_t(f >> 32)) / 4096.0f;
+        v.cy = float(uint32_t(f)) / 4096.0f;
+    }
+    return v;
+}
+class SeamFit {
+public:
+    void frame(float reach) {
+        reach_[at_++ % kFrames] = reach;
+        float top = 0;
+        for (int i = 0; i < kFrames && i < at_; i++) top = std::max(top, reach_[i]);
+        top = std::clamp(top + 0.10f, 1.6f, 6.0f);
+        const float s = (top + 1) * 0.5f, cy = (top - 1) * 0.5f, k = s > s_ ? 0.06f : 0.015f;
+        s_ += (s - s_) * k, cy_ += (cy - cy_) * k;
+        seam_fitted() = uint64_t(uint32_t(s_ * 4096.0f + 0.5f)) << 32 | uint32_t(cy_ * 4096.0f + 0.5f);
+    }
+    void reset() {
+        if (at_ == 0) return;
+        at_ = 0, s_ = SeamView{}.s, cy_ = SeamView{}.cy;
+        seam_fitted() = 0;
+    }
+
+private:
+    static constexpr int kFrames = 120;
+    float reach_[kFrames] = {};
+    int at_ = 0;
+    float s_ = SeamView{}.s, cy_ = SeamView{}.cy;
+};
 // Where DS screen `screen` (0 top, 1 touch; its whole `width` DS pixels, the wide sides included) is in the seam
 // camera's picture `p` (`width` x 192 DS pixels shown at p), if the two screens' views are one camera: the other screen
 // continues it 2 clip units (one screen height) further on.
@@ -257,7 +298,7 @@ inline SingleViews compute_single_views(float win_w, float win_h, SingleScene sc
             // sides, but the hearts, the item, Menu and Items stay whole, at the window's top and bottom corners)
             const float hs = std::min(win_h, win_w * 192.0f / w) / 192.0f;
             s.hud = {(win_w - w * hs) / 2, (win_h - 192.0f * hs) / 2, w * hs, 192.0f * hs};
-            const SeamView& sv = seam_view();
+            const SeamView sv = seam_view_now();
             s.views.top = seam_screen_rect(s.picture, w, sv, 0);
             s.views.bottom = seam_screen_rect(s.picture, w, sv, 1);
             s.views.top_shown = s.views.bottom_shown = true;
@@ -461,7 +502,8 @@ struct MovedPieces {
 
 // The "Two-screen scenes: One camera" setting is for boss fights: a fight the DS draws over both screens is one picture
 // from one camera, whatever the Screen setting (Touch, Top or Single; Both keeps the DS's two screens, and so do two
-// displays). Other two-screen scenes (cutscenes, the title) keep the Screen setting's view.
+// displays). Other two-screen scenes (cutscenes, the title) keep the Screen setting's view - but in the Single layout,
+// where every two-screen scene in play whose halves are one camera is one picture, as LinkFarore's (`single_scene`).
 //
 // A boss fight's course. Phantom Hourglass (ph_warp.cpp's course names, zeldaret-ph): the boss_ courses, not Crayk's
 // lair (boss_pluck: the top screen is Crayk's own eyes, another camera; LinkFarore's single.c leaves it out too).
@@ -493,6 +535,39 @@ inline int fishing_wide_extra(int win_w, int win_h, bool wide) {
     const int extra = int(std::lround((384.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
     return std::clamp(extra, 0, wide ? 352 : 128);
 }
+// The columns to add at each side in the Single layout for `scene` to fill the window at any shape (LinkFarore's
+// single.c, single_compose: the 3D's width wanted for each scene, g_3d_ext_override): the two halves joined are drawn
+// wider than a one-view scene, whose height is one screen's. The same width for every one-view scene, so going from one
+// to another (the field to a boss fight in one camera) changes nothing in the renderer. `wide`: the Widescreen setting;
+// without it 4:3 at most, but for the one camera, which fills the window as in the other layouts.
+constexpr int kOneViewMaxExtra = 213;  // (32:9)
+inline int single_wide_extra(SingleScene scene, int win_w, int win_h, bool wide) {
+    if (win_w <= 0 || win_h <= 0) return 0;
+    if (scene == SingleScene::Stitched || scene == SingleScene::TitleJoined || scene == SingleScene::Catch)
+        return fishing_wide_extra(win_w, win_h, wide);
+    if (!wide && scene != SingleScene::OneCamera) return 0;
+    const int extra = int(std::lround((192.0f * float(win_w) / float(win_h) - 256.0f) * 0.5f));
+    return std::clamp(extra, 0, kOneViewMaxExtra);
+}
+// The width asked of the renderer: a scene's own at once; a window being dragged to another size only when it has
+// stayed there a few frames (each change makes the renderer's textures again).
+class SceneWidth {
+public:
+    static constexpr int kStill = 8;
+    int frame(SingleScene scene, int win_w, int win_h, bool wide) {
+        still_ = win_w == w_ && win_h == h_ ? std::min(still_ + 1, 1000) : 0;
+        w_ = win_w, h_ = win_h;
+        if (have_ && scene == scene_ && wide == wide_ && still_ < kStill) return extra_;
+        have_ = true, scene_ = scene, wide_ = wide;
+        return extra_ = single_wide_extra(scene, win_w, win_h, wide);
+    }
+    void reset() { have_ = false; }
+
+private:
+    bool have_ = false, wide_ = false;
+    SingleScene scene_ = SingleScene::Field;
+    int w_ = 0, h_ = 0, still_ = 0, extra_ = 0;
+};
 // How far in from the picture's left edge the gauge goes (DS pixels) to be clear of the phone's buttons, which reach
 // `clear` window pixels in (ntr::pad::left_clear); `deck` the touch screen as shown, `extra` its wide pixels each side.
 inline int gauge_inset(int clear, const Rect& deck, int extra) {
@@ -527,6 +602,13 @@ inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu,
                           bool halves, bool wide = true) {
     return setting && boss_fight && dual_3d && gpu && !both && !two_displays && !halves && wide;
 }
+// Phantom Hourglass's two-screen scenes in play that are one camera's in the Single layout: all but the ones with a view
+// of their own (LinkFarore's single.c: Crayk's lair, whose top screen is Crayk's own eyes; fishing; the salvage arm)
+// and a shop's counter.
+inline bool single_one_camera_ph(const char* course, bool in_shop) {
+    const std::string c = course ? course : "";
+    return !in_shop && c != "boss_pluck" && c != "sea_fishing" && c != "sea_salvage" && c != "demo_title";
+}
 
 // Phantom Hourglass's union (ntr/seam_union.h): when its fit says a few times in a row that the halves are not one
 // camera (`bad`, ffcc_union_bad), the two halves are shown - until the course changes, play begins again (a boss's
@@ -536,11 +618,14 @@ inline bool one_camera_on(bool setting, bool boss_fight, bool dual_3d, bool gpu,
 struct UnionLatch {
     std::string course;
     bool off = false, was_play = false;
-    bool update(const std::string& here, bool play, int good, int& bad) {
+    // `stay`: a scene that fitted once stays one camera (the Single layout's cutscenes, LinkFarore's rule: a cut to
+    // another pair of shots and back does not change the layout under the player).
+    bool update(const std::string& here, bool play, int good, int& bad, bool stay = false) {
         if (here != course) course = here, off = false, bad = 0;
         if (play && !was_play) off = false, bad = 0;
         was_play = play;
         if (off && good > 0) off = false, bad = 0;
+        if (stay && !off) bad = 0;
         if (bad > 3) off = true;
         return off;
     }

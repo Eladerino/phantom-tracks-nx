@@ -561,7 +561,7 @@ public:
     // scene is up or may come; off forgets what was kept).
     void want(LayerWants& wants, bool on) {
         if (!on) {
-            if (on_) held_.clear(), hud_.clear();
+            if (on_) held_.clear(), hud_.clear(), box_[0].shown = box_[1].shown = false;
             on_ = false;
             return;
         }
@@ -577,6 +577,13 @@ public:
             if (!p || !p->pixels_new || !p->from) continue;
             const int w = p->pixels_width;
             held_.keep(e, p->from->wide_layer, p->pixels, w);
+            if ((e == 0 ? p->from->wide_layer : 1 - p->from->wide_layer) == 0) {  // (the top screen's message box)
+                int first = -1, last = -1;
+                hd_text_rows(0, &first, &last);
+                Box& b = box_[e];
+                b.shown = cut_text_box(p->pixels, w, b.finder, b.px, &b.w, &b.h, first, last, &b.cut);
+                b.dirty = b.shown;
+            }
             if (e != 0 || p->from->wide_layer != 1) continue;
             // (the touch screen's HUD: where its pixels are, its moves)
             hud_.opaque.resize(size_t(w) * 192u);
@@ -593,10 +600,14 @@ public:
     void not_drawn() {
         for (int screen = 0; screen < 2; screen++)
             for (int e = 0; e < 2; e++) held_.at(screen, e).dirty = held_.at(screen, e).width > 0;
+        for (Box& b : box_) b.dirty = b.shown;
     }
     // Draws the scene: false when the frame has no 3D picture yet (the frontend then draws the screen the view is of).
     // `hud`: where the touch screen's HUD is this frame, for touches (cleared when it is not drawn).
-    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr) {
+    // `boxes` (the Single layout; LinkFarore's place_one_camera): of the top screen's 2D its message box alone, at
+    // reading size near the window's top, its HD letters with it.
+    bool draw(GlPresenter& gl, const Frame& f, const SingleViews& s, bool smooth, OneCameraHud* hud = nullptr,
+              bool boxes = false) {
         if (hud) hud->clear();
         const int i3d = find_layer(f, k3d_);
         if (i3d < 0 || s.picture.w <= 0) return false;
@@ -607,6 +618,10 @@ public:
             // (the touch screen: engine A's 2D, the HUD, over the window's height; engine B's there is not shown, as on
             // his: in two-screen 3D it is the copy of the last picture's)
             const Rect& r = screen == 0 ? s.views.top : s.hud.w > 0 ? s.hud : s.views.bottom;
+            if (boxes && screen == 0) {
+                draw_top_box(gl, s.hud, smooth);
+                continue;
+            }
             for (int e = 1; e >= 0; e--) {  // (engine B's under engine A's)
                 HeldScreens2D::Picture& p = held_.at(screen, e);
                 if (p.width <= 0 || (screen == 1 && e == 1 && s.hud.w > 0)) continue;
@@ -631,7 +646,27 @@ public:
     }
 
 private:
+    struct Box {
+        MessageBoxFinder finder;
+        MessageBoxCut cut;
+        std::vector<uint32_t> px;
+        int w = 0, h = 0;
+        bool shown = false, dirty = false;
+    };
+    void draw_top_box(GlPresenter& gl, const Rect& picture, bool smooth) {
+        for (int e = 0; e < 2; e++) {
+            Box& b = box_[e];
+            if (!b.shown) continue;
+            const Rect r = place_message_box(picture, b.w, b.h);
+            gl.image(e, b.dirty ? b.px.data() : nullptr, b.w, b.h, r, smooth, 0.98f);
+            b.dirty = false;
+            const float k = r.w / float(b.w);
+            gl.draw_hd_text(0, {r.x - float(b.cut.x0) * k, r.y - float(b.cut.y0) * k, 256.0f * k, 192.0f * k}, 0, nullptr, 0, &r);
+            return;
+        }
+    }
     bool on_ = false;
+    Box box_[2];  // (the top screen's message box, on either engine)
     HeldScreens2D held_;
     OneCameraHud hud_;  // (the touch screen's HUD as kept: its pixels and moves; `where` set when drawn)
     // The 3D (engine A's BG0, its backdrop where it is clear) and each engine's 2D without bitmaps, read back.

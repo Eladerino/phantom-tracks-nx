@@ -45,6 +45,10 @@ extern int ffcc_union_matched, ffcc_union_inliers, ffcc_union_model, ffcc_union_
 // back to the halves and probes whether the halves are one camera again (GPU.cpp runs the fit without merging).
 extern int ffcc_union_keep, ffcc_union_have_good, ffcc_union_probe;
 
+// How high the top screen's picture reaches in the touch screen's own view after the last good fit (1 the touch screen's
+// top edge, 3 one whole screen more), a few stray far vertices aside: the frontend fits the view to it (SeamFit).
+extern float ffcc_union_ytop;
+
 // A polygon's key: the polygon itself (attributes, texture, palette, vertex count, each vertex's texture coordinates),
 // the same in both screens' lists, whatever view each was drawn with.
 static inline uint64_t ffcc_union_key_mix(uint64_t h, uint32_t v) {
@@ -186,6 +190,28 @@ static inline int ffcc_union_merge_counted(const FfccUPoly* B, int nb, const Ffc
 static inline int ffcc_union_cmp_double(const void* a, const void* b) {
     const double x = *(const double*)a, y = *(const double*)b;
     return x < y ? -1 : x > y ? 1 : 0;
+}
+
+// The top screen's reach (ffcc_union_ytop; LinkFarore's gpu3d.c, union_add_top): the vertices the top screen itself
+// showed, mapped by `m` into the touch screen's view; both lists are in the seam camera's view, widened `s` times and
+// moved `cy` screen heights. Its nearly highest one, in `*reach`; false, and nothing changed, with too few.
+static inline int ffcc_union_reach(const FfccUPoly* T, int nt, const double m[4][4], double s, double cy, float* reach) {
+    static double ys[4096];
+    int n = 0;
+    for (int i = 0; i < nt && n < 4096; i++)
+        for (int k = 0; k < T[i].nv && n < 4096; k++) {
+            const int32_t* p = T[i].pos[k];
+            int32_t q[4];
+            if (p[3] <= 0) continue;
+            const double x = (double)p[0] / p[3] * s, y = (double)p[1] / p[3] * s - cy;  // (the top screen's own)
+            if (x < -1 || x > 1 || y < -1 || y > 1) continue;
+            ffcc_union_map(m, p, q);
+            ys[n++] = (double)q[1] / q[3] * s + cy;
+        }
+    if (n < 16) return 0;
+    qsort(ys, (size_t)n, sizeof ys[0], ffcc_union_cmp_double);
+    *reach = (float)ys[n * 995 / 1000 < n ? n * 995 / 1000 : n - 1];
+    return 1;
 }
 
 // The halves as one camera with only the seam between them: the same x, z and w, y moved by b w (the two screens'
