@@ -18,11 +18,13 @@
 // Only the camera Link's own movement uses (noted each field update: note_play_camera) is turned; a cutscene's, the
 // train's and the other screen's are left as the game frames them. USA only for now (its hooks are in bkie/hooks.txt).
 //
-// Where it may turn (limits_for): as in Phantom Hourglass, all the way round in the open (the f_* scenes), and 45
-// degrees either way and not below the game's height in the temples and the boss rooms, built for the DS's angle only.
+// Where it may turn (limits_for): as in Phantom Hourglass, all the way round in the open (the f_* scenes' own map, room
+// 0), and 45 degrees either way and not below the game's height in the temples, the boss rooms, the castle's halls, the
+// houses and the train's cars, built for the DS's angle only: from behind, their walls would hide Link.
 #pragma once
 
 #include <cstdint>
+#include <cstring>
 
 #include "free_camera.hpp"
 
@@ -31,12 +33,18 @@ namespace st::freecam {
 // The camera's fields (BKIE).
 constexpr uint32_t kPos = 0x34;     // VecFx32: where it is drawn from
 constexpr uint32_t kTarget = 0x40;  // VecFx32: the point it looks at
+constexpr uint32_t kMode = 0x22C;   // the mode it is in, one of its own: the first follows Link in play, the others are
+constexpr uint32_t kPlayMode = 0x14C;  // a scene's or a conversation's (a village's tour, someone speaking)
 
 constexpr ntr::freecam::Limits kOutdoors{};
 constexpr ntr::freecam::Limits kIndoors{45 * 0.0174533f, 0.0f};
-// For a scene by its internal name (st_scenes.hpp; nullptr: none).
-inline ntr::freecam::Limits limits_for(const char* scene) {
-    return scene && scene[0] == 'f' && scene[1] == '_' ? kOutdoors : kIndoors;
+// For a scene by its internal name (st_scenes.hpp; nullptr: none) and its room.
+inline ntr::freecam::Limits limits_for(const char* scene, int room) {
+    if (!scene || std::strncmp(scene, "f_", 2) != 0) return kIndoors;
+    for (const char* car : {"f_passenger", "f_pirate", "f_trnnpc"})  // (the train's cars)
+        if (!std::strcmp(scene, car)) return kIndoors;
+    if (!std::strcmp(scene, "f_flame")) return room == 2 || room == 3 ? kOutdoors : kIndoors;  // (it has no room 0)
+    return room == 0 ? kOutdoors : kIndoors;
 }
 
 // The one the hooks apply (game thread).
@@ -47,6 +55,8 @@ bool enabled();
 // The camera Link's movement saw (st_pad.cpp, each field update).
 void note_play_camera(uint32_t camera);
 uint32_t play_camera();
+// Did the play camera follow Link when it was last updated? (Not in a scene's or a conversation's own view.)
+bool following();
 // The turn `camera`'s angle has been given (game angle units, 0x10000 a turn; 0: it is not the turned one).
 uint32_t turn_of(uint32_t camera);
 

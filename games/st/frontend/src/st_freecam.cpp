@@ -1,6 +1,8 @@
 // Spirit Tracks's free camera (st_freecam.hpp).
 #include "st_freecam.hpp"
 
+#include <cmath>
+
 #include "ntr/recomp.h"
 
 namespace st::freecam {
@@ -9,6 +11,9 @@ namespace {
 ntr::freecam::FreeCam g_state;
 bool g_enabled = false;
 uint32_t g_play_camera = 0;
+bool g_following = true;
+float g_last[3] = {};           // where the game had it at its last update
+constexpr float kCut = 3.0f;    // (moved farther than this in one update: the game cut to another view)
 // The camera swung: the position the game gave it, the one put in its place, and the turn.
 struct Swung {
     uint32_t cam = 0, game[3] = {}, placed[3] = {}, turn = 0;  // (cam 0: none)
@@ -16,10 +21,14 @@ struct Swung {
 }  // namespace
 
 ntr::freecam::FreeCam& state() { return g_state; }
-void set_enabled(bool on) { g_enabled = on; }
+void set_enabled(bool on) {
+    g_enabled = on;
+    if (!on) g_following = true;
+}
 bool enabled() { return g_enabled; }
 void note_play_camera(uint32_t camera) { g_play_camera = camera; }
 uint32_t play_camera() { return g_play_camera; }
+bool following() { return g_following; }
 uint32_t turn_of(uint32_t camera) { return camera && camera == g_swung.cam ? g_swung.turn : 0; }
 
 }  // namespace st::freecam
@@ -40,11 +49,17 @@ extern "C" void st_freecam_restore(NtrCpu* c) {
 // Overlay 0 0x02077E7C (BKIE) in the same function, `at`: the camera (r10) has its position for this frame.
 extern "C" int st_freecam_place(NtrCpu* c) {
     const uint32_t cam = c->r[10];
-    const ntr::freecam::FreeCam& fc = g_state;
-    if (!g_enabled || cam != g_play_camera || !detail::in_ram(cam) || fc.weight() < 0.002f) return 0;
+    ntr::freecam::FreeCam& fc = g_state;
+    if (!g_enabled || cam != g_play_camera || !detail::in_ram(cam)) return 0;
     float p[3], l[3], np[3];
     for (int i = 0; i < 3; i++)
         p[i] = detail::q12(ntr_rd32(c, cam + kPos + 4 * i)), l[i] = detail::q12(ntr_rd32(c, cam + kTarget + 4 * i));
+    const bool was = g_following;
+    g_following = ntr_rd32(c, cam + kMode) == cam + kPlayMode;
+    const float moved = std::hypot(p[0] - g_last[0], p[1] - g_last[1], p[2] - g_last[2]);
+    for (int i = 0; i < 3; i++) g_last[i] = p[i];
+    if (was != g_following && moved > kCut) fc.cut(g_following);
+    if (fc.weight() < 0.002f) return 0;
     int32_t m[12];  // (the game makes its own from the position)
     const float yaw = fc.yaw() * fc.weight();
     if (!ntr::freecam::orbit(p, l, yaw, fc.height() * fc.weight(), np, m)) return 0;

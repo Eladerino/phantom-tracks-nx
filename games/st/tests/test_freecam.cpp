@@ -62,6 +62,7 @@ int main() {
     c.read_pages = c.write_pages = pages;
     put(kCam, 0, 10, 10), put(kOther, 0, 10, 10);
     fc::note_play_camera(kCam);
+    memory[kCam + fc::kMode] = kCam + fc::kPlayMode;
 
     // Off: nothing written, the angle as it was.
     fc::state().set_view(1.5707963f, 0);
@@ -95,6 +96,28 @@ int main() {
     restore(c, kCam);
     CHECK(is(kCam, 3, 12, 12));
 
+    // A scene's own view after a cut: the game's from its first frame; and all of the turn again when it cuts back.
+    put(kCam, 0, 10, 10);
+    place(c, kCam);
+    CHECK(fc::following() && is(kCam, 10, 10, 0));
+    restore(c, kCam);
+    memory[kCam + fc::kMode] = kCam + fc::kPlayMode + 0x38, put(kCam, 40, 10, 30);
+    place(c, kCam);
+    CHECK(!fc::following() && is(kCam, 40, 10, 30) && fc::state().weight() == 0);
+    restore(c, kCam);
+    memory[kCam + fc::kMode] = kCam + fc::kPlayMode, put(kCam, 0, 10, 10);
+    place(c, kCam);
+    CHECK(fc::following() && is(kCam, 10, 10, 0));
+    // A conversation's, with no cut: eased, not dropped.
+    restore(c, kCam);
+    memory[kCam + fc::kMode] = kCam + fc::kPlayMode + 0x38, put(kCam, 0, 10, 9.5);
+    place(c, kCam);
+    CHECK(!fc::following() && fc::state().weight() > 0.9f);
+    restore(c, kCam);
+    memory[kCam + fc::kMode] = kCam + fc::kPlayMode, put(kCam, 0, 10, 10);
+    place(c, kCam);
+    restore(c, kCam);
+
     // Turned off: the game's place is back, and nothing more is written.
     put(kCam, 0, 10, 10);
     place(c, kCam);
@@ -107,9 +130,14 @@ int main() {
     CHECK(writes == 0);
 
     // Where it may turn: all the way in the open, 45 degrees in rooms built for the DS's angle.
-    CHECK(fc::limits_for("f_htown").yaw > 3.1f && fc::limits_for("f_htown").h_lo == -1);
-    CHECK(fc::limits_for("d_main").yaw < 0.8f && fc::limits_for("d_main").h_lo == 0);
-    CHECK(fc::limits_for(nullptr).yaw < 0.8f && fc::limits_for("").yaw < 0.8f);
+    const auto open = [](const char* scene, int room) {
+        const auto l = fc::limits_for(scene, room);
+        CHECK((l.yaw > 3.1f) == (l.h_lo == -1));
+        return l.yaw > 3.1f;
+    };
+    CHECK(open("f_htown", 0) && open("f_flame", 2) && open("f_flame", 3));
+    CHECK(!open("f_htown", 10) && !open("f_hyral", 1) && !open("f_htown", -1) && !open("f_passenger", 0));
+    CHECK(!open("d_main", 0) && !open(nullptr, 0) && !open("", 0));
 
     if (failures) return std::fprintf(stderr, "%d failed\n", failures), 1;
     std::puts("st freecam: ok");

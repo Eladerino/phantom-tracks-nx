@@ -653,6 +653,7 @@ ntr::VideoSettings video_for(const Settings& s) {
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
 //   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
 //   <frame> camera DEGREES HEIGHT   (the free camera on, turned that far and at that height, -1..1: st_freecam.hpp)
+//   <frame> warp SCENE ROOM SPAWN   (there now, as the developer warp's Go: st_warp.hpp)
 //   <frame> rstick X,Y [frames]   (the right stick, -1..1, y down: the free camera's)
 struct ScriptStep {
     uint64_t frame = 0, frames = 4;
@@ -669,6 +670,7 @@ struct ScriptStep {
     bool camera = false;  // camera: the free camera on, at this view
     float cam_yaw = 0, cam_h = 0;
     float rx = 0, ry = 0;  // rstick
+    int warp[3] = {-1, 0, 0};  // warp: scene, room, spawn
 };
 
 // (a script's "press padup" and so on: a controller's own D-pad, 16 bits up from the DS's; "press lt": its LT)
@@ -728,6 +730,10 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             s.camera = true;
             if (!(ss >> s.cam_yaw >> s.cam_h))
                 return error = p.string() + ":" + std::to_string(n) + ": camera needs degrees and a height", false;
+        } else if (cmd == "warp") {
+            ss >> arg >> s.warp[1] >> s.warp[2];
+            if (!ss || (s.warp[0] = st::warp::parse_course(arg)) < 0)
+                return error = p.string() + ":" + std::to_string(n) + ": warp needs a scene, a room and a spawn", false;
         } else if (cmd == "rstick") {
             ss >> arg;
             if (std::sscanf(arg.c_str(), "%f,%f", &s.rx, &s.ry) != 2)
@@ -1073,6 +1079,7 @@ public:
                 if (st.quit) quit = true;
                 if (st.sandbox) s_.sandbox_req = st.sandbox;
                 if (st.dev_state) s_.dev_state_req = st.dev_state;
+                if (st.warp[0] >= 0) st::warp::go(st.warp[0], st.warp[1], st.warp[2]);
                 if (st.camera) script_cam_ = true, st::freecam::state().set_view(st.cam_yaw * 0.0174533f, st.cam_h);
                 if (!st.shot.empty()) shot(st.shot);
                 if (st.save_slot) s_.state_save = st.save_slot;
@@ -1531,11 +1538,18 @@ public:
         bool free_cam_steer = false;
         {
             const bool enabled = (s_.free_cam.load() || script_cam_) && !s_.europe;
-            const bool on = enabled && !train && !flute_active && !cutscene && st::freecam::play_camera() != 0;
+            const bool on = enabled && !train && !flute_active && !cutscene && st::freecam::play_camera() != 0 &&
+                            (link_free || st::freecam::following());  // (a caught boomerang has a mode of its own)
             free_cam_steer = on && !dialogue && !talking && link_free && !aiming;
+            if (script_cam_ && f % 60 == 0 && st::pad_debug())
+                std::fprintf(stderr, "camera: %s, turned %.0f, height %.2f, weight %.2f, steer %d (frame %llu)\n",
+                             st::warp::where_text().c_str(), double(st::freecam::state().yaw()) * 57.29578,
+                             double(st::freecam::state().height()), double(st::freecam::state().weight()),
+                             int(free_cam_steer), (unsigned long long)f);
             st::freecam::set_enabled(enabled);
             st::freecam::state().frame(enabled, on, free_cam_steer, vraw_.rx, vraw_.ry, 0, dialogue || cutscene,
-                                       st::freecam::limits_for(st::warp::course_name(st::warp::current_course())));
+                                       st::freecam::limits_for(st::warp::course_name(st::warp::current_course()),
+                                                               st::warp::current_map()));
         }
         bool menu_bar = false;       // (a bar is open that the selector may play)
         {

@@ -68,6 +68,8 @@ public:
         *this = FreeCam();
         item_ctrl_ = item;
     }
+    // The game cut to another view: all of the turn at once, or none of it (no easing across a cut).
+    void cut(bool live) { w_ = live ? 1.0f : 0.0f; }
     // A scripted test's view (main.cpp's `camera` step): turned by `yaw` and at height `h` (-1..1).
     void set_view(float yaw, float h) { yaw_ = yaw, h_ = h < -1 ? -1 : h > 1 ? 1 : h; }
 
