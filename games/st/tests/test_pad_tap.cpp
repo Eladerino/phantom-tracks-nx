@@ -12,6 +12,7 @@
 #include "ntr/recomp.h"
 #include "st_hooks.hpp"
 #include "st_prompt.hpp"
+#include "st_stick.hpp"
 
 extern "C" void st_pad_field(NtrCpu* c);
 extern "C" int st_pad_a_tap(NtrCpu* c);
@@ -269,6 +270,10 @@ static void test_walking() {
 }
 
 int main() {
+    // The stick's three speeds: a walk, a jog, a run.
+    CHECK(st::stick_distance(0.25f) == 96.0f && st::stick_distance(0.44f) == 96.0f);
+    CHECK(st::stick_distance(0.5f) == 112.0f && st::stick_distance(0.69f) == 112.0f);
+    CHECK(st::stick_distance(0.7f) == 1520.0f && st::stick_distance(1.0f) == 1520.0f);
     addrs.camera_yaw = 0x1000, addrs.pad_world_to_screen = 0x2000, addrs.pad_touch_update = 0x3000;
 
     test_rub();

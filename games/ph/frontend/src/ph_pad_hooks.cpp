@@ -336,6 +336,11 @@ bool tap(int& x, int& y) {
     return true;
 }
 
+uint32_t stick_distance(float tilt) {
+    const float d = (34.0f + 56.0f * std::clamp(tilt, 0.0f, 1.0f)) / 80.0f, speed = std::min(1.0f, d * d);
+    // (the game: speed = (distance / 80)^2, less 1 for a touch that has only just begun, as ours always has)
+    return speed >= 1.0f ? kRun : uint32_t(std::lround(80.0f * std::sqrt(1.0f + speed) * 4096.0f));
+}
 void set_stick(float x, float y) {
     const bool pushed = std::hypot(x, y) > kStickDead;
     g_stick_x = pushed ? x : 0.0f, g_stick_y = pushed ? y : 0.0f;
@@ -398,7 +403,8 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     }
     const uint32_t pc = R(4);
     const bool walk = (g_held & ntr::KeyY) || (stick && std::hypot(g_stick_x, g_stick_y) < kStickWalk);
-    ntr_wr32(c, pc + kTouchDist, walk ? kWalk : kRun);
+    const bool smooth = stick && !(g_held & ntr::KeyY) && !gongoron_played(c);
+    ntr_wr32(c, pc + kTouchDist, smooth ? stick_distance(std::hypot(g_stick_x, g_stick_y)) : walk ? kWalk : kRun);
     ntr_wr16(c, pc + kTouchAngle, uint32_t(angle + camera_angle(c)) & 0xFFFF);
     int duration = 0;
     if (gongoron_played(c)) {

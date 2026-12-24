@@ -48,6 +48,9 @@ void set_buttons(uint32_t held, uint32_t pressed);
 // The analog stick (-1..1, y down; 0 0 at rest), before set_buttons: Link goes exactly that way, walking when it is
 // pushed a little; it also counts as the D-pad's direction (a roll, a long slash).
 void set_stick(float x, float y);
+// How far from Link the stylus would be for the stick at this tilt (0 to 1), in the game's q12 pixels: from a walk to a run,
+// the further the faster (LinkFarore's curve, PH-PC-Recomp), full speed from about 0.82 on.
+uint32_t stick_distance(float tilt);
 // A's tap in front of Link (ph_pad_interact): true, and where (DS pixels), while the touch screen should be touched.
 bool tap(int& x, int& y);
 // Where Link was on the touch screen when he last could move (DS pixels); false: not known yet.

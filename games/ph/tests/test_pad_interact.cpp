@@ -270,12 +270,24 @@ static void test_carrying() {
     padhooks::set_active(true);
 }
 
+// The stick's speed: the game's own rule for a touch just begun (its square, less 1) on the distance asked.
+static void test_speed() {
+    const auto speed = [](float tilt) {
+        const double d = padhooks::stick_distance(tilt) / 4096.0 / 80.0;
+        return std::clamp(d * d - 1.0, 0.0, 1.0);
+    };
+    CHECK(std::abs(speed(0.25f) - 0.36) < 0.01);  // (a walk, at the edge of the dead zone)
+    CHECK(speed(0.83f) == 1.0 && speed(1.0f) == 1.0 && speed(1.4f) == 1.0);
+    for (float t = 0.25f; t < 0.8f; t += 0.05f) CHECK(speed(t + 0.05f) > speed(t));
+}
+
 int main() {
     library["isle_main"].push_back({1, {{3, 3, 4}, {6, 5, 6}}});
     padhooks::set_active(true), padhooks::set_map_types(&types), padhooks::set_release(false);
 
     test_walking();
     test_carrying();
+    test_speed();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);
