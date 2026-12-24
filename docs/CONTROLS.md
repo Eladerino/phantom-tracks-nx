@@ -377,7 +377,7 @@ Fixed keys, both games, while the program menu is closed:
 
 | Key | Does |
 |---|---|
-| Esc or F1 | Program menu |
+| Esc or F1 | Program menu. Over the Adventure menu, the quick wheel or the Save question, Esc goes back instead, as B does; F1 still opens the program menu |
 | F11 or Alt + Enter | Fullscreen |
 | Tab | Swap screens (map peek in Single layout) |
 | F2 | Both screens stacked, or bottom |
@@ -398,6 +398,11 @@ reset. The mouse hovers, clicks and scrolls there too. On a gamepad the menu fol
 A chooses, B goes back, Start closes, L and R change tab, X and Y save and load a state.
 
 The minimap can be dragged, resized by its corner or the wheel, and clicked to swap screens.
+
+The hints on the screen (Map and Hide beside the Single minimap, Button names in text, the title's Start) name the
+controller's buttons only while a controller is what you last used, and the keyboard's keys after a key or a mouse
+click. In Single, Minimap hints (Display, on PC and phone) turns off the Map and Hide buttons; their keys, L3 and the
+minimap itself still work.
 
 ## The launcher
 

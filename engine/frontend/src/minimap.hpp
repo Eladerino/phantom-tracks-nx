@@ -281,6 +281,22 @@ private:
 };
 
 
+// How far a text box lifts the minimap (0, or up: negative), frame by frame. A box closes a few frames after its text is
+// known to be gone, so the minimap stays up a little longer and does not come down over the last words.
+class TextLift {
+public:
+    static constexpr int kHold = 8;  // (game frames)
+    float frame(float lift, bool game_frame) {
+        if (lift < 0) return left_ = kHold, held_ = lift;
+        if (left_ > 0 && game_frame) left_--;
+        return left_ > 0 ? held_ : 0.0f;
+    }
+
+private:
+    float held_ = 0;
+    int left_ = 0;
+};
+
 // A minimap whose default place is the layout's own, not the corner above (the Single layout's, larger, at the
 // picture's top right or the train's left): the same drag, pinch, corner resize and thresholds as the other
 // layouts' (MapMouse, MapFingers), starting from where it is shown. A tap or click is Swap and leaves the place

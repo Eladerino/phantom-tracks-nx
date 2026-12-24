@@ -180,12 +180,14 @@ struct HintKeys {
 
 // The field's key hints beside its minimap: "Map" (look at the map) and "Hide" / "Show" (the minimap), their places
 // added to `hits`, and the minimap's own (a tap on it swaps to the map). `mini_on`: the player's minimap setting.
-// `shown`, 0..1: less while they step aside for the game's words (text_over_map).
+// `shown`, 0..1: less while they step aside for the game's words (text_over_map). `pills`: the Minimap hints setting;
+// off, the minimap itself is still tapped.
 inline void draw_mini_hints(GlPresenter& gl, const SingleViews& s, bool mini_on, const HintKeys& keys, HintHits& hits,
-                            float shown = 1.0f) {
+                            float shown = 1.0f, bool pills = true) {
     const float h = s.picture.h * 0.062f;
     if (h <= 0 || s.mini.w <= 0 || shown < 0.02f) return;
     add_single_map_hit(s, mini_on, hits);  // (before the font is needed, and before the pills: a pill on top wins)
+    if (!pills) return;
     const char* word = keys.hide_hold ? (mini_on ? "Hold: Hide" : "Hold: Show") : mini_on ? "Hide" : "Show";
     const float wm = hint_pill(gl, 0, 0, h, keys.map, "Map", 1, false);
     const float wh = hint_pill(gl, 0, 0, h, keys.hide, word, 1, false);

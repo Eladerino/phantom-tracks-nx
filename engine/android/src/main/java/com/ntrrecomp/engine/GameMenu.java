@@ -1193,6 +1193,10 @@ final class GameMenu {
             NativeInput.nativeSetSubtitles(on);
         });
         toggleRow(list, "display.minimap", null, pad.groupOn("map"), on -> pad.setGroup("map", on));
+        toggleRow(list, "display.minimap_hints", null, prefs.getBoolean("minimap_hints", true), on -> {
+            prefs.edit().putBoolean("minimap_hints", on).apply();
+            NativeInput.nativeSetMinimapHints(on);
+        });
         toggleRow(list, "display.fps", null, prefs.getBoolean("fps", false), on -> {
             prefs.edit().putBoolean("fps", on).apply();
             activity.setFpsShown(on);
