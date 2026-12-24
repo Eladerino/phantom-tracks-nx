@@ -229,6 +229,8 @@ side. It stops before land, rocks, a harbour or the edge of the sea. Let go and 
 On the chart, click a harbour's anchor, or go between them with D-pad Left and Right and press A, and the ship sails
 there by itself, round land and rocks. Push the stick to take over. You can still draw your own route from the ship.
 
+The game's own Hand Setting (Options on its file screen) may be right- or left-handed: the lever moves to that side.
+
 On a phone with a wide picture, the on-screen A B X Y, Start and Select step aside at sea where they would cover the
 Go / Stop lever, Route or Menu.
 
