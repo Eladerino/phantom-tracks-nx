@@ -9,6 +9,7 @@
 // reads no address of its own (main.cpp gives it the conversation and the screens).
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -154,6 +155,64 @@ private:
 // for the stick.
 constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || (mode >= 19 && mode <= 21) || mode == 44; }
 
+// The postman's delivery slip, signed by hand: a field to write in, OK and Rewrite, on the touch screen. The game holds it
+// up as a message box in the middle of the postman's talk, so the pointer stayed away as in any conversation, and A, which
+// then taps the middle of the screen, left a dot in the field at best. The slip (made on the islands with a mailbox)
+// hangs on the map's own object, +0x48; its message box at +0x554 is the message manager's first while it is up, and
+// +0x58A says so.
+constexpr int kSlipX = 128, kSlipY = 123;  // the middle of its field (DS pixels)
+constexpr int kSlipOpens = 10;             // frames it takes to come up
+template <class Peek32>
+bool letter_slip(const Peek32& peek) {
+    const auto ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u && (a & 3) == 0; };
+    const uint32_t keeper = peek(0x027E103Cu);
+    const uint32_t map = ram(keeper) ? peek(keeper) : 0;
+    const uint32_t slip = ram(map) ? peek(map + 0x48) : 0;
+    const uint32_t box = ram(slip) ? peek(slip + 0x554) : 0;
+    return ram(box) && box == peek(0x027E0C68u + 0x28) && ((peek(slip + 0x588) >> 16) & 0xFF) == 1;
+}
+
+// What is up to be drawn on by hand in the middle of a scene, where the pointer otherwise stays away:
+// - the number sign by Oshus's sword door (Mercay), its panel up close with the back arrow and Rewrite;
+// - the doors opened by a symbol "in a single stroke" (Temple of the Ocean King, Isle of Ruins): no way out but to draw.
+// Both are map objects (ph_mapobj.hpp), found by their class's own routines (USA), and their state says when they take
+// the pen: letting go ends a door's stroke, so a dot left by any A before it already failed it.
+enum class DrawSpot { None, Sign, Door };
+constexpr int kDrawX = 128, kDrawY = 100;  // the middle of either (DS pixels)
+template <class Peek32>
+DrawSpot draw_spot(const Peek32& peek) {
+    constexpr uint32_t kObjects = 0x027E0F68u;  // -> +0xC the objects, +0x10 how many
+    constexpr uint32_t kDoorUse = 0x02128D20u, kDoorTakesPen = 11;   // class +0x30
+    constexpr uint32_t kSignState = 0x02174C0Cu, kSignTakesPen = 5;  // class +0x80
+    const auto ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u && (a & 3) == 0; };
+    const uint32_t om = peek(kObjects);
+    const uint32_t list = ram(om) ? peek(om + 0xC) : 0, count = ram(list) ? peek(om + 0x10) & 0xFFFF : 0;
+    for (uint32_t i = 0; i < count && i < 512; i++) {
+        const uint32_t obj = peek(list + 4 * i);
+        if (!ram(obj)) continue;
+        const uint32_t state = peek(obj + 8);
+        if (state != kDoorTakesPen && state != kSignTakesPen) continue;
+        const uint32_t cls = peek(obj);
+        if (!ram(cls)) continue;
+        if (state == kDoorTakesPen && (peek(cls + 0x30) & ~1u) == kDoorUse) return DrawSpot::Door;
+        if (state == kSignTakesPen && (peek(cls + 0x80) & ~1u) == kSignState) return DrawSpot::Sign;
+    }
+    return DrawSpot::None;
+}
+
+// A Phantom Sphere is ready (the battles with Bellum, USA): an hourglass drawn over the battle stops time. Link is free
+// all the while, and the buttons have no way to do it: the right stick brings the pointer there, as where Virtual
+// stylus lets it on foot. The game's own object for it, in those battles' code only, so its class is checked first; +0x38
+// is 0 until the drawing is taken (then the pointer goes: time stands still, and A is the sword's again).
+template <class Peek32>
+bool phantom_sphere(const Peek32& peek) {
+    constexpr uint32_t kSphere = 0x0217A40Cu, kClass = 0x021797C8u;
+    return peek(kSphere) == kClass && (peek(kSphere + 0x54) & 0xFF) != 0 && peek(kSphere + 0x38) == 0;
+}
+
+// The page drawn on with A outside any scene: the Cyclone Slate (59, WallPicture::kSlate).
+constexpr bool draw_page(uint32_t mode) { return mode == 59; }
+
 // A picture on a wall looked at up close (the Temple of Fire's "1 4 2 3", the smith's Triforce, the sun crest's tablet):
 // the picture fills the touch screen, with the back arrow at its bottom left and a green Map (or Sea Chart) button at
 // its bottom right. The game says Link may walk all the while, so nothing knew that a screen was up: no pointer, B was
@@ -172,6 +231,7 @@ public:
         uint32_t mode = 0;                  // the touch screen's mode, 0 when not in the game
         const std::vector<ntr::ObjRect>* objs = nullptr;  // the touch screen's sprites
         bool map_key = false;               // the player's map key went down
+        bool no_map = false;                // the number sign: Rewrite is where the Map button would be
         bool busy = false;                  // a message, or a finger on the touch screen
         uint32_t held = 0, pressed = 0;     // the player's DS buttons
     };
@@ -185,19 +245,22 @@ public:
     // The picture's own buttons among the sprites: the arrow is one 32x32 sprite in a bottom corner, the Map button is
     // put together from several in the other. False: not there (it is sliding in or out).
     static bool up(uint32_t mode) { return mode == kUp || mode == kSlate; }
+    // (The number sign's Rewrite, in the other corner, has the arrow's palette but is wider: the narrower of the two.)
     static bool find(const std::vector<ntr::ObjRect>& objs, bool back, int& x, int& y) {
         constexpr int kBackPalette = 7, kMapPalette = 10;  // (the art's: the same on either side)
-        float x0 = 256, y0 = 192, x1 = 0, y1 = 0;
+        struct Box { float x0 = 256, y0 = 192, x1 = 0, y1 = 0; } side[2];
         for (const ntr::ObjRect& o : objs) {
             if (o.palette != (back ? kBackPalette : kMapPalette) || o.h() < 32 || o.y1 < 184 || o.y0 >= 192) continue;
-            if (o.x0 < x0) x0 = o.x0;
-            if (o.y0 < y0) y0 = o.y0;
-            if (o.x1 > x1) x1 = o.x1;
-            if (o.y1 > y1) y1 = o.y1;
+            Box& b = side[o.x0 + o.x1 > 256 ? 1 : 0];
+            b.x0 = std::min(b.x0, float(o.x0)), b.y0 = std::min(b.y0, float(o.y0));
+            b.x1 = std::max(b.x1, float(o.x1)), b.y1 = std::max(b.y1, float(o.y1));
         }
-        if (x1 <= x0 || y1 <= y0) return false;
-        x = int(x0 + x1) / 2, y = int(y0 + y1) / 2;
-        x = x < 0 ? 0 : x > 255 ? 255 : x, y = y > 191 ? 191 : y;
+        const auto there = [](const Box& b) { return b.x1 > b.x0 && b.y1 > b.y0; };
+        if (!there(side[0]) && !there(side[1])) return false;
+        const Box& b = !there(side[1]) || (there(side[0]) && side[0].x1 - side[0].x0 <= side[1].x1 - side[1].x0) ? side[0]
+                                                                                                                 : side[1];
+        x = int(b.x0 + b.x1) / 2, y = int(b.y0 + b.y1) / 2;
+        x = std::clamp(x, 0, 255), y = std::min(y, 191);
         return true;
     }
 
@@ -213,7 +276,7 @@ public:
         } else if (!in.busy && tap_ == 0) {
             // (the map's own B is the pointer's, or the game's)
             if (up && (in.pressed & kKeyB)) want_ = Back, swallow_ |= kKeyB;
-            else if (in.map_key) want_ = up ? Map : Back, swallow_ |= in.pressed & (kKeySelect | kKeyDown);
+            else if (in.map_key && !(up && in.no_map)) want_ = up ? Map : Back, swallow_ |= in.pressed & (kKeySelect | kKeyDown);
             if (want_ != None && (up || map_open)) {
                 x_ = want_ == Back ? kBackX : kMapX, y_ = want_ == Back ? kBackY : kMapY;
                 if (in.mode == kUp && in.objs) find(*in.objs, want_ == Back, x_, y_);

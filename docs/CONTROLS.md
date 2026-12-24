@@ -131,7 +131,8 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
   Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
-- **Off:** never. Screens without a button scheme then need touch or the mouse, but B still taps the back arrow.
+- **Off:** never, but on the two Phantom Hourglass pages with no way back but the pen (below). Other screens without a
+  button scheme then need touch or the mouse, but B still taps the back arrow.
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
@@ -256,6 +257,17 @@ stylus does. On releases other than USA and Europe the mouse and the pointer sta
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
+
+Three pages of Phantom Hourglass are drawn on in the middle of a scene, and the pointer comes up on them by itself: the
+number sign by Oshus's sword door, the doors opened by a symbol drawn "in a single stroke", and the slip the postman
+has you sign. Hold A and move the stick or the D-pad to draw, let go to lift the pen; a door judges the drawing as soon
+as you let go. The A that opened the page draws nothing: let it go first. On the slip, OK and Rewrite are pressed with
+the same pointer; on the sign, B goes back. The slip and the doors have no way back, so there the pointer comes up even
+with Virtual stylus Off (USA release).
+
+In the battles with Bellum a Phantom Sphere stops time when an hourglass is drawn over the battle. While one is ready
+the right stick brings the pointer up (not with Virtual stylus Off, or while the free camera has the right stick); draw
+as above. The pointer goes away once time stops, or with B.
 
 A picture on a wall (Phantom Hourglass: the numbered map in the Temple of Fire, the smith's Triforce, the sun crest's
 tablet) and the Cyclone Slate fill the touch screen: B goes back to play, and the map button (Select + Down, or L3 or
