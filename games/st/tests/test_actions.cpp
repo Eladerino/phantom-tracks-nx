@@ -181,14 +181,29 @@ static void test_flute() {
     CHECK(t.on && t.x == 126);
     for (int i = 0; i < 100; i++) t = fl.step(ntr::KeyRight, 0);
     CHECK(t.on && t.x == 8);  // (at most to the edge)
-    t = fl.step(0, 0);  // let go
+    t = fl.step(0, 0);  // let go: the touch rests there, for the pipe to be blown...
+    CHECK(t.on && t.x == 8);
+    t = fl.step(ntr::KeyLeft, 0);  // ...the next slide goes on from there...
+    CHECK(t.on && t.x == 10);
+    for (int i = 0; i < Flute::kRest - 1; i++) {
+        t = fl.step(0, 0);
+        CHECK(t.on && t.x == 10);
+    }
+    t = fl.step(0, 0);  // ...and after a while it ends
     CHECK(!t.on);
-    t = fl.step(ntr::KeyLeft, 0);  // the next drag from the middle again
+    t = fl.step(ntr::KeyLeft, 0);  // (the next from the middle again)
+    CHECK(t.on && t.x == 128);
+    t = fl.step(0, 0, true);  // (another touch: this one ends at once)
+    CHECK(!t.on);
+    t = fl.step(0, 0);
+    CHECK(!t.on);
+    t = fl.step(ntr::KeyLeft, 0);
     CHECK(t.on && t.x == 128);
     t = fl.step(ntr::KeyLeft, 0);
     CHECK(t.on && t.x == 130);
-    t = fl.step(ntr::KeyLeft | ntr::KeyRight, 0);  // (both: none)
-    CHECK(!t.on);
+    t = fl.step(ntr::KeyLeft | ntr::KeyRight, 0);  // (both: none, it rests)
+    CHECK(t.on && t.x == 130);
+    t = fl.step(0, 0, true);
     t = fl.step(0, 0.2f);  // (the stick: a third of the way at least)
     CHECK(!t.on);
     t = fl.step(0, 1.0f);

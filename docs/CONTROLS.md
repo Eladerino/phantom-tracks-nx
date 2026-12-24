@@ -119,6 +119,7 @@ opens the game's map, chart, Cyclone Slate or save screen, and B, Start, V or th
 In Phantom Hourglass "The game's Collection" on the Collection tab ("Choose a spirit" once there is one) opens the game's
 own screen, where the spirits are chosen. At sea the Sea Chart tab also has Salvage and Fish, once Link has the salvage arm
 or the rod: the same as those buttons in the game's Menu bar.
+In Spirit Tracks "The game's Collection" on the Collection tab opens the game's own screen, for the letters and stamps.
 
 With Button actions off, the buttons are plain DS buttons and movement and combat go back to
 the stylus.
@@ -180,7 +181,7 @@ with the mouse you can click a target anywhere in the picture.
 ### The quick wheel (on foot, USA releases)
 
 A ring of the items and potions Link has, with the game's own pictures. What he does not have yet is not there. The
-game waits while it is open.
+game waits while it is open. In Spirit Tracks the Spirit Flute is on it too: taking it brings the flute out.
 
 | | Open | Choose | Take | Close |
 |---|---|---|---|---|
@@ -332,9 +333,16 @@ left with B, a page at a time.
 
 ### Spirit Flute
 
+To take the flute out, on foot: "Spirit Flute" at the head of the Adventure menu's Collection tab (Select opens it
+there), or the flute on the quick wheel. Nothing is played, so this is the way at a song stone or with a Lokomo. A song in
+the list under it takes the flute out and plays that song. On the train there is no flute, as in the game.
+
+A song stone sings over and over once Link looks at it. While it does, the Adventure menu, the quick wheel and (with the
+Adventure menu off) Start for the game's own Menu bar all work, to take the flute out; B steps back from the stone.
+
 | Input | Does |
 |---|---|
-| Left or Right, or left stick | Slide between pipes (pointer assist on) |
+| Left or Right, or left stick | Slide between pipes (pointer assist on); let go and the flute stays there for a moment, to blow that pipe or to slide on |
 | L, R, X, or R3 | Blow the current pipe |
 | 1 to 6 held | That exact pipe, selected and blown |
 | M | Blow |
