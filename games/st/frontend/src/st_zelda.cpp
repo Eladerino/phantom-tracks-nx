@@ -203,6 +203,8 @@ Icons find_icons(const std::vector<ntr::ObjRect>& objs) {
     return out;
 }
 
+bool covers_icons(const Box& text) { return text.x1 - text.x0 >= 160.0f && text.y1 > 112.0f; }
+
 bool icon_sprite(const ntr::ObjRect& o) {
     if (o.x1 > 64 || o.y0 < 112) return false;
     const int tile = o.a2 & 0x3FF;
@@ -389,6 +391,7 @@ Out Controller::frame(const Mem& m, const In& in, ntr::TouchSeq& seq) {
     };
     if (!in.on) {  // (not a field now: her mode is kept through a message or a menu)
         icons_ = {}, s.push = false, s.drawing = false, pen_.on = false;
+        if (!in.key) hold_ = 0, called_ = false;  // (a press let go meanwhile is over: the next one starts afresh)
         return finish();
     }
     if (in.icons.view) icons_ = in.icons;

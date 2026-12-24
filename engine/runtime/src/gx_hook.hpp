@@ -34,7 +34,8 @@ extern int FfccHudSides;
 // 4 the hearts at the top left show the HUD is up.
 extern int FfccHudProfile;
 // 1: a cluster at a side edge in the middle band goes to that edge too (ntr::set_hud_edge_controls: a vehicle's
-// controls). 2: that, and all sprites in the left 48 columns go to the left edge (a tall gauge there).
+// controls). 2: that, and all sprites in the left 48 columns go to the left edge (a tall gauge there). 3: those in the
+// right 48 columns to the right edge too.
 extern int FfccHudEdgeMid;
 // With 2: the column's sprites above row 150 (the gauge) stay this many DS pixels in from the edge, clear of the phone's
 // own buttons there. With 0: all that goes to the left edge does.

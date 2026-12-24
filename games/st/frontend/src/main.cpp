@@ -1232,6 +1232,13 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
+        const int touch_mode = st::ui_mode([this](uint32_t a) { return rt_->peek32(a); });
+        if ((touch_mode != last_touch_mode_ || link_free != last_link_free_) && st::pad_debug())
+            std::fprintf(stderr, "pad: touch screen %d -> %d (Link free %d, frame %llu)\n", last_touch_mode_, touch_mode,
+                         int(link_free), (unsigned long long)f);
+        last_touch_mode_ = touch_mode, last_link_free_ = link_free;
+        // (B or the map key went down: the log's line, below)
+        const bool screen_b = (pressed & ntr::KeyB) != 0, screen_map = (pressed & ntr::KeyDown) && (held & ntr::KeySelect);
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
         // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
@@ -1355,6 +1362,7 @@ public:
         // (on the train only a message's box counts, as wide as the screen nearly: not the train's own labels - and
         // only the touch screen's box: Zelda's banners on the top screen are warnings he drives under)
         bool dialogue = false, talking = false;  // (talking: Link in his talk states, words shown or not)
+        bool message_box = false;                // (a message's box on the touch screen, whatever Link's state)
         if (!link_free) {
             bool text = false, message = false;
             for (int layer = 0; layer < 2; layer++) {
@@ -1365,7 +1373,9 @@ public:
             uint32_t vptr = 0;
             const int state = link_state(vptr);
             talking = (state == kDemo3 || state == kDemo4) && !map_open();
-            dialogue = text && (talking || (train && message)) && !map_open();
+            // (the Collection's letters are text boxes too)
+            dialogue = text && (talking || (train && message)) && !map_open() && !st::menus::ui_back_arrow(touch_mode);
+            message_box = message && !map_open();
         }
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
@@ -1391,7 +1401,9 @@ public:
         s_.menu_bar_open = game_bar;
         // Real states, as Phantom Hourglass's boat answers: driving, or map/conversation/cutscene/menu bar where the
         // picture is the stylus alone and no lever or cord gesture can be queued into the wrong screen.
-        const bool train_driving = train_on && !train_map && !dialogue && !cutscene && !game_bar;
+        // (the Collection and its pages, no overlay of their own: kept while one slides to the next, -1)
+        if (touch_mode != -1) train_screen_ = train_on && st::menus::ui_back_arrow(touch_mode);
+        const bool train_driving = train_on && !train_map && !train_screen_ && !dialogue && !cutscene && !game_bar;
         const ntr::VehicleMode train_mode = !train_on ? ntr::VehicleMode::None
                                             : train_driving ? ntr::VehicleMode::Train : ntr::VehicleMode::Map;
         if (int(train_mode) != ntr::pad::vehicle_mode.load() && st::pad_debug())
@@ -1420,9 +1432,16 @@ public:
             zelda_up = live && usable && zelda_here_ && s_.zelda_pad_up.load();
             const bool lt = zelda_lt_.step(script_lt_ ? 1.0f : s_.zelda_lt.load() ? vraw_.lt : 0.0f, usable && zelda_here_ && !item && !aiming);
             if (zelda_up) held &= ~ntr::KeyUp, pressed &= ~ntr::KeyUp;
+            // (a message over her icons and their hint: Link holds up an item, in no talk state)
+            bool covered = false;
+            if (message_box) {
+                std::vector<st::TextBox> shown;
+                st::text_boxes(1, shown);
+                for (const st::TextBox& b : shown) covered |= st::zelda::covers_icons({b.x0, b.y0, b.x1, b.y1});
+            }
             st::zelda::In zi;
             zi.on = usable && st::ui_mode(peek) == 1 && !cutscene && !train && !aiming && !dialogue && !talking &&
-                    !pointer_.shown();
+                    !covered && !pointer_.shown();
             zi.free_move = s_.zelda_move.load() == 1;
             if (zi.on) {
                 std::vector<ntr::ObjRect> objs;
@@ -1449,7 +1468,7 @@ public:
             if (s_.zelda_move.load() == 2)
                 zelda_direct(mem, zi, {live, lt, zi.on && !item && !map_open() && !question_ && !choice_.active && !menu_.active &&
                                                  !shop_.active && !overlay_input,
-                                       !train && !flute_active, cutscene},
+                                       !train && !flute_active, cutscene, dialogue || talking || covered || question_},
                              held, pressed, pad_dpad);
             else
                 direct_reset(), zelda_out_ = zelda_.frame(mem, zi, seq_);
@@ -1707,10 +1726,17 @@ public:
         // bar slides in or away.)
         scene_quiet_ = scene || link_free || menu_bar || bar_opening ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
-        // above do not know - the train pulling out of a station - is played on with no pointer in the way).
+        // above do not know - the train pulling out of a station - is played on with no pointer in the way). Not with a
+        // new message on the touch screen: that waits for a tap (an item handed over in a conversation, as Russell's
+        // sword: Link holds it up, in no talk state), and A must close it with no stick pushed first, as after a chest.
+        // (the conversation's own last box still fading is not a new one: it has to have gone first)
+        if (scene) scene_box_ = true;
+        else if (!message_box) scene_box_ = false;
         if (scene && s_.choice_select.load()) scene_wait_ = true;
-        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
+        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || (message_box && !scene_box_))
             scene_wait_ = false;
+        else if ((pressed & ntr::KeyB) && st::menus::ui_back_arrow(touch_mode))
+            scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
         const auto mode_peek = [this](uint32_t a) { return rt_->peek32(a); };
@@ -1734,7 +1760,7 @@ public:
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && st::menus::ui_back_arrow(touch_mode));  // (no pointer: keys alone)
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1796,11 +1822,20 @@ public:
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
+        if (pin.back_only && !pin.item) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && st::pad_debug())
             std::fprintf(stderr, "pad: pointer %s%s (frame %llu)\n", pointing ? "on" : "off",
                          pointer_.summoned() ? " (right stick)" : "", (unsigned long long)f);
+        if ((screen_b || screen_map) && touch_mode > 1) {  // (for a player's log: input_mode.hpp)
+            ntr::ScreenPress sp;
+            sp.b = screen_b, sp.map = screen_map, sp.screen = int(touch_mode), sp.link_free = link_free;
+            sp.pad = s_.pad_connected.load(), sp.pointer = pointing, sp.controls = mode, sp.stylus = int(vstylus), sp.finger = touching;
+            sp.tap = !touching && ((pt.on && pt.is_ds));
+            sp.x = pt.x, sp.y = pt.y;
+            std::fprintf(stderr, "%s (frame %llu)\n", ntr::screen_press_line(sp).c_str(), (unsigned long long)f);
+        }
         const st::actions::Pointer::Touch ft = flute ? flute_.step(held, stick_x) : st::actions::Pointer::Touch{};
         if (flute && (held & (ntr::KeyL | ntr::KeyR | ntr::KeyX))) blow = true;  // (R3 blows anywhere: the main loop)
         st::set_pad_active(pad_play && !pointing);
@@ -2628,7 +2663,7 @@ private:
     }
     // Zelda's Direct control, one frame: the player's input to the controller, and what it takes out of the game's.
     struct DirectNow {
-        bool live, lt, ui_free, on_foot, cutscene;
+        bool live, lt, ui_free, on_foot, cutscene, message;
     };
     void direct_reset() {
         if (!direct_on_) return;
@@ -2692,8 +2727,9 @@ private:
         zelda_out_ = z;
         s_.zelda_mouse = z.active;
         // (one screen shows who has the stick by itself: the DS's view and Call icons are left out, but not for a
-        // player with only the phone's touch screen, who taps them)
-        st::hide_zelda_icons(z.active && s_.single_now.load() && !s_.touch_only.load());
+        // player with only the phone's touch screen, who taps them, nor under a message, whose box is taken for them: its
+        // left end went with its words)
+        st::hide_zelda_icons(z.active && !now.message && s_.single_now.load() && !s_.touch_only.load());
         if (st::pad_debug() && int(o.state) != direct_state_)
             std::fprintf(stderr, "pad: phantom control %s (%s, gate %d)\n", ntr::remaster::phantom_state_name(o.state),
                          ntr::remaster::phantom_form_name(o.form), int(ntr::remaster::phantom_gate(phantom_game_.context())));
@@ -4218,10 +4254,14 @@ private:
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_shout_ = false;
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    bool train_screen_ = false;  // on the train, the map or the Collection fills the touch screen
+    int last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
+    bool last_link_free_ = false;
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    bool scene_box_ = false;                 // ... and its last message box has not gone yet
     ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.

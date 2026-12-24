@@ -253,6 +253,45 @@ static void test_read() {
     CHECK(!read({}, peek).valid);
 }
 
+// The game's Hand Setting on Left-handed: the lever at the left edge, as read from a state at sea.
+static void test_left_handed() {
+    const Addresses a = addresses_for("AZEE", 0);
+    std::map<uint32_t, uint32_t> mem;
+    const auto peek = [&](uint32_t p) { auto it = mem.find(p); return it == mem.end() ? 0u : it->second; };
+    mem[0x02063F5C] = 0x40024067, mem[0x02063F60] = 0x70FA;  // (unlit)
+    mem[0x02063F64] = 0x70064066, mem[0x02063F68] = 0x9124;  // (its frame, x 6)
+    mem[0x02063F6C] = 0x00020057, mem[0x02063F70] = 0x8106;  // (a square sprite passing there)
+    CHECK(!read(a, peek).lever);
+    mem[0x02063F9C] = 0x80024057, mem[0x02063FA0] = 0x8106;  // Go lit
+    Readback r = read(a, peek);
+    CHECK(r.lever && r.going && r.left);
+    mem[0x02063F9C] = 0x8002406F, mem[0x02063FA0] = 0x90FE;  // Stop lit
+    r = read(a, peek);
+    CHECK(r.lever && !r.going && r.left);
+
+    Boat b;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    b.step(go_stop(+1), r, seq, look);
+    const Played p = play(seq);
+    CHECK(p.taps == 1 && p.first.x == kLeverLeftX && p.first.y == kLeverGoY);
+
+    CHECK(control_at(kLeverLeftX, kLeverGoY, true, true) && control_at(kLeverLeftX, kLeverStopY, true, true));
+    CHECK(!control_at(kLeverX, kLeverGoY, true, true) && !control_at(kLeverLeftX, kLeverGoY, true));
+    CHECK(!control_at(kLeverLeftX, kLeverGoY, false, true) && !control_at(-10, kLeverGoY, true, true));
+
+    // (the save's own setting, the lever shown or not: as read from the same save loaded both ways)
+    CHECK(!left_handed(a, peek) && !left_handed({}, peek) && !left_handed(a, {}));
+    mem[0x020EC6F4] = 0x00400000;
+    CHECK(!left_handed(a, peek));
+    mem[0x020EC6F4] = 0x00000100, mem[0x020EC6F8] = 1;  // (its neighbours)
+    CHECK(!left_handed(a, peek));
+    mem[0x020EC6F4] = 0x40010100;
+    CHECK(left_handed(a, peek) && !left_handed(addresses_for("AZEP", 0), peek));
+    mem[0x020EC754] = 0x40010100;
+    CHECK(left_handed(addresses_for("AZEP", 0), peek) && !left_handed(addresses_for("AZEJ", 0), peek));
+}
+
 static ntr::ObjRect obj(float x, float y, float w, float h, int pal, uint16_t a2) {
     ntr::ObjRect o;
     o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = pal, o.a2 = a2;
@@ -264,6 +303,8 @@ static void test_deck_from_screen() {
     CHECK(deck_from_screen({obj(0, 168, 32, 16, 3, 0x3013), obj(32, 168, 8, 16, 3, 0x301B)}) == 1);
     CHECK(deck_from_screen({obj(-3, 168, 32, 16, 5, 0x5013)}) == 1);  // (the Menu bar sliding open over it)
     CHECK(deck_from_screen({obj(222, 87, 16, 16, 8, 0x810C)}) == 1);  // (the lever, Go)
+    CHECK(deck_from_screen({obj(2, 87, 32, 16, 8, 0x8106)}) == 1);  // (left-handed)
+    CHECK(deck_from_screen({obj(2, 87, 16, 16, 8, 0x8106)}) == 0);
     // (the slate: the Sea Chart button bottom right, nothing at the left)
     CHECK(deck_from_screen({obj(245, 175, 8, 16, 8, 0x810C), obj(213, 159, 32, 32, 8, 0x810E)}) == 0);
     CHECK(deck_from_screen({obj(0, 168, 32, 16, 3, 0x3014)}) == 0);  // (another picture there)
@@ -388,6 +429,7 @@ static void test_has_cannon() {
 
 int main() {
     test_control_at();
+    test_left_handed();
     test_has_cannon();
     test_lever();
     test_lever_gives_up();

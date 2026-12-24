@@ -344,9 +344,10 @@ void set_render_timing(bool on);
 // Widescreen with the HUD at the sides: a cluster at a side edge half way down the touch screen goes to that edge too
 // (a vehicle's controls - Phantom Hourglass's Go / Stop lever; never on foot, where such sprites are the scene's).
 // From the game thread (Host::on_frame), which also draws.
-// `left_column`: the sprites in the left 48 columns too (fishing's gauge), `column_in` DS pixels in from the edge
-// (neither: all of the HUD's left side that far in).
-void set_hud_edge_controls(bool on, bool left_column = false, int column_in = 0);
+// `columns` 1: the sprites in the left 48 columns too (fishing's gauge), `column_in` DS pixels in from the edge
+// (neither: all of the HUD's left side that far in). 2: those in the right 48 columns too, to the right edge (the gauge
+// in a left-handed save).
+void set_hud_edge_controls(bool on, int columns = 0, int column_in = 0);
 // A cutscene's black bars above and below are left out: the scene fills the screens. From the game thread too.
 void set_no_letterbox(bool on);
 // The pause screen's veil (every other row dark) as an even half shade (the GPU renderers). From the game thread too.
