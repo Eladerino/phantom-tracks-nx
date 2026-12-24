@@ -32,7 +32,7 @@ public final class NativeInput {
     public static native void nativeSetMap(int x, int y, int w, int h);
 
     /** How far in from the left the pad's buttons at the upper left reach, in pixels (0: none shown). */
-    public static native void nativeSetLeftClear(int x);
+    public static native void nativeSetLeftClear(int x, int top);
 
     /** The game shows no HUD now (a cutscene): the minimap is not drawn, nor its frame. */
     public static native boolean nativeMapHidden();
