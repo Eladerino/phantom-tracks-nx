@@ -1121,9 +1121,9 @@ final class GameMenu {
                 song.disable("Left and Right pick a song; A plays it and closes the menu. Only while the flute is out: "
                         + "take it out first.");
             // Phantom Zelda (st_zelda.hpp; the ZELDA button on the touch screen): the USA release's only
-            final int zm = eur ? 0 : Math.max(0, Math.min(1, prefs.getInt("zelda_move", 0)));
-            final Item zelda = choiceRow(list, "zelda.move", null, new String[] {"Drawn path (DS)", "Free move"}, zm,
-                    new boolean[] {true, !eur}, i -> {
+            final int zm = eur ? 0 : Math.max(0, Math.min(2, prefs.getInt("zelda_move", 0)));
+            final Item zelda = choiceRow(list, "zelda.move", null,
+                    new String[] {"Drawn path (DS)", "Free move", "Direct"}, zm, new boolean[] {true, !eur, !eur}, i -> {
                         if (eur) return;
                         prefs.edit().putInt("zelda_move", i).apply();
                         NativeInput.nativeSetZeldaMove(i);
