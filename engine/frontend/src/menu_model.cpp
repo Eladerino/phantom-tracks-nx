@@ -176,6 +176,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.applies = Applies::NextLaunch;
         out.push_back(std::move(r));
     }
+    out.push_back(choice(kRowAutosave, "game.autosave", tr("Autosave", "Autoguardado"),
+                         {tr("Off", "No"), "5 min", "10 min", "15 min", "30 min"}, autosave_choice(s.autosave),
+                         tr("Keeps a state by itself after this much play. The last three are in States, apart from your "
+                            "slots and the game's own saves.",
+                            "Guarda un estado solo tras este tiempo de juego. Los tres últimos están en Estados, aparte de "
+                            "tus ranuras y de las partidas del juego.")));
     {
         MenuRow r;
         r.id = kRowClock, r.key = "game.clock", r.label = tr("DS clock", "Reloj de la DS");
@@ -1192,6 +1198,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPadReset: s.buttons = ntr::default_button_map(); break;
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
+        case kRowAutosave: s.autosave = kAutosaveMinutes[std::clamp(c, 0, 4)]; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
         case kRowClock:
             if (c == 0) s.clock = (clock_hour(s) + 23) % 24;

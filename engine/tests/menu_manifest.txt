@@ -5,6 +5,7 @@ ph GAME main game.continue action Continue
 ph GAME main game.report action Report a bug
 ph GAME main game.quit action Quit the game
 ph GAME main game.language choice Language
+ph GAME main game.autosave choice Autosave
 ph GAME main game.clock stepper DS clock
 ph GAME main game.menu_pause toggle Pause in this menu
 ph GAME main game.master_volume choice Master volume
@@ -113,6 +114,7 @@ st GAME main game.continue action Continue
 st GAME main game.report action Report a bug
 st GAME main game.quit action Quit the game
 st GAME main game.language choice Language
+st GAME main game.autosave choice Autosave
 st GAME main game.clock stepper DS clock
 st GAME main game.menu_pause toggle Pause in this menu
 st GAME main game.master_volume choice Master volume
