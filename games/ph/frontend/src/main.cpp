@@ -1888,7 +1888,7 @@ public:
                 }
             }
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
-            s_.cannon_controls = boat_rb.lever ? 1 : 0;
+            s_.cannon_controls = boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0;
             s_.cannon_active = cout.active || wheel_on;  // (at the wheel too the mouse's press on the view is not the stylus)
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
             if (ph::padhooks::debug() && cout.fire_pressed)
@@ -1950,7 +1950,13 @@ public:
             on_boat_ = boat_going_ = false;
         }
         if (free_sea) free_sail(f, boat_on, boat_rb, sea_chart, sea_in, player_touch, touching, tx, ty);
-        else if (free_map_ >= 0) helm_.release(), launch_.cancel(), reverse_.reset(), way_.clear(), free_map_ = -1, free_resume_ = 0, free_auto_ = false;
+        else if (free_map_ >= 0) {
+            if (helm_.engaged() || launch_.busy())
+                std::fprintf(stderr, "sail: ended (at sea %d, wheel %d, setting %d, course %d; frame %llu)\n", int(at_sea),
+                             int(wheel_seen), int(s_.free_sailing.load()), ph::warp::current_course(), (unsigned long long)f);
+            helm_.release(), launch_.cancel(), reverse_.reset(), way_.clear();
+            free_map_ = -1, free_resume_ = 0, free_auto_ = launch_was_ = helm_logged_ = false;
+        }
         ntr::Touch stick_touch;
         if (live && s_.stick_on.load() && !pad_play && !pointing) {  // (a finger on the touch screen comes first; with Button
                                                           // actions the stick is theirs, ph_pad_hooks.cpp)
@@ -2776,12 +2782,25 @@ private:
             }
         }
         const bool was = launch_.busy();
+        const bool asked = was && !launch_was_;
         const ntr::TouchPoint pen =
             launch_.step({deck, chart, lever, ship, helm_.course(), player && !seq_.busy(), water});
         if (pen.on && !touching) touching = true, tx = pen.x, ty = pen.y;
         if (was && !launch_.busy() && ph::padhooks::debug())
             std::fprintf(stderr, "sail: set off %s (lever %d chart %d deck %d, frame %llu)\n", lever ? "yes" : "no",
                          int(lever), int(chart), int(deck), (unsigned long long)f);
+        // (always in the log, a line or two a trip: a ship that stops where its short line ends never got the helm - why)
+        const auto sail_log = [&](const char* what) {
+            std::fprintf(stderr,
+                         "sail: %s (sea %d at %.0f,%.0f; route %d %d/%d; lever %d/%d%s; deck %d chart %d camera %d; touched %d at "
+                         "%d,%d; LT %.2f RT %.2f stick %.2f,%.2f; input %s; frame %llu)\n",
+                         what, sea, double(ship.x), double(ship.y), int(route.ok), route.next, route.last, int(rb.lever),
+                         int(rb.going), rb.left ? " left" : "", int(deck), int(chart), int(cam_ok), int(player), tx, ty,
+                         double(vraw_.lt), double(vraw_.rt), double(vraw_.lx), double(vraw_.ly),
+                         ntr::input_mode_name(last_input_mode_), (unsigned long long)f);
+        };
+        if (asked) sail_log("setting off");
+        if (was && !launch_.busy()) sail_log(lever ? "set off, the helm takes over" : "setting off FAILED");
         if (launch_.started()) {
             if (way_.empty()) helm_.engage();
             else free_auto_ = ph::sailing::write_route(route, way_.data(), int(way_.size()), poke);
@@ -2809,6 +2828,10 @@ private:
         const ph::sailing::Helm::Out out = helm_.step(
             {lever && route.ok, back.move ? 0 : in.steer_x, back.move ? 0 : in.steer_y, ship, view, in.cam_dx != 0 || in.cam_dy != 0, free_auto_});
         if (helm_.engaged()) free_auto_ = false;
+        launch_was_ = launch_.busy();
+        // (not while it backs up: there the helm comes and goes with the stick)
+        if (!back.move && helm_.engaged() != helm_logged_)
+            helm_logged_ = helm_.engaged(), sail_log(helm_logged_ ? "helm on" : "helm off");
         if (out.steer) ph::sailing::write_route(route, out.route, ph::sailing::Helm::kPoints, poke);
         if (out.turn_view && cam_ok) ph::sailing::turn_camera(cam, out.view, peek, poke);
         if (ph::padhooks::debug() && f % 15 == 0)
@@ -4237,6 +4260,7 @@ private:
     int free_resume_ = 0;   // frames left to sail on after changing seas
     bool free_rt_ = false;  // RT was down (the chart: set off)
     bool free_auto_ = false;  // the autopilot's route is under way
+    bool launch_was_ = false, helm_logged_ = false;  // as the log last had them (free_sail)
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
     bool cannon_shown_ = false;
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;
@@ -7437,7 +7461,7 @@ int main(int argc, char** argv) {
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
             const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0);
+            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
             if (single_now && !control) {
                 int x = 0, y = 0;
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);
