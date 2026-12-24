@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -180,6 +181,10 @@ public:
     // The save state asked for with Runtime::request_save_state (empty: the game gave no moment to take it, see
     // there). Called on the game thread.
     virtual void on_state_saved(std::vector<uint8_t> state) {}
+    // Asked as a state is taken: may its packing (a good 10 ms) be done later, on another thread? Then on_state_taken gets
+    // it in place of on_state_saved; the call it is given packs it, once, on any thread, the game running on meanwhile.
+    virtual bool pack_state_later() { return false; }
+    virtual void on_state_taken(std::function<std::vector<uint8_t>()> pack) { on_state_saved(pack()); }
     // The state given to Runtime::request_load_state was loaded, or not (`error` says why; the game then goes on as
     // it was). Called on the game thread.
     virtual void on_state_loaded(bool ok, const std::string& error) {}
@@ -344,6 +349,10 @@ void set_render_timing(bool on);
 void set_hud_edge_controls(bool on, bool left_column = false, int column_in = 0);
 // A cutscene's black bars above and below are left out: the scene fills the screens. From the game thread too.
 void set_no_letterbox(bool on);
+// The pause screen's veil (every other row dark) as an even half shade (the GPU renderers). From the game thread too.
+void set_even_veil(bool on);
+// A bar as wide as the DS screen (the Items and Menu bars) spans the wide picture (wide_bar.hpp). From there too.
+void set_full_bars(bool on);
 bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);

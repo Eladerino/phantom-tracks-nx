@@ -163,11 +163,12 @@ Save states and the in-game save: a save state holds the game's save as it was w
   | USA, D-pad patch (PT-BR) | `2e61c66d449c64e4d79a4b8694712803f45878c1` |
   | USA, Button controls patch | `8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e` |
   | Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
+  | Europe (Wii U) | `54741ac9ee867ec5022196d09e21d1ead8ccdadb` |
   | Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
 
   A clean dump is the one to use: the D-pad patch's controls are built in. The USA D-pad patch plays as a clean dump
   (Button actions take over from the patch's code); the other patched dumps still work, with the patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
-  (reports welcome).
+  (reports welcome). The Wii U dump, whose secure area is still encrypted, plays as it is.
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
 - For Android: an Android 8+ arm64 phone (OpenGL ES 3.2 for the GPU renderer) and a USB cable.
 
@@ -193,6 +194,11 @@ See [the complete build guide](scripts/README.md) for setup, packaging, ROM sele
 
 **PC:** mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
 M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "DS lid: Close and open" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes the lid for a second by itself once the chart is in view, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
+
+**VSync** (menu, Graphics; PC, off by default) makes each picture wait for the monitor, so none is torn; it adds a little lag. It does nothing on a monitor slower than 60 Hz or while fast-forwarding, and with a 3D frame rate above the monitor's only the pictures the monitor can show are drawn. `--vsync` / `--no-vsync` set it for a start.
+
+**Autosave** (menu, Game; off by default) keeps a state by itself every 5, 10, 15 or 30 minutes of play. Only play counts: not a pause, a menu, a cutscene, or the game left alone. The last three are in the States tab after your slots (`states/autosave-1..3`); they can be loaded, and never touch your slots, Continue or the game's own saves.
+
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
 **Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.

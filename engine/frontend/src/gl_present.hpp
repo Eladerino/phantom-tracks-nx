@@ -35,6 +35,10 @@ public:
     bool acquire();
     // Rebuild the presenter after Android replaces or loses its EGL context.
     bool recover(std::string& error);
+    // The swap waits for the monitor's refresh (vsync.hpp), from the next picture on; a new context starts without. On
+    // this thread, with the context current. vsync(): it does wait (the driver took it).
+    void set_vsync(bool on);
+    bool vsync() const { return vsync_; }
     bool can_display(const ntr::Frame& frame) const;
 
     // One displayed frame: begin, draw, end (shows it).
@@ -65,6 +69,15 @@ public:
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // The same picture as a framed panel (LinkFarore's single.c, framed): rounded corners, a dark rim, a soft shadow, at
+    // `alpha`; `unit` the window's height, which the rim and the corners are sized by. No screen filter on it.
+    void framed_screen(const ntr::Frame& frame, int layer, const Rect& where, float unit, float alpha, bool wide = false,
+                       bool held = false, float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // The same picture's middle in a round glass of `where`'s height (his single.c: Crayk's eye), rim and shadow with it.
+    void round_glass(const ntr::Frame& frame, int layer, const Rect& where, float unit, bool wide, bool held);
+    // The same picture out of focus and darkened to `light` (0..1), over all of `where`, behind a panel (his
+    // backdrop_blur: 32 x 24 samples spread out). Black with the software renderer.
+    void backdrop(const ntr::Frame& frame, int layer, const Rect& where, float light, bool wide = false, bool held = false);
     // Over a wide picture just drawn by screen() (`held` as there): a scene the game builds only `half` DS pixels each side
     // of the middle leaves the bare backdrop beyond it. There the scene's own edge is carried on, toward `deep`; whatever
     // else is drawn there (the HUD) stays.
@@ -94,7 +107,8 @@ public:
     void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0,
                       const Rect* clip = nullptr);
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
-    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
+    // `box` not 0: dark letters in a pale box, its foot at that share of `where`'s height (negative: its top).
+    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui, float box = 0);
     void fill(const Rect& where, uint32_t argb);
     // A soft drop shadow around `box`, fading out over `reach` pixels.
     void soft_shadow(const Rect& box, float reach, uint32_t argb);
@@ -201,13 +215,18 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_GLContext context_ = nullptr;
     std::string version_;
-    static constexpr int kThumbLayers = 24;
+    static constexpr int kThumbLayers = 30;  // (12 slots and 3 autosaves)
     static constexpr int kHdAtlasSize = 1024;
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
     // hold_wide(): each screen's last wide picture, a one-layer texture each (an Adreno 710 driver copies nothing into
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
     int held_w_ = 0, held_h_ = 0;
+    static constexpr int kBlurSteps = 4;
+    unsigned blur_tex_[kBlurSteps] = {};  // backdrop()'s, each half the one before
+    struct {
+        float radius = 0, alpha = 0;
+    } round_;  // (framed_screen: the next screen() with rounded corners at this alpha)
     unsigned kept_tex_ = 0;  // keep_screen()'s copy
     int kept_w_ = 0, kept_h_ = 0;
     float hd_atlas_px_ = 0.0f;
@@ -253,6 +272,7 @@ private:
     FilterProgram filter_programs_[kScreenFilterCount]{};
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
+    bool vsync_asked_ = false, vsync_ = false;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)
 };
 
