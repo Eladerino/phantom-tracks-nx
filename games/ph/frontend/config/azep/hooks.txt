@@ -35,6 +35,7 @@ ov005 0210eedc at      ph_rub_frozen    =e1d602f4  # ldrsh r0, [r6, #0x24] (its 
 ov000 020b7998 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
 ov000 020b049c instead ph_pad_throw             # PlayerControl::func_ov000_020b049c (is what he carries thrown, and where to?)
 ov000 020b05e8 instead ph_pad_put               # PlayerControl::func_ov000_020b05e8 (is it put down, and where?)
+ov000 020ab9b8 before  ph_pad_release           # LinkStateInteract::func_ov00_020ab9b8 (what he throws leaves his hands: does it go in its place?)
 ov000 020b13c4 instead ph_pad_post              # PlayerControl::func_ov00_020b13c4 (on a post: is the stylus held away, to hop down?)
 main  0203a4b8 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
 ov039 02182284 before  ph_rub_clash             # GOCT (Bellum on the Ghost Ship's deck): the RUB! clash, each tick

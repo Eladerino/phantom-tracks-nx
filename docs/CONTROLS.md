@@ -76,6 +76,7 @@ keys.
 | A | What the action prompt says: talk, look, pick up, throw, climb, or attack in front. Also the next page of dialogue |
 | A + direction | The same when there is something to act on that way; else, or with an enemy near, roll that way |
 | A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B drops it at his feet (a pot breaks, as it does with the stylus) |
+| A, carrying a Force Gem or the Boss Key (Phantom Hourglass) | Near a free pedestal, or the lock, it goes in, whichever side Link is on. The action prompt says Place there. With two in reach, the one he faces or the stick points at. With the pointer or a finger, tap the pedestal |
 | B | Sword swing (wide slash in Phantom Hourglass) |
 | B + direction | The other swing (long slash in Phantom Hourglass) |
 | X, or Y + B | Spin attack |
