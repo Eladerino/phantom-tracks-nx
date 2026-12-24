@@ -470,7 +470,18 @@ int a_tap(NtrCpu* c) {
         int tx = 0, ty = 0;
         // (down: a tap by his feet, which drops it just in front of him; the game has nothing gentler, a pot breaks)
         if (g_act_drop == kB) tx = x + int(g_act_way_x * 12.0f), ty = y + int(g_act_way_y * 12.0f), aimed = true;
-        if (g_act_drop == kA) st::throw_tap_point(x, y, g_act_way_x, g_act_way_y, tx, ty), aimed = true;
+        if (g_act_drop == kA) {
+            // (the Boss Key by its door: on the lock, and Link walks up and puts it in, from any side of it)
+            const float look = std::atan2(g_act_way_x, g_act_way_y) + float(camera_yaw(c, camera)) / kTurn;
+            const auto q12 = [](float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); };
+            st::prompt::Place at;
+            const bool placed = st::prompt::place_by(peek, held, look, at) &&
+                                project_point(c, camera, saved, q12(at.x), q12(at.y + at.lock), q12(at.z), tx, ty) &&
+                                st::tap_clear(tx, ty);
+            if (!placed) st::throw_tap_point(x, y, g_act_way_x, g_act_way_y, tx, ty);
+            if (placed && g_debug) std::fprintf(stderr, "pad: onto its lock\n");
+            aimed = true;
+        }
         if (g_debug) std::fprintf(stderr, "pad: link %d,%d -> touch %d,%d\n", x, y, tx, ty);
         if (aimed) x = tx, y = ty;
     }

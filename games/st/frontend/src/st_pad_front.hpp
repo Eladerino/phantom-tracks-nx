@@ -24,14 +24,14 @@ inline void front_tap_offset(uint32_t screen_angle, int& dx, int& dy) {
 // (LinkFarore, ST-PC-Recomp, throw_tap, measured on a rock: 1.22 units for 48 pixels sideways, 1.50 from 64 on). So 80
 // pixels from him (lx, ly) that way (ux, uy: a unit long, y down), stepped back while that is off the touch screen or in
 // one of its corners, where the game's buttons are.
+inline bool tap_clear(int x, int y) {
+    if (x < 8 || x > 247 || y < 8 || y > 183) return false;
+    return !((x < 44 || x > 211) && (y < 40 || y > 163));
+}
 inline void throw_tap_point(int lx, int ly, float ux, float uy, int& tx, int& ty) {
-    const auto clear = [](int x, int y) {
-        if (x < 8 || x > 247 || y < 8 || y > 183) return false;
-        return !((x < 44 || x > 211) && (y < 40 || y > 163));
-    };
     for (int d = 80;; d -= 8) {
         tx = lx + int(std::lround(ux * float(d))), ty = ly + int(std::lround(uy * float(d)));
-        if (clear(tx, ty)) return;
+        if (tap_clear(tx, ty)) return;
         if (d <= 24) return void((tx = std::clamp(tx, 0, 255), ty = std::clamp(ty, 0, 191)));
     }
 }
