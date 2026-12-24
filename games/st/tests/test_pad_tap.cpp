@@ -240,6 +240,46 @@ static Pressed walk_and_press(int updates = 65, uint32_t turned = kDown, int tur
     }
     return p;
 }
+// A second stroke or roll pressed during the first is kept until the game takes it.
+static void test_kept() {
+    // B again so many updates after the first (an update is two frames): both strokes come, the second no sooner than the
+    // game can chain it.
+    for (const int later : {2, 5, 9}) {
+        start(), rest(20);
+        buttons(kB, kB);
+        CHECK(slashes());
+        int second = -1, count = 0;
+        for (int i = 1; i < 25; i++) {
+            buttons(i == later ? kB : 0u, i == later ? kB : 0u);
+            if (slashes()) second = i, count++;
+        }
+        CHECK(count == 1 && second >= 7 && second <= 9);
+    }
+    // A near the end of a roll: the next begins when it is over. Early in it: nothing, as ever.
+    for (const int later : {16, 13}) {
+        start(), rest(20);
+        for (int i = 0; i < 10; i++) {
+            buttons(kDown, 0), update();
+            CHECK(!rolls());
+        }
+        buttons(kDown | kA, kA);
+        CHECK(rolls());
+        int first = -1, count = 0;
+        for (int i = 1; i < 40; i++) {
+            buttons(kDown | (i == later ? kA : 0u), i == later ? kA : 0u);
+            if (rolls()) first = first < 0 ? i : first, count++;
+        }
+        CHECK(count == 1 && first == 19);
+    }
+    // (the stick let go meanwhile: no roll)
+    start(), rest(20);
+    buttons(kDown | kA, kA);
+    CHECK(rolls());
+    for (int i = 1; i < 40; i++) {
+        buttons((i <= 16 ? kDown : 0u) | (i == 16 ? kA : 0u), i == 16 ? kA : 0u);
+        CHECK(!rolls());
+    }
+}
 static void test_walking() {
     addrs.pad_move_ret = 0x4000;
     start();
@@ -380,6 +420,7 @@ int main() {
     buttons(kA | kDown, kA);
     CHECK(!update().down);
     test_walking();
+    test_kept();
 
     // An enemy alone: the pad's own aim, on its middle. In front of him it keeps A from a pot off to his side; a pot
     // in front of him is lifted with the enemy past it.

@@ -114,6 +114,7 @@ struct Frame {
     bool walks = false, rolls = false, tap = false;
     int x = 0, y = 0;
 };
+static bool asks_roll = true;  // (the game does not ask for a roll in the middle of one)
 static Frame frame(uint32_t held, uint32_t pressed, float sx, float sy, bool control = true) {
     static uint8_t* pages[1 << 20] = {};
     Frame out;
@@ -130,7 +131,7 @@ static Frame frame(uint32_t held, uint32_t pressed, float sx, float sy, bool con
     NtrCpu c = cpu();
     c.r[1] = 0, ph_pad_interact(&c);
     c = cpu(), wr(kPlayer + 0x58, 0, 4), ph_pad_move(&c), out.walks = rd(kPlayer + 0x58, 4) != 0;
-    c = cpu(), ph_pad_roll(&c), out.rolls = c.r[0] == 1;
+    if (asks_roll) c = cpu(), ph_pad_roll(&c), out.rolls = c.r[0] == 1;
     return out;
 }
 // The stick held down the screen for a while, then A too: the frame it rolls on or taps on (-1: not), where, and the frame
@@ -270,6 +271,54 @@ static void test_carrying() {
     padhooks::set_active(true);
 }
 
+// Link in this state of his seven (3 follow, with what he does there: 10 on a post; 4 roll).
+static void link_is(uint32_t state, uint32_t does = 0) {
+    for (uint32_t i = 0; i < 7; i++) wr(0x02300100 + 4 * i, 0x02300000 + 0x10 * i, 4);
+    wr(prompt::kLinkState, 0x02300000 + 0x10 * state, 4), wr(0x02300000 + 0x10 * state + 4, does, 4);
+}
+static bool slashes() {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[5] = 0x02371000;
+    return ph_pad_slash(&c) == 1;
+}
+// A press during a roll or a stroke: kept 14 frames; anywhere else, 3.
+static void test_kept() {
+    for (const int later : {2, 5, 12, 16}) {
+        for (const bool rolling : {true, false}) {
+            for (const bool b : {false, true}) {
+                start(), link_is(rolling ? 4 : 0);
+                for (int i = 0; i < 40; i++) frame(0, 0, 0, 1);
+                asks_roll = false;
+                frame(b ? ntr::KeyB : ntr::KeyA, b ? ntr::KeyB : ntr::KeyA, 0, 1);
+                for (int i = 1; i < later; i++) frame(0, 0, 0, 1);
+                asks_roll = true, link_is(0);
+                const bool acts = b ? (frame(0, 0, 0, 1), slashes()) : frame(0, 0, 0, 1).rolls;
+                CHECK(acts == (later <= (rolling ? 12 : 2)));
+                CHECK(!frame(0, 0, 0, 1).rolls && !slashes());  // (once)
+            }
+        }
+    }
+    // A roll kept is no roll once the stick is let go, nor after a message.
+    for (const bool message : {false, true}) {
+        start(), link_is(4);
+        for (int i = 0; i < 40; i++) frame(0, 0, 0, 1);
+        asks_roll = false, frame(ntr::KeyA, ntr::KeyA, 0, 1), asks_roll = true;
+        for (int i = 0; i < 6; i++) message ? frame(0, 0, 0, 1, false) : (link_is(0), frame(0, 0, 0, 0));
+        link_is(0);
+        CHECK(!frame(0, 0, 0, message ? 1.0f : 0.0f).rolls);
+    }
+    // A second stroke during the first.
+    start(), link_is(0);
+    for (int i = 0; i < 40; i++) frame(0, 0, 0, 0);
+    frame(ntr::KeyB, ntr::KeyB, 0, 0);
+    CHECK(slashes());
+    for (int i = 0; i < 6; i++) frame(0, 0, 0, 0);
+    frame(ntr::KeyB, ntr::KeyB, 0, 0);
+    for (int i = 0; i < 9; i++) frame(0, 0, 0, 0);
+    CHECK(slashes() && !slashes());
+}
 // The stick's speed: the game's own rule for a touch just begun (its square, less 1) on the distance asked.
 static void test_speed() {
     const auto speed = [](float tilt) {
@@ -288,6 +337,7 @@ int main() {
     test_walking();
     test_carrying();
     test_speed();
+    test_kept();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);

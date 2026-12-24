@@ -80,9 +80,19 @@ bool pad_way(uint32_t held, float& x, float& y) {
 // and not taken by this hook yet. (Phantom Hourglass's ph_pad_hooks.cpp)
 enum Site { kSlash, kTap, kSites };
 uint64_t g_taken[kSites][16] = {};
+// A stroke or a roll pressed while Link is still in the last one is kept until he can (kKept frames; Phantom Hourglass's
+// ph_pad_hooks.cpp says why only then). kRollLast: a roll, after which the next one goes its full way (measured).
+// kChain: a stroke hears of the next from here on; before, the game asks and forgets.
+constexpr uint64_t kKept = 14, kStroke = 24, kChain = 13, kRollLast = 38;
+uint64_t g_kept_b = 0;         // the press of B kept (its frame)
+uint64_t g_slash_frame = 0;    // when a stroke was last taken
+uint64_t g_roll_frame = 0;     // when A last began a roll
+uint64_t g_roll_next = 0;      // ... and is to begin another (0: not)
+uint64_t g_roll_heard = 0;     // the last frame st_pad_roll ran: Link the player's
 bool take(Site site, uint32_t buttons) {
     for (int b = 0; b < 16; b++) {
-        if (!(buttons & (1u << b)) || !g_pressed_at[b] || g_frame - g_pressed_at[b] > 3) continue;
+        const uint64_t kept = site == kSlash && g_kept_b == g_pressed_at[b] ? kKept : 3;
+        if (!(buttons & (1u << b)) || !g_pressed_at[b] || g_frame - g_pressed_at[b] > kept) continue;
         if (g_taken[site][b] == g_pressed_at[b]) continue;
         g_taken[site][b] = g_pressed_at[b];
         return true;
@@ -140,6 +150,8 @@ void set_buttons(uint32_t held, uint32_t pressed) {
     }
     for (int b = 0; b < 16; b++)
         if (pressed & (1u << b)) g_pressed_at[b] = g_frame;
+    if ((pressed & kB) && ((g_slash_frame && g_frame - g_slash_frame <= kStroke) || (g_roll_frame && g_frame - g_roll_frame < kRollLast)))
+        g_kept_b = g_frame;
 }
 uint32_t pad_held() { return g_held; }
 bool stick_waits() { return g_act.on(); }
@@ -215,7 +227,8 @@ extern "C" int st_pad_action(NtrCpu* c) {
         const int32_t t = int16_t(ntr_rd16(c, s + 0x70)), u = int16_t(ntr_rd16(c, s + 0x54));
         if (t > 0 && t <= u && u < t + 15) r = 1;
     }
-    if (!g_carrying && take(kSlash, kB)) c->r[4] = (g_held & kDirs) ? 3 : 2;
+    const bool early = g_kept_b && g_kept_b == g_pressed_at[1] && g_slash_frame && g_frame - g_slash_frame < kChain;
+    if (!g_carrying && !early && take(kSlash, kB)) c->r[4] = (g_held & kDirs) ? 3 : 2, g_slash_frame = g_frame, g_kept_b = 0;
     c->r[0] = r;
     return 1;
 }
@@ -518,7 +531,18 @@ extern "C" int st_pad_a_tap(NtrCpu* c) {
 // strh r12, [r7, #0x4C] runs instead.
 extern "C" int st_pad_roll(NtrCpu* c) {
     const uint32_t h = g_held;
-    if (g_active && (h & kA) && (h & kDirs) && !g_act_press) {
+    if (g_frame - g_roll_heard > 6) g_roll_next = 0;  // (a message or a scene in between)
+    g_roll_heard = g_frame;
+    const auto since = [](uint64_t from) { return from ? g_frame - from : ~0ull; };
+    const bool rolling = since(g_roll_frame) < kRollLast;
+    // (A pressed near the end of a roll: the next waits for it to be over; from here the game would make it half a one)
+    const uint64_t a = g_pressed_at[0];
+    if (rolling && a > g_roll_frame && g_frame - a <= 2 && g_roll_frame + kRollLast - a <= kKept) g_roll_next = g_roll_frame + kRollLast;
+    if (!(h & kDirs) || g_act_press || !g_active) g_roll_next = 0;
+    const bool next = g_roll_next && g_frame >= g_roll_next;
+    if (g_active && ((h & kA) || next) && (h & kDirs) && !g_act_press && !(g_roll_next && !next)) {
+        if (!rolling) g_roll_frame = g_frame;
+        if (next) g_roll_next = 0;
         c->r[12] |= 2;
         ntr_wr32(c, c->r[7] + 0x1C, 0);
     }

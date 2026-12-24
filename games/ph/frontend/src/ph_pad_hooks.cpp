@@ -143,9 +143,18 @@ uint64_t g_seller_frame = 0;
 // and not taken by this hook yet.
 enum Site { kSlash, kRoll, kInteract, kDialog, kLetGo, kSites };
 uint64_t g_taken[kSites][16] = {};
+// A sword stroke or a roll pressed while Link is still in the last one is kept until he can (kKept frames, as PR 234 did):
+// the game asks for the next only near the end. Only those: anywhere else an old press would act late, or twice.
+constexpr uint64_t kPressed = 3, kKept = 14, kStroke = 24;
+uint64_t g_kept[16] = {};     // the press kept (its frame)
+uint64_t g_slash_frame = 0;   // when a stroke was last taken
+uint64_t g_control_frame = 0; // the last frame Link was the player's
+uint64_t window(Site site, int b) {
+    return (site == kSlash || site == kRoll) && g_kept[b] && g_kept[b] == g_pressed_at[b] ? kKept : kPressed;
+}
 bool take(Site site, uint32_t buttons) {
     for (int b = 0; b < 16; b++) {
-        if (!(buttons & (1u << b)) || !g_pressed_at[b] || g_frame - g_pressed_at[b] > 3) continue;
+        if (!(buttons & (1u << b)) || !g_pressed_at[b] || g_frame - g_pressed_at[b] > window(site, b)) continue;
         if (g_taken[site][b] == g_pressed_at[b]) continue;
         g_taken[site][b] = g_pressed_at[b];
         return true;
@@ -156,9 +165,23 @@ bool take(Site site, uint32_t buttons) {
 // Whether that hook has such a press to take, left for another.
 bool pressed_for(Site site, uint32_t buttons) {
     for (int b = 0; b < 16; b++)
-        if ((buttons & (1u << b)) && g_pressed_at[b] && g_frame - g_pressed_at[b] <= 3 && g_taken[site][b] != g_pressed_at[b])
+        if ((buttons & (1u << b)) && g_pressed_at[b] && g_frame - g_pressed_at[b] <= window(site, b) && g_taken[site][b] != g_pressed_at[b])
             return true;
     return false;
+}
+
+// Each frame Link is the player's: which presses to keep. `rolling`: he is in a roll.
+void keep_presses(bool rolling) {
+    if (g_frame - g_control_frame > 4) std::memset(g_kept, 0, sizeof g_kept);  // (a message or a scene in between)
+    g_control_frame = g_frame;
+    const bool stroke = g_slash_frame && g_frame - g_slash_frame <= kStroke;
+    for (const int b : {0, 1}) {  // (A, B)
+        const uint64_t at = g_pressed_at[b];
+        if (!at) continue;
+        if (g_frame - at <= 1 && (rolling || stroke)) g_kept[b] = at;
+        for (const Site other : {kInteract, kDialog, kLetGo})  // (it did something else)
+            if (g_taken[other][b] == at) g_kept[b] = 0;
+    }
 }
 
 // The D-pad's way as the game's angle (0 down, 0x4000 right, 0x8000 up, 0xC000 left); -1: none.
@@ -424,6 +447,7 @@ extern "C" int ph_pad_move(NtrCpu* c) {
 // The sword: where the game finds no stroke of the stylus, B is one - a wide slash, or with the D-pad a long one.
 extern "C" int ph_pad_slash(NtrCpu* c) {
     if (!g_active || !take(kSlash, ntr::KeyB)) return 0;  // (0: "mov r0, #0", no stroke)
+    g_slash_frame = g_frame;
     const uint32_t kind = (g_held & kDpad) ? 3 : 2;
     ntr_wr32(c, R(5), kind);  // *pCardinal
     R(0) = 1;
@@ -514,6 +538,7 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     }
     if (drop_asked(c)) return 1;
     const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+    keep_presses(ph::prompt::link_state(peek) == 4);
     const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
     // The way A looks for something: the way he faces, or with the stick pushed the way it points.
     double look = double(ntr_rd16(c, kPlayerAngle));
@@ -527,7 +552,7 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
         due = g_act.tap_due(g_frame);
     }
     if (const int way = pad_angle(); way >= 0 && !due) {
-        if (!pressed_for(kInteract, ntr::KeyA) || (g_held & ntr::KeySelect)) return 1;
+        if ((!pressed_for(kInteract, ntr::KeyA) && !(g_kept[0] && pressed_for(kRoll, ntr::KeyA))) || (g_held & ntr::KeySelect)) return 1;
         look = double((way + camera_angle(c)) & 0xFFFF);
         if (ph::prompt::enemy_near(peek, world(0), world(4), world(8))) return 1;
         const auto t = ph::prompt::choose(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, world(0), world(4), world(8),
