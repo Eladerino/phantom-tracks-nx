@@ -96,7 +96,9 @@ bool in_phantom(const Mem& m);
 // - "Hit": a crystal switch not yet struck (map object SWHT, +0x16 0), in a Phantom with a sword (the plain, Torch and
 //   Warp Phantoms, or one of unknown kind): she walks over and strikes it;
 // - "Talk": another Phantom that is shown (actors PHTM, PMTB, PMTC, PMTD), in any Phantom but a Wrecker, which can't
-//   talk: she walks over and talks to it (she distracts it; some give hints).
+//   talk: she walks over and talks to it (she distracts it; some give hints);
+// - "Lift": the Tower's big key (actor KEYT), which shocks Link; "Place": its closed door (map object DRTK, +0x16 0)
+//   while she carries it, and nothing else then.
 // `verb`: the first target's word (null: none).
 struct Target {
     float x = 0, y = 0, z = 0;
@@ -104,6 +106,8 @@ struct Target {
 };
 constexpr int kMaxTargets = 32;
 int line_targets(const Mem& m, uint32_t kind, Target* out, const char** verb);
+// The Tower's big key: she carries it (not one of the hands that steal it).
+bool carries_key(const Mem& m);
 
 // The camera: the action prompt's (st_prompt.hpp: NNS_G3dGlb's, else the copy Link's control saw), and whether there
 // is one (none: the identity a screen-space pass left, and no copy).

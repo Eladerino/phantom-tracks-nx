@@ -2824,6 +2824,8 @@ private:
                                : o.marker.kind == Kind::Door    ? "Grab"
                                : o.marker.kind == Kind::Switch  ? "Hit"
                                : o.marker.kind == Kind::Phantom ? "Talk"
+                               : o.marker.kind == Kind::Key     ? "Lift"
+                               : o.marker.kind == Kind::Lock    ? "Place"
                                                                 : "Attack";
             if (seen) {
                 draw_label(bottom, extra, std::clamp(o.marker.sx, left + 26.0f, right - 26.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);

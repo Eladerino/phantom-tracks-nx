@@ -358,6 +358,20 @@ int main() {
         CHECK(words(r, PHTM) == "Hit Talk");
         CHECK(words(r, fcc('P', 'M', 'T', 'C')) == "Warp Hit Talk");
     }
+    // The Tower's big key: "Lift" on it, "Place" on its closed door once she carries it.
+    {
+        const uint32_t PHTM = fcc('P', 'H', 'T', 'M'), KEYT = fcc('K', 'E', 'Y', 'T'), DRTK = fcc('D', 'R', 'T', 'K');
+        for (const bool held : {false, true})
+            for (const int state : {0, 5}) {
+                Ram r;
+                world(r);
+                float hx, hy, hz;
+                CHECK(z::her_world(r.mem(), hx, hy, hz));
+                actor(r, 1, KEYT, held ? hx : -3, held ? hy + 1.3f : 0, held ? hz : 2, held ? 0x103 : 3);
+                mapobj(r, 0, DRTK, 2, 0, 1, state);
+                CHECK(words(r, PHTM) == (!held ? "Lift" : state == 0 ? "Place" : ""));
+            }
+    }
     // The Tower's two-ringed doors: "Grab" on a free ring (+0x16 0), only when there is no Warp eye or torch.
     {
         Ram r;

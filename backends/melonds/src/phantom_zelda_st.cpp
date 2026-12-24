@@ -131,11 +131,22 @@ void PhantomAdapter::targets(const Context& c, std::vector<Target>& out) {
         }
         out.push_back(t);
     };
+    if (carries_key(m_)) {  // (...and takes it to its door: nothing else is of use with it in her hands)
+        each(m_, kMapObjs, 0x3C, 0x10, [&](uint32_t a, uint32_t id) {
+            if (id == fcc('D', 'R', 'T', 'K') && int16_t(m_.r16(a + 0x16)) == 0 && (m_.r16(a + 0x1C) & 1))
+                add(a, kObjectRef, PhantomTargetKind::Lock, 0.4f);
+        });
+        return;
+    }
     each(m_, kActors, 0x90, 0x20, [&](uint32_t a, uint32_t id) {
         const uint32_t fl = m_.r32(a + 0x58);
         if ((fl & 3) != 3) return;  // (alive and shown: not the Phantom she is in)
         if (id == fcc('P', 'H', 'E', 'Y')) {
             if (c.form == PhantomForm::Warp && eye_open(m_, a)) add(a, kActorRef, PhantomTargetKind::Eye, 0.5f);
+            return;
+        }
+        if (id == fcc('K', 'E', 'Y', 'T')) {  // (the Tower's big key: she lifts it)
+            if (!(fl & 0x100)) add(a, kActorRef, PhantomTargetKind::Key, 0.5f);
             return;
         }
         if (form_of(id) != PhantomForm::None) add(a, kActorRef, PhantomTargetKind::Phantom, 1.0f);
