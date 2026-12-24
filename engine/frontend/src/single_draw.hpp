@@ -628,7 +628,7 @@ public:
         HeldScreens2D::Picture& p = held_.at(1, 0);
         if (p.width <= 0 || r.w <= 0) return;
         const float width = 256.0f + 2.0f * float(f.wide_extra), side = (width - float(p.width)) * 0.5f / width;
-        const float fade = master_fade(f, 0);
+        const float fade = screen_fade(f, 1);
         gl.image(2, p.dirty ? p.px.data() : nullptr, p.width, 192,
                  {r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h}, smooth, std::clamp(fade, 0.0f, 1.0f));
         p.dirty = false;
@@ -681,9 +681,9 @@ public:
                 }
             }
         }
-        // (the layer renders are made before the screens' fade, MASTER_BRIGHT: faded here as the DS screen would be)
+        // (the layer renders are made before the screens' fade, MASTER_BRIGHT: faded here as the DS screen would be.)
         bool white = false;
-        const float fade = master_fade(f, 0, &white);
+        const float fade = screen_fade(f, seam_view().k, &white);
         if (fade < 1.0f)
             gl.fill(s.picture, (uint32_t(std::clamp(1.0f - fade, 0.0f, 1.0f) * 255.0f) << 24) |
                                    (white ? 0xFFFFFFu : 0u));
@@ -699,7 +699,7 @@ public:
         gl.fill(p, 0xFF000000u);
         gl.layer(f, i3d, p, smooth, true);
         bool white = false;
-        const float fade = master_fade(f, 0, &white);
+        const float fade = screen_fade(f, seam_view().k, &white);
         if (fade < 1.0f)
             gl.fill(p, (uint32_t(std::clamp(1.0f - fade, 0.0f, 1.0f) * 255.0f) << 24) | (white ? 0xFFFFFFu : 0u));
         return true;
