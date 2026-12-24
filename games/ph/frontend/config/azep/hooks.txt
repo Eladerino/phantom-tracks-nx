@@ -30,6 +30,8 @@ ov000 020b7a10 at      ph_pad_move              # PlayerControl::func_ov000_020b
 ov000 020b0dd4 at      ph_pad_slash             # PlayerControl::func_ov00_020b0b0c: mov r0, #0 (no sword stroke)
 ov000 020a94e0 at      ph_pad_spin              # TouchGesture::Update: strb r1, [r0, #4] (the circle)
 ov000 020aec64 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
+# Link frozen (LinkStateDamage::vfunc_1c, the same function 0x80 further on than in the USA's overlay).
+ov005 0210eedc at      ph_rub_frozen    =e1d602f4  # ldrsh r0, [r6, #0x24] (its ticks frozen)
 ov000 020b7998 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
 ov000 020b049c instead ph_pad_throw             # PlayerControl::func_ov000_020b049c (is what he carries thrown, and where to?)
 ov000 020b05e8 instead ph_pad_put               # PlayerControl::func_ov000_020b05e8 (is it put down, and where?)

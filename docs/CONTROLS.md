@@ -106,7 +106,7 @@ D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arro
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
-something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes (frozen: USA only there).
+something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.
 
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
 Free camera (off by default, USA only) puts the camera on the right stick on land: all the way round on the

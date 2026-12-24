@@ -80,7 +80,7 @@ bool holding_lever();
 // the buttons' hooks are on or not. Both releases.
 bool rub_clash();
 // Link is frozen and rubbing gets free: LinkStateDamage's frozen branch ran in the last ticks, rubbed or not
-// (ph_rub_frozen). USA only: Europe's hooks record no such site. Kept apart from rub_clash():
+// (ph_rub_frozen). Kept apart from rub_clash():
 // the clash's other readers (the pointer staying away, the walking stylus) must not change while frozen.
 bool frozen();
 
@@ -166,7 +166,7 @@ extern "C" int ph_pad_post(NtrCpu* c);
 extern "C" int ph_pad_put(NtrCpu* c);       // PlayerControl::func_020b05e8 (instead): is it put down, and where?
 extern "C" int ph_pad_dialog(NtrCpu* c);    // UnkStruct_020397f8::vfunc_44: ldrh r1, [r0, #0x34] (a message)
 extern "C" void ph_rub_clash(NtrCpu* c);    // a RUB! clash's state (before): it counts the stylus's turns, each tick
-extern "C" int ph_rub_frozen(NtrCpu* c);    // LinkStateDamage's frozen branch (at, USA): its start, each tick
+extern "C" int ph_rub_frozen(NtrCpu* c);    // LinkStateDamage's frozen branch (at): its start, each tick
 extern "C" void ph_shop_ware(NtrCpu* c);    // ActorShopItemBase::vfunc_14 (before): a shop's ware, each frame
 extern "C" int ph_pad_push(NtrCpu* c);      // LinkStateInteract (block held, ov005): bl PlayerControl::func_020b0778
 extern "C" int ph_pad_push_hold(NtrCpu* c); // LinkStateInteract (a push step, ov005): bl CheckNotTouching
