@@ -665,6 +665,7 @@ ntr::VideoSettings video_for(const Settings& s) {
 //   <frame> shout [frames]   <frame> lid [frames]   (the lid closed for that many frames, default 30, then open)
 //   <frame> savestate N   <frame> loadstate N   <frame> quit
 //   <frame> devstate save|load   (a dev state, dev_states.hpp: a quick save, and the newest one back)
+//   <frame> autosave SECONDS   (an autosave every so many seconds of play from there on; 0: none)
 struct ScriptStep {
     uint64_t frame = 0, frames = 4;
     uint32_t buttons = 0;
@@ -677,6 +678,7 @@ struct ScriptStep {
     int save_slot = 0, load_slot = 0;  // savestate N / loadstate N
     int sandbox = 0;  // sandbox on (1) / off (2): the dev sandbox (save_sink.hpp)
     int dev_state = 0;  // devstate save (1) / load (2): a dev state (dev_states.hpp)
+    double autosave = -1;  // autosave SECONDS
 };
 
 // (a script's "press padup" and so on: a controller's own D-pad, 16 bits up from the DS's; "press lt": its LT)
@@ -727,6 +729,9 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             if (!(ss >> slot) || slot < 1 || slot > kSlots)
                 return error = p.string() + ":" + std::to_string(n) + ": " + cmd + " needs a slot 1-12", false;
             (cmd == "savestate" ? s.save_slot : s.load_slot) = slot;
+        } else if (cmd == "autosave") {
+            if (!(ss >> s.autosave) || s.autosave < 0)
+                return error = p.string() + ":" + std::to_string(n) + ": autosave needs seconds", false;
         } else if (cmd == "devstate") {
             ss >> arg;
             if (arg != "save" && arg != "load")
@@ -1074,6 +1079,7 @@ public:
                 if (st.quit) quit = true;
                 if (st.sandbox) s_.sandbox_req = st.sandbox;
                 if (st.dev_state) s_.dev_state_req = st.dev_state;
+                if (st.autosave >= 0) script_autosave_ = st.autosave;
                 if (!st.shot.empty()) shot(st.shot);
                 if (st.save_slot) s_.state_save = st.save_slot;
                 if (st.lid) ntr::pulse_lid_close(int(std::min<uint64_t>(st.frames, 36000)));
@@ -2423,6 +2429,14 @@ public:
         }
     }
 
+    // An autosave is packed and written on a thread of its own: the game goes on without a wait.
+    bool pack_state_later() override { return ntr::is_autosave(save_slot_); }
+    void on_state_taken(std::function<std::vector<uint8_t>()> pack) override {
+        const int slot = std::exchange(save_slot_, 0);
+        if (resume_pending_) resume_pending_ = false, s_.state_save = kResumeSlot;  // (asked for during this one)
+        write_autosave(slot, std::move(pack));
+    }
+
     void on_state_saved(std::vector<uint8_t> state) override {
         const int slot = save_slot_;
         save_slot_ = 0;
@@ -2433,7 +2447,7 @@ public:
             if (state.empty()) return (void)std::fprintf(stderr, "state: no moment for the resume state\n");
         }
         if (resume_pending_) resume_pending_ = false, s_.state_save = kResumeSlot;  // (asked for during this one)
-        if (ntr::is_autosave(slot)) return write_autosave(slot, std::move(state));
+        if (ntr::is_autosave(slot)) return autosave_.failed(autosave_every_);  // (one taken: on_state_taken)
         if (state.empty()) return s_.say("Could not save now: try again in a moment");
         if (slot == kDevSlot) return save_dev_state(state);
         // The old continue picture goes before the new state replaces the old one, so a blank frame or a failed
@@ -2618,18 +2632,24 @@ private:
         if (save_next_ && !save_slot_) start_save(std::exchange(save_next_, 0));
         const bool input = s_.held.load() || s_.touching.load() || s_.stick_on.load();
         const bool playing = !s_.paused.load() && !ntr::pad::menu_hold.load() && !ntr::pad::overlay_open.load() &&
-                             !s_.fast_forward.load() && !s_.sandboxed.load() && !save_slot_ && !load_slot_;
-        autosave_every_ = minutes * 60.0;
+                             !s_.fast_forward.load() && !s_.sandboxed.load() && !save_slot_ && !load_slot_ &&
+                             !autosave_writing_.load();  // (a slow disk: the next one waits, never the game)
+        autosave_every_ = script_autosave_ >= 0 ? script_autosave_ : minutes * 60.0;
         if (autosave_.frame(kFrameSeconds, input, playing, frame.hud_absent < 15, autosave_every_))
             start_save(ntr::next_autosave(s_.state_dir));
     }
 
-    // The state taken: its files are written on a thread of their own, so the game does not wait for the disk.
-    void write_autosave(int slot, std::vector<uint8_t> state) {
-        if (state.empty()) return autosave_.failed(autosave_every_);
-        if (autosave_writer_.joinable()) autosave_writer_.join();  // (the last one's, minutes ago)
-        autosave_writer_ = std::thread([this, slot, dir = s_.state_dir, state = std::move(state), thumb = thumb_,
+    // The state taken: packed and its files written on a thread of their own.
+    void write_autosave(int slot, std::function<std::vector<uint8_t>()> pack) {
+        if (autosave_writer_.joinable()) autosave_writer_.join();  // (the last one's, done: autosave_writing_)
+        autosave_writing_ = true;
+        autosave_writer_ = std::thread([this, slot, dir = s_.state_dir, pack = std::move(pack), thumb = thumb_,
                                         hd = st::hd_text_save()] {
+            struct Done {
+                std::atomic<bool>& writing;
+                ~Done() { writing = false; }
+            } done{autosave_writing_};
+            const std::vector<uint8_t> state = pack();
             if (!write_file_atomic(slot_file(dir, slot, "state"), state)) return s_.say("Could not write the autosave");
             if (!thumb.empty()) ntr::write_png(slot_file(dir, slot, "png").string(), thumb.data(), kW, kH * 2);
             write_file_atomic(slot_file(dir, slot, "hdtext"), hd);
@@ -3589,8 +3609,10 @@ private:
     bool have_last_ = false;
     ntr::AutoSave autosave_;
     double autosave_every_ = 0;     // seconds, as last asked
+    double script_autosave_ = -1;   // a script's, in seconds (a test runs without the settings file)
     int autosave_phone_ = -1;       // the phone's setting (-1: the settings file's, on PC)
     int save_next_ = 0;             // a slot the player asked for while an autosave was under way
+    std::atomic<bool> autosave_writing_{false};
     std::thread autosave_writer_;
     int save_slot_ = 0, load_slot_ = 0;  // a save or load under way
     std::vector<uint8_t> load_hd_text_;  // the HD text saved beside the state being loaded (st_text.hpp)
