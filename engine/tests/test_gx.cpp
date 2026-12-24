@@ -636,6 +636,76 @@ void test_drawn_in_another_order() {
     CHECK((places(early, 3) == std::vector<int32_t>{0x3100}));
 }
 
+// Puffs of smoke: one flat picture each, (x, y, texture), the texture and palette sent after the puff before it.
+std::vector<Entry> smoke(const std::vector<std::array<int32_t, 3>>& puffs) {
+    std::vector<Entry> e = {{0x10, 2}, {0x17, 0x1000}, {0x17, 0}, {0x17, 0}, {0x17, 0}, {0x17, 0x1000}, {0x17, 0},
+                            {0x17, 0}, {0x17, 0}, {0x17, 0x1000}, {0x17, 0}, {0x17, 0}, {0x17, 0}, {0x13, 0}};
+    uint32_t last = 0;
+    for (const auto& [x, y, tex] : puffs) {
+        if (uint32_t(tex) != last) e.push_back({0x2A, uint32_t(tex)}), e.push_back({0x2B, uint32_t(tex)});
+        last = uint32_t(tex);
+        for (const Entry& v : std::vector<Entry>{{0x14, 0}, {0x1C, uint32_t(x)}, {0x1C, uint32_t(y)}, {0x1C, 0},
+                                                 {0x40, 1}, {0x24, 0x00100010}, {0x24, 0x00200020}, {0x41, 0}})
+            e.push_back(v);
+    }
+    e.push_back({0x50, 0});
+    return e;
+}
+// Where each puff is drawn: (x, y, texture), in order of x.
+std::vector<std::array<int32_t, 3>> puffs_drawn(const std::vector<Entry>& e) {
+    std::vector<std::array<int32_t, 3>> out;
+    int32_t x = 0, y = 0, tex = 0;
+    for (size_t i = 0; i < e.size(); i += size_t(ntr::gx::entry_count(e[i].op))) {
+        if (e[i].op == 0x1C) x = int32_t(e[i].param), y = int32_t(e[i + 1].param);
+        if (e[i].op == 0x2A) tex = int32_t(e[i].param);
+        if (e[i].op == 0x40) out.push_back({x, y, tex});
+    }
+    std::sort(out.begin(), out.end());
+    return out;
+}
+
+// A cloud of puffs of three textures, close together and rising a little; one is gone in the newer scene and another
+// has come. Each stays with itself, though the commands after it (the next one's texture) changed. (Paired with a
+// neighbour, a puff right in front of the camera was missing for one picture: Phantom Hourglass, the ship's cannon.)
+void test_puff_of_smoke_gone() {
+    const auto a = smoke({{0, 0, 1}, {0x400, 0, 2}, {0x800, 0, 3}, {0xC00, 0, 1}, {0x1000, 0, 3}, {0x1400, 0, 1}});
+    const auto b = smoke({{0, 0x80, 1}, {0x400, 0x80, 2}, {0xC00, 0x80, 1}, {0x1000, 0x80, 3}, {0x1400, 0x80, 1},
+                          {0x1800, 0, 1}});
+    auto early = b, half = b;
+    ntr::gx::blend(a, b, early, 1, 4);
+    CHECK((puffs_drawn(early) == std::vector<std::array<int32_t, 3>>{
+               {0, 0x20, 1}, {0x400, 0x20, 2}, {0x800, 0, 3}, {0xC00, 0x20, 1}, {0x1000, 0x20, 3}, {0x1400, 0x20, 1}}));
+    ntr::gx::blend(a, b, half, 1, 2);
+    CHECK((puffs_drawn(half) == std::vector<std::array<int32_t, 3>>{
+               {0, 0x40, 1}, {0x400, 0x40, 2}, {0xC00, 0x40, 1}, {0x1000, 0x40, 3}, {0x1400, 0x40, 1}, {0x1800, 0, 1}}));
+}
+
+// Not certain to be the same puff: among others that stay, one is gone and one has come 0.75 units from it. Never drawn
+// between the two. (A lone thing that moves as far is blended, and so are the links of a chain that move together.)
+void test_unsure_pairs_not_blended() {
+    const std::vector<std::array<int32_t, 3>> still = {{0, 0, 1}, {0x2000, 0, 1}, {0x1000, 0x400, 1}};
+    auto pa = still, pb = still;
+    pa.push_back({0x1000, 0x1000, 1}), pb.push_back({0x1C00, 0x1000, 1});
+    const auto a = smoke(pa), b = smoke(pb);
+    for (int t = 1; t < 4; t++) {
+        auto out = b;
+        ntr::gx::blend(a, b, out, t, 4);
+        auto want = t < 2 ? pa : pb;
+        std::sort(want.begin(), want.end());
+        CHECK(puffs_drawn(out) == want);
+    }
+    const auto c = smoke({{0x1000, 0, 1}}), d = smoke({{0x1C00, 0, 1}});
+    auto lone = d;
+    ntr::gx::blend(c, d, lone, 1, 2);
+    CHECK((puffs_drawn(lone) == std::vector<std::array<int32_t, 3>>{{0x1600, 0, 1}}));
+    const auto e = smoke({{0, 0, 1}, {0x1000, 0, 1}, {0x2000, 0, 1}, {0x3000, 0, 1}});
+    const auto f = smoke({{0, 0x900, 1}, {0x1000, 0x900, 1}, {0x2000, 0x900, 1}, {0x3000, 0x900, 1}});
+    auto chain = f;
+    ntr::gx::blend(e, f, chain, 1, 2);
+    CHECK((puffs_drawn(chain) == std::vector<std::array<int32_t, 3>>{
+               {0, 0x480, 1}, {0x1000, 0x480, 1}, {0x2000, 0x480, 1}, {0x3000, 0x480, 1}}));
+}
+
 // A skinned thing (one vertex list, another bone's matrix restored between its vertices) vanishes: its chunks are put
 // back together.
 void test_halfway_vanishing_skinned() {
@@ -872,6 +942,8 @@ int main() {
     test_one_leaves_as_its_like_enters();
     test_row_with_whole_matrices_camera_turns();
     test_drawn_in_another_order();
+    test_puff_of_smoke_gone();
+    test_unsure_pairs_not_blended();
     test_pacer_even_pace();
     test_pacer_restarts();
     test_camera_turn_far_from_origin();

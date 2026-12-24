@@ -7,6 +7,7 @@
 #include <cstdlib>
 #include <tuple>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace ntr::gx {
 
@@ -118,6 +119,12 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
     uint8_t prev_op = 0;
     uint32_t mode = 0;
     uint64_t h = 0, g = 0;
+    uint32_t attr = 0, tex = 0, pal = 0;  // (as the next vertex list is drawn with)
+    // Attributes, colours and texture coordinates since the chunk's last vertex: its own only if another vertex follows.
+    std::vector<std::pair<uint8_t, size_t>> later;
+    const auto sets_state = [](uint8_t op) {
+        return op == 0x00 || (op >= 0x20 && op <= 0x22) || (op >= 0x29 && op <= 0x2B) || op == 0x30 || op == 0x31;
+    };
     struct Pose {
         double lin[9] = {1, 0, 0, 0, 1, 0, 0, 0, 1};
         double t[3] = {0, 0, 0};
@@ -141,7 +148,10 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
         if (out.empty() || op == 0x50 ||
             (starts && (!is_matrix_op(prev_op) || prev_op == 0x13 || prev_op == 0x11 || prev_op == 0x15))) {
             if (!out.empty()) store_pose(out.back());
-            out.push_back({0, 0, i, 0});
+            out.push_back({});
+            out.back().first = i;
+            out.back().model = 1469598103934665603ull;
+            later.clear();
             h = 1469598103934665603ull;
             g = h;
             pose = Pose{};
@@ -150,17 +160,39 @@ std::vector<Chunk> chunks(const std::vector<Entry>& e) {
             x ^= v;
             x *= 1099511628211ull;
         };
-        mix(h, op);
-        if (op != 0x50) mix(g, op);  // (the last object, before the flush, has the same shape as the others)
+        const auto mix_op = [&](uint8_t v) {
+            mix(h, v);
+            if (v != 0x50) mix(g, v);  // (the last object, before the flush, has the same shape as the others)
+        };
+        // What the lists are drawn with, not what the commands in the chunk say: those after its last list are for the
+        // next thing. (With those in its key, a puff of smoke got another key when the puff drawn after it was gone.)
+        if (out.back().head && sets_state(op)) {
+            later.push_back({op, i - out.back().first});
+        } else {
+            if (!later.empty() && (op == 0x40 || (op >= 0x23 && op <= 0x28))) {
+                for (const auto& [o, at] : later) mix_op(o), mix_op(uint8_t(at)), mix_op(uint8_t(at >> 8));
+                later.clear();
+            }
+            mix_op(op);
+        }
         if (op == 0x10) {
             mode = e[i].param & 3;
             mix(h, e[i].param);
             mix(g, e[i].param);
-        } else if (op == 0x2A || op == 0x2B) {
-            mix(h, e[i].param);
+        } else if (op == 0x2A) {
+            tex = e[i].param;
+        } else if (op == 0x2B) {
+            pal = e[i].param;
         } else if (op == 0x29) {
-            mix(h, e[i].param & 0xFFFF);  // without the alpha and polygon ID
-            mix(g, e[i].param & 0xFFFF);
+            attr = e[i].param & 0xFFFF;  // without the alpha and polygon ID
+        } else if (op == 0x40) {
+            for (const uint32_t v : {attr, tex, pal}) mix(h, v);
+            mix(g, attr);
+            mix(out.back().model, e[i].param);
+            out.back().head = i + n - out.back().first;
+        } else if (op >= 0x23 && op <= 0x28) {  // (positions)
+            for (size_t k = 0; k < n; k++) mix(out.back().model, e[i + k].param);
+            out.back().head = i + n - out.back().first;
         }
         if (mode != 3 && is_matrix_op(op) && n == size_t(entry_count(op))) {
             const auto fx = [&](size_t k) { return int32_t(e[i + k].param) / 4096.0; };
@@ -246,6 +278,7 @@ double world_distance(const Chunk& x, const Chunk& y) {
 // Things move less than this between two scenes (units). Measured in both games, on foot, by train, sailing, throwing
 // and firing the cannon: some 50,000 steps, the fastest steady one 0.85. Pairs further apart were two objects.
 constexpr double kMaxStep = 1.0;
+constexpr double kStandsStill = 0.05;
 
 std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const std::vector<Chunk>& b) {
     const size_t n = a.size(), m = b.size();
@@ -271,8 +304,17 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
     };
     // Whether two chunks stand too far apart in the world to be one object that moved between two scenes: one thing went
     // out of view as another of the same model came in (trees along the track). Paired, the one slid to the other.
+    // So do two of a kind whose vertices differ (puffs of smoke are a few flat pictures), unless they stand still or
+    // neither's vertices are in the other scene: a mesh that changes shape.
+    std::unordered_set<uint64_t> models_a, models_b;
+    for (const Chunk& c : a) models_a.insert(c.key ^ c.model);
+    for (const Chunk& c : b) models_b.insert(c.key ^ c.model);
     const auto apart = [&](const Chunk& x, const Chunk& y) {
-        return x.placed && y.placed && world_distance(x, y) > kMaxStep + 0.001 && chunk_dist(x, y) != 0;
+        if (!x.placed || !y.placed) return false;
+        const double d = world_distance(x, y);
+        if (d <= kStandsStill || chunk_dist(x, y) == 0) return false;
+        return d > kMaxStep + 0.001 ||
+               (x.model != y.model && (models_b.count(x.key ^ x.model) || models_a.count(y.key ^ y.model)));
     };
 
     // When a key appears more than once (e.g. identical grass tufts), track each chunk's closest pose candidate across
@@ -316,7 +358,7 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
     if (n == m) {
         bool exact = true;
         for (size_t k = 0; k < n && exact; k++)
-            exact = a[k].entries == b[k].entries && match_weight(k, k) > 0;
+            exact = match_weight(k, k) > 0;
         if (exact) {
             out.reserve(n);
             for (size_t k = 0; k < n; k++) out.push_back({k, k});
@@ -959,7 +1001,7 @@ std::vector<std::pair<size_t, size_t>> reordered(const std::vector<Entry>& a, co
         if (ub[j] || !cb[j].placed) continue;
         const auto [lo, hi] = left.equal_range(cb[j].key);
         for (auto it = lo; it != hi; ++it)
-            if (ca[it->second].entries == cb[j].entries)
+            if (ca[it->second].head == cb[j].head && ca[it->second].model == cb[j].model)
                 if (const double d = world_distance(ca[it->second], cb[j]); d < kStill) near.push_back({d, it->second, j});
     }
     if (near.empty()) return out;
@@ -976,6 +1018,60 @@ std::vector<std::pair<size_t, size_t>> reordered(const std::vector<Entry>& a, co
     for (const auto& [d, i, j] : near)
         if (!ua[i] && !ub[j] && !sa[i] && !sb[j]) out.push_back({i, j}), ua[i] = ub[j] = true;
     return out;
+}
+
+// Takes out the pairs (of align() and reordered()) that may be two things: ones that moved by more than half the way to
+// another of the same shape, while nothing next to them moved so and hardly any of those others went along. In a
+// cloud of smoke the nearest puff may be the next one, its own being gone; the parts of a body, the links of a chain and
+// the wheels of a train move together. What is taken out is drawn where the game has it: at 30 fps, but never in a
+// wrong place.
+void drop_unsure(const std::vector<Chunk>& ca, const std::vector<Chunk>& cb,
+                 std::vector<std::pair<size_t, size_t>>& pairs, std::vector<std::pair<size_t, size_t>>& moved) {
+    const auto steps = [&](size_t i, size_t j) {
+        const Chunk &x = ca[i], &y = cb[j];
+        if (!x.placed || !y.placed || world_distance(x, y) <= kStandsStill) return false;
+        // (the same matrix in both: it stays on screen as the camera moves)
+        return x.tx != y.tx || x.ty != y.ty || x.tz != y.tz || x.linear != y.linear;
+    };
+    // The pairs that moved, and what stands where by shape.
+    std::vector<std::pair<size_t, size_t>> movers;
+    for (const auto* v : {&pairs, &moved})
+        for (const auto& [i, j] : *v)
+            if (steps(i, j)) movers.push_back({i, j});
+    if (movers.empty()) return;
+    std::unordered_map<uint64_t, std::vector<size_t>> like_a, like_b;
+    for (size_t i = 0; i < ca.size(); i++)
+        if (ca[i].placed) like_a[ca[i].shape].push_back(i);
+    for (size_t j = 0; j < cb.size(); j++)
+        if (cb[j].placed) like_b[cb[j].shape].push_back(j);
+    std::vector<size_t> to(ca.size(), SIZE_MAX), from(cb.size(), SIZE_MAX);
+    for (const auto* v : {&pairs, &moved})
+        for (const auto& [i, j] : *v) to[i] = j, from[j] = i;
+    const auto unsure = [&](size_t pi, size_t pj) {
+        const Chunk &x = ca[pi], &y = cb[pj];
+        const double d = world_distance(x, y);
+        // How far the step of the pair (i, j) is from this one's, as a share of it.
+        const auto off = [&](size_t i, size_t j) {
+            if (i == SIZE_MAX || j == SIZE_MAX || !ca[i].placed || !cb[j].placed) return 1e9;
+            double o = 0;
+            for (size_t k = 0; k < 3; k++)
+                o = std::max(o, std::abs(double(cb[j].world[k]) - ca[i].world[k] - (double(y.world[k]) - x.world[k])));
+            return o / d;
+        };
+        int with = 0, others = 0;
+        for (const size_t i : like_a[x.shape])
+            if (i != pi && world_distance(ca[i], x) < 2 * d) ++(off(i, to[i]) < 0.35 ? with : others);
+        for (const size_t j : like_b[y.shape])
+            if (j != pj && world_distance(cb[j], y) < 2 * d) ++(off(from[j], j) < 0.35 ? with : others);
+        if (others <= 3 * with) return false;
+        return std::none_of(movers.begin(), movers.end(), [&](const auto& m) {
+            return m.first != pi && world_distance(ca[m.first], x) < 2 * d &&
+                   off(m.first, m.second) < (ca[m.first].shape == x.shape ? 0.1 : 0.3);
+        });
+    };
+    std::vector<bool> out(ca.size(), false);  // (all judged before any is taken out)
+    for (const auto& [i, j] : movers) out[i] = unsure(i, j);
+    for (auto* v : {&pairs, &moved}) std::erase_if(*v, [&](const auto& p) { return out[p.first]; });
 }
 
 // See blend(): before half way, what the newer scene has alone is left out and what the older one had alone is drawn,
@@ -1290,23 +1386,34 @@ Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vecto
             cached->cb = chunks(b);
             cached->pairs = align(cached->ca, cached->cb);
             cached->moved = reordered(a, b, cached->ca, cached->cb, cached->pairs);
+            drop_unsure(cached->ca, cached->cb, cached->pairs, cached->moved);
             cached->a = a.data(), cached->na = a.size(), cached->b = b.data(), cached->nb = b.size();
         }
     } else {
         local_ca = chunks(a), local_cb = chunks(b);
         local_pairs = align(local_ca, local_cb);
         local_moved = reordered(a, b, local_ca, local_cb, local_pairs);
+        drop_unsure(local_ca, local_cb, local_pairs, local_moved);
     }
     const std::vector<Chunk>& ca = cached ? cached->ca : local_ca;
     const std::vector<Chunk>& cb = cached ? cached->cb : local_cb;
     const std::vector<std::pair<size_t, size_t>>& pairs = cached ? cached->pairs : local_pairs;
     const std::vector<std::pair<size_t, size_t>>& moved = cached ? cached->moved : local_moved;
-    for (const auto& [i, j] : moved) blend_range(ca[i].first, cb[j].first, cb[j].entries);
+    // (all of a chunk, or up to its last vertex when something else follows that)
+    const auto same = [&](size_t i, size_t j) {
+        const auto x = a.begin() + ptrdiff_t(ca[i].first), y = b.begin() + ptrdiff_t(cb[j].first);
+        const size_t head = std::min(ca[i].head, cb[j].head);
+        const bool whole = ca[i].entries == cb[j].entries &&
+                           std::equal(x + ptrdiff_t(head), x + ptrdiff_t(ca[i].entries), y + ptrdiff_t(head),
+                                      [](const Entry& p, const Entry& q) { return p.op == q.op; });
+        return whole ? cb[j].entries : ca[i].head == cb[j].head ? head : 0;
+    };
+    for (const auto& [i, j] : moved) blend_range(ca[i].first, cb[j].first, same(i, j));
     bool cam_blended = false;
     for (const auto& [i, j] : pairs) {
-        if (ca[i].entries != cb[j].entries) continue;
-        blend_range(ca[i].first, cb[j].first, cb[j].entries);
-        if (cam_b != SIZE_MAX && cam_b >= cb[j].first && cam_b < cb[j].first + cb[j].entries) cam_blended = true;
+        const size_t n = same(i, j);
+        blend_range(ca[i].first, cb[j].first, n);
+        if (cam_b != SIZE_MAX && cam_b >= cb[j].first && cam_b < cb[j].first + n) cam_blended = true;
     }
     if (!cam_blended && cam_a != SIZE_MAX && cam_b != SIZE_MAX && a[cam_a].op == b[cam_b].op) {
         const size_t n = size_t(entry_count(b[cam_b].op));
