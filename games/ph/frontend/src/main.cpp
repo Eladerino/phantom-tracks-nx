@@ -1249,7 +1249,8 @@ public:
             in.view = ph::sphere::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
                                        ph::sphere::release(s_.europe));
             in.press = lt || (key && !sphere_last_key_);
-            in.busy = seq_busy || overlay_input;
+            // (nor while the player holds the controller's pointer down on the touch screen: that pen is theirs)
+            in.busy = seq_busy || overlay_input || (pointer_.shown() && (held & ntr::KeyA));
             if (in.view.here && (in.view.open || in.press || sphere_.busy())) {
                 in.paused = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;  // (gMessageManager: a message)
                 std::vector<ntr::ObjRect> objs;
