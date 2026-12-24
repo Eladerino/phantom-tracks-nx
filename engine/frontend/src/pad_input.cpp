@@ -42,6 +42,7 @@ std::atomic<int> single_one_camera{-1};
 std::atomic<int> pad_play{-1};
 std::atomic<int> train_opts{-1};
 std::atomic<int> vehicle_mode{0};
+std::atomic<bool> ship_left{false};
 std::atomic<int> vehicle_scale{100};
 std::atomic<int> vehicle_opacity{60};
 std::atomic<int> vehicle_flags{3};

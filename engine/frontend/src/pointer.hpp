@@ -27,6 +27,8 @@ public:
     // One frame's input.
     struct Input {
         bool needed = false;        // the touch screen must be played now (Link cannot move, or an item is held)
+        bool back_only = false;     // it would be needed, but the player has it off (Virtual stylus Off): it stays away,
+                                    // and B still taps the back arrow, so a controller always leaves a screen
         bool can_summon = true;     // the right stick may bring it up now (not in a cutscene, nor where it is the
                                     // vehicle's camera)
         uint32_t held = 0, pressed = 0;     // the player's DS buttons
@@ -39,6 +41,7 @@ public:
     static constexpr uint32_t kDpad = KeyUp | KeyDown | KeyLeft | KeyRight;
     static constexpr uint32_t kKeys = kDpad | KeyA | KeyB;  // the pointer's buttons: the game must not see them too
     static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, in the bottom left corner of the game's screens
+    static constexpr int kBackFrames = 4;            // how long B touches it
     static constexpr int kSummonIdleFrames = 150;    // brought up by the right stick: gone after 2.5 s unused
     static constexpr float kDead = 0.2f;              // a stick pushed less than this is at rest
 
@@ -52,7 +55,10 @@ public:
         if (!in.can_summon) summoned_ = false;
         else if (right && !in.needed && !summoned_) summoned_ = true, idle_ = 0;
         if (!in.needed && !summoned_) {
-            shown_ = false, used_ = false, dpad_frames_ = 0, back_frames_ = 0;
+            shown_ = false, used_ = false, dpad_frames_ = 0;
+            if (!in.back_only) back_frames_ = 0;
+            else if ((in.pressed & KeyB) && !in.item) back_frames_ = kBackFrames;
+            if (back_frames_ > 0) back_frames_--, t.on = true, t.is_ds = true, t.x = kBackX, t.y = kBackY;
             return t;
         }
         shown_ = true;
@@ -91,7 +97,7 @@ public:
         }
         const float margin = float(std::max(0, in.wide_extra));
         x_ = std::clamp(x_ + dx, -margin, 255.0f + margin), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
-        if ((in.pressed & KeyB) && !in.item && in.needed) back_frames_ = 4;
+        if ((in.pressed & KeyB) && !in.item && in.needed) back_frames_ = kBackFrames;
         if (in.held & KeyA) {
             t.on = true, t.is_ds = false, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
         } else if (back_frames_ > 0) {

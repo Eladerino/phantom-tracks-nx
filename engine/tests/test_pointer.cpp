@@ -153,7 +153,29 @@ static void test_place_while_shown() {
     CHECK(!t.on && p.x() == 64.0f && p.y() == 50.0f);
 }
 
+// Virtual stylus Off: never shown, never touching but for B, which taps the back arrow on a screen that has one.
+static void test_back_only() {
+    Pointer p;
+    Pointer::Input in = idle(false);
+    in.back_only = true, in.can_summon = false, in.held = in.pressed = ntr::KeyA;
+    CHECK(!p.step(in).on && !p.shown());
+    in.held = in.pressed = ntr::KeyB;
+    Pointer::Touch t = p.step(in);
+    CHECK(t.on && t.is_ds && t.x == Pointer::kBackX && t.y == Pointer::kBackY && !p.shown());
+    in.pressed = 0;
+    int taps = 1;
+    for (int i = 0; i < 10; i++) taps += p.step(in).on;
+    CHECK(taps == Pointer::kBackFrames);
+    in.pressed = ntr::KeyB;
+    p.step(in);
+    in.back_only = false, in.pressed = 0;
+    CHECK(!p.step(in).on);  // (the screen gone: the tap ends with it)
+    in.pressed = ntr::KeyB;
+    CHECK(!p.step(in).on);  // (in play)
+}
+
 int main() {
+    test_back_only();
     test_place_while_shown();
     test_summon_idle();
     test_summon_b();
