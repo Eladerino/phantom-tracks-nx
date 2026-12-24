@@ -38,7 +38,7 @@ Fixed gamepad inputs, never remapped:
 |---|---|
 | Left stick | Move, pointer, selectors, cannon crosshair |
 | Right stick | Move the pointer (and summon it, see Virtual stylus), aim items, vehicle camera |
-| LT / RT | Item actions, vehicle speed steps |
+| LT / RT | Item actions, vehicle speed steps; LT locks on in Phantom Hourglass (see Lock-on) |
 | L3 | Swap screens (map peek in Single layout); hold to show or hide the minimap |
 | R3 (hold) | Blow |
 | L3 + R3 (hold) | Shout |
@@ -71,10 +71,11 @@ keys.
 
 | Input | Does |
 |---|---|
-| Left stick, or the arrow keys | Run. In Phantom Hourglass a light stick push walks and a fuller push runs, in any direction. In Spirit Tracks the left stick is eight-way unless Left stick is set to Analog. A gamepad's D-pad is for menus and does not walk (unless the gamepad has no stick) |
+| Left stick, or the arrow keys | Run. The further the stick, the faster, from a slow walk to a run, in any direction. In Spirit Tracks that needs Left stick set to Analog; else it is eight-way and runs. A gamepad's D-pad is for menus and does not walk (unless the gamepad has no stick) |
 | Y held + direction | Walk |
-| A | Talk, look, pick up, throw, or attack in front. Also the next page of dialogue |
-| A + direction | Roll that way |
+| A | What the action prompt says: talk, look, pick up, throw, climb, or attack in front. Also the next page of dialogue |
+| A + direction | The same when there is something to act on that way; else, or with an enemy near, roll that way |
+| A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B drops it at his feet (a pot breaks, as it does with the stylus) |
 | B | Sword swing (wide slash in Phantom Hourglass) |
 | B + direction | The other swing (long slash in Phantom Hourglass) |
 | X, or Y + B | Spin attack |
@@ -85,17 +86,32 @@ keys.
 | Select + Down | Map |
 | Select + Left or Right | The game's other D-pad screens |
 
+A sword stroke or a roll pressed just before the last one is over follows it.
+
+Posts (Phantom Hourglass: the Temple of Ice, Gleeok): push the stick against one for a moment, or press A at it, and
+Link hops on. On it, push the stick the way to go for a moment and he hops down there; A hops down the way he faces.
+
+### Lock-on (Phantom Hourglass)
+
+Off by default: Controls > Lock-on, with Button actions on and a gamepad. Hold LT and Link faces the nearest enemy,
+marked with corners and an arrow, and walks round it. Let go and press LT again soon for the next one. The sword, what
+he throws and the items go at it: with an item out, RT with the aim stick at rest uses it on the enemy (the boomerang
+draws its own way there), and the stick aims elsewhere. It lets go with LT, when the enemy is beaten with no other near,
+out of sight or far off, and in a conversation, a scene or a new room. With an item already out LT is still that item's
+quick action, and an LT set as a DS button stays that button.
+
 Push blocks: in Phantom Hourglass, A on a block holds it, pushing toward it pushes, away pulls, and
 sideways or B lets go. In Spirit Tracks, A on a block (or a tap) grabs it; while its arrows are up the left stick or
 D-pad pushes or pulls it a square at a time (held, it keeps going; a greyed arrow is a way it cannot go), and B or A
 lets go (with a controller; the touch screen's own arrows still work by touch).
 
 Mash A or B wherever the game wants the stylus rubbed to get Link free: frozen, inside a Like Like, or with
-something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes (frozen: USA only there).
+something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB! sword clashes.
 
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
-Free camera (off by default, USA only) puts the camera on the right stick on land: all the way round on the
-islands, 45 degrees either way in temples and other rooms built for the DS's own view.
+Free camera (off by default, USA only, both games) puts the camera on the right stick on land: all the way round
+outdoors, 45 degrees either way in temples and other rooms built for the DS's own view. It needs a controller.
+In Spirit Tracks a scene or a conversation shows the game's own view, and the train's camera is not touched.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
@@ -216,6 +232,7 @@ Dongorongo is hurt only from the side: his head bounces Gongoron off. While Gong
 on his portrait still swaps.
 
 LT does this only if it is not mapped to a DS button, and R only if it is not mapped to something else.
+With Lock-on on as well, a tap of LT swaps and holding it locks Link on; Gongoron himself does not lock on.
 
 ## Phantom Hourglass: the ship
 
@@ -247,6 +264,8 @@ With Free sailing off, or on other releases, the ship only follows the route you
 | Move the crosshair | Left stick; right stick with free sailing | Move the mouse |
 | Sea chart | Top face button (Y) | R, or click Route |
 | Camera | Right stick (free sailing: push the crosshair past the screen's edge) | Hold the right mouse button and move |
+
+In the fight with the Ghost Ship the ship steers itself, but the crosshair, the cannon and the camera work the same.
 
 The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
 stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
