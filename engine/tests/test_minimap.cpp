@@ -323,8 +323,19 @@ void test_text_lift() {
     CHECK(t.frame(0, true) == -30);
 }
 
+// The other screen black (an open letter): no minimap after a moment, back with the first light.
+void test_blank_screen() {
+    BlankScreen b;
+    CHECK(!b.frame(1, true) && !b.frame(0.5f, true));
+    for (int i = 0; i < BlankScreen::kFrames - 1; i++) CHECK(!b.frame(0, true));  // (a scene change's fade)
+    CHECK(!b.frame(0, false));  // (the same game frame drawn again)
+    CHECK(b.frame(0, true) && b.frame(0, false) && b.frame(0, true));
+    CHECK(!b.frame(0.1f, false) && !b.frame(0, true));
+}
+
 int main() {
     test_text_lift();
+    test_blank_screen();
     test_default();
     test_lift();
     test_story_views();

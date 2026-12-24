@@ -3557,7 +3557,9 @@ private:
         // does not see that: the minimap would flicker.)
         const int map_layer = v.top_shown == v.bottom_shown ? -1 : v.top_shown ? 1 : 0;
         const bool a_on_map = !dual_3d_ && dual_still_ >= 4 && map_layer >= 0 && frame.wide_layer == map_layer;
-        const bool map_off = frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !map_editing && !a_on_map;
+        // (Nor while the game has that screen black: an open letter, whose first words the black box covered.)
+        const bool map_black = map_blank_.frame(map_layer < 0 ? 1.0f : ntr::screen_fade(frame, map_layer), count_game_frame);
+        const bool map_off = ((frame.hud_absent >= 30 && map_input_quiet_ >= 60 && !a_on_map) || map_black) && !map_editing;
         ntr::pad::map_hidden.store(map_off || dual_3d_ || two_displays || flute_single || single);  // (two displays: each shows its screen)  // (two-screen 3D: both screens are shown, joined)
         if (single && single_.mini_shown && single_.scene == ntr::SingleScene::Field) {
             // The Single layout's minimap (single_draw.hpp, its HD text with it), at the picture's top
@@ -4342,6 +4344,7 @@ private:
     ntr::UnionLatch union_latch_;
     int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
     ntr::TextLift map_lift_;         // the minimap held up over a text box
+    ntr::BlankScreen map_blank_;  // (the hidden screen black: no minimap)
     ntr::MiniMapFade mini_fade_;     // Single: how strongly its minimap shows
     ntr::MiniMapFade hint_fade_;     // ... and its key hints
     bool single_far_ = false;        // ... the opening or the title, one camera from further off
