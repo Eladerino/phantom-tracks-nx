@@ -203,6 +203,91 @@ static void test_map_in_talk() {
     }
 }
 
+// A picture on a wall up close (WallPicture). The sprites are the smith's Triforce's, as the game drew them.
+static void test_back_arrow() {
+    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 44u}) CHECK(back_arrow(mode));
+    for (const uint32_t mode : {0u, 1u, 2u, 6u, 18u, 25u, 34u, 40u, 54u, 55u, 59u}) CHECK(!back_arrow(mode));
+}
+
+static void test_wall_picture() {
+    using W = WallPicture;
+    constexpr uint32_t B = W::kKeyB, Select = W::kKeySelect, Down = W::kKeyDown;
+    const auto sprite = [](float x, float y, float w, float h, int palette) {
+        ntr::ObjRect o;
+        o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = palette;
+        return o;
+    };
+    const std::vector<ntr::ObjRect> shown = {sprite(245, 175, 8, 16, 9), sprite(213, 159, 32, 32, 9), sprite(213, 158, 32, 32, 10),
+                                             sprite(245, 158, 8, 32, 10), sprite(-1, 159, 32, 32, 7)};
+    const auto step = [&](W& w, uint32_t mode, uint32_t held = 0, uint32_t pressed = 0, bool map = false, bool busy = false,
+                          const std::vector<ntr::ObjRect>* objs = nullptr) {
+        W::In in;
+        in.mode = mode, in.held = held, in.pressed = pressed, in.map_key = map, in.busy = busy, in.objs = objs ? objs : &shown;
+        return w.step(in);
+    };
+    {  // the buttons where they are drawn; none in play
+        int x = 0, y = 0;
+        CHECK(W::find(shown, true, x, y) && x == 15 && y == 175);
+        CHECK(W::find(shown, false, x, y) && x == 233 && y == 174);
+        CHECK(!W::find({}, true, x, y));
+    }
+    {  // B: the arrow for a few frames, and nothing else sees that B, even held past the picture
+        W w;
+        CHECK(!step(w, 1).touch && !w.active());
+        CHECK(!step(w, W::kUp).touch && w.active());
+        W::Out o = step(w, W::kUp, B, B);
+        CHECK(o.touch && o.x == 15 && o.y == 175 && o.keys == B);
+        int taps = 1;
+        for (int i = 0; i < 20; i++) {
+            o = step(w, i < 10 ? W::kUp : 1u, B);
+            taps += o.touch;
+            CHECK(o.keys == B);
+        }
+        CHECK(taps == W::kTapFrames);
+        CHECK(step(w, 1).keys == 0 && !w.active());
+        CHECK(step(w, 1, B, B).keys == 0);  // (in play B is the sword's)
+    }
+    {  // the map key: the Map button; again, once the map is open: its arrow, back to the picture
+        W w;
+        step(w, W::kUp);
+        W::Out o = step(w, W::kUp, Select | Down, Down, true);
+        CHECK(o.touch && o.x == 233 && o.y == 174 && o.keys == Down);
+        for (int i = 0; i < 6; i++) step(w, W::kUp);
+        CHECK(!step(w, 2, 0, 0, true).touch && w.active());  // (still sliding in: kept for later)
+        CHECK(!step(w, 3).touch);
+        o = step(w, 4);
+        CHECK(o.touch && o.x == W::kBackX && o.y == W::kBackY);
+        for (int i = 0; i < 6; i++) step(w, 4);
+        CHECK(step(w, 4, B, B).keys == 0);  // (the map's B is the pointer's)
+    }
+    {  // a map opened in play is left alone, and so is everything while a finger or a message is there
+        W w;
+        CHECK(!step(w, 4, 0, 0, true).touch && !w.active());
+        step(w, W::kUp);
+        const W::Out o = step(w, W::kUp, B, B, false, true);
+        CHECK(!o.touch && o.keys == 0);
+    }
+    {  // the Cyclone Slate: the same, and its Sea Chart button; the chart slides in through modes of its own
+        W w;
+        W::Out o = step(w, W::kSlate, B, B);
+        CHECK(o.touch && o.x == W::kBackX && o.y == W::kBackY && o.keys == B);
+        for (int i = 0; i < 6; i++) step(w, W::kSlate);
+        o = step(w, W::kSlate, 0, 0, true);
+        CHECK(o.touch && o.x == W::kMapX && o.y == W::kMapY);
+        for (const uint32_t mode : {59u, 59u, 59u, 59u, 40u, 2u}) CHECK(step(w, mode).keys == 0 && w.active());
+        o = step(w, W::kChartOpen, 0, 0, true);
+        CHECK(o.touch && o.x == W::kBackX && o.y == W::kBackY);
+        step(w, 1);
+        CHECK(!step(w, W::kChartOpen, 0, 0, true).touch && !w.active());  // (the chart opened in play)
+    }
+    {  // the sprites not known: where the game has the buttons
+        W w;
+        const std::vector<ntr::ObjRect> none;
+        const W::Out o = step(w, W::kUp, B, B, false, false, &none);
+        CHECK(o.touch && o.x == W::kBackX && o.y == W::kBackY);
+    }
+}
+
 static void test_main_menu() {
     CHECK(main_menu(1, false) && main_menu(2, true) && main_menu(3, false));  // start-up, the title, the file select
     CHECK(main_menu(3, true));                                                // (the course of the title just left)
@@ -214,6 +299,8 @@ int main() {
     test_sail();
     test_hurt();
     test_map_in_talk();
+    test_back_arrow();
+    test_wall_picture();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;
