@@ -95,6 +95,7 @@
 #include "perf_hint.hpp"
 #include "second_display.hpp"
 #ifdef ST_PC_CLANG
+#include "build_folder.hpp"
 #include "pc_optimizer.hpp"
 #endif
 // The PC data folder's name (%APPDATA%\ST-Recomp\<name>): test builds get their own (-DST_DATA_NAME=...).
@@ -4400,24 +4401,24 @@ bool build_module(const fs::path& data_dir, const fs::path& rom_path, const fs::
         // clang first (pc_optimizer.cpp): recompile to C, then clang -O2 compiles it; TinyCC only when that fails.
         if (error.empty()) {
             const fs::path opt = ntr::pc_opt_dir(data_dir);
-            std::error_code opt_ec;
             std::atomic<int> step{0};
-            std::string clang_error = ntr::build_game(u8(rom_path), u8(tools), u8(module), u8(data_dir / "build-work"),
-                                                     step, u8(opt / "gen"), false);
-            if (clang_error.empty()) {
-                fs::rename(tools / "tcc" / "include", opt / "inc", opt_ec);
-                if (!opt_ec) fs::rename(tools / "rt", opt / "rt", opt_ec);
-                if (opt_ec) clang_error = "cannot keep the compiler's headers: " + opt_ec.message();
-            }
+            // (a folder an earlier build left behind holds that version's headers)
+            std::string clang_error = ntr::build_folder::clear(opt);
+            if (clang_error.empty())
+                clang_error = ntr::build_game(u8(rom_path), u8(tools), u8(module), u8(data_dir / "build-work"), step,
+                                              u8(opt / "gen"), false);
+            if (clang_error.empty()) clang_error = ntr::build_folder::take_headers(tools, opt);
             if (clang_error.empty()) {
                 clang_phase = true;
                 clang_error = ntr::pc_clang_build(data_dir, module, progress);
             }
-            fs::remove_all(opt, opt_ec);
+            ntr::build_folder::clear(opt);
             if (!clang_error.empty()) {  // (TinyCC: a working, slower game)
                 std::fprintf(stderr, "setup: clang failed, TinyCC instead: %s\n", clang_error.c_str());
                 clang_phase = false;
-                error = ntr::build_game(u8(rom_path), u8(tools), u8(module), u8(data_dir / "build-work"), progress);
+                error = ntr::unpack_toolchain(u8(tools));  // (take_headers moved the headers TinyCC needs too)
+                if (error.empty())
+                    error = ntr::build_game(u8(rom_path), u8(tools), u8(module), u8(data_dir / "build-work"), progress);
             }
         }
 #else
