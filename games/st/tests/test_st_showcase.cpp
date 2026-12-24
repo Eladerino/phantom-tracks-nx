@@ -254,12 +254,21 @@ void test_menu_navigation_and_actions() {
     m.step(move, inv);
     CHECK(m.cursor() == 1 && m.step(in, inv).action == Action::AskQuit);
     // No way round: Down again and again stays on Quit, Up on Save; and so with the stick held.
-    for (int i = 0; i < 3; i++) m.step(move, inv), CHECK(m.cursor() == 1);
+    for (int i = 0; i < 3; i++) {
+        m.step(move, inv);
+        CHECK(m.cursor() == 1);
+    }
     move.pressed = ntr::KeyUp;
-    for (int i = 0; i < 3; i++) m.step(move, inv), CHECK(m.cursor() == 0);
+    for (int i = 0; i < 3; i++) {
+        m.step(move, inv);
+        CHECK(m.cursor() == 0);
+    }
     move = {};
     move.stick_y = 1.0f;
-    for (int i = 0; i < 90; i++) m.step(move, inv), CHECK(m.cursor() == 1);
+    for (int i = 0; i < 90; i++) {
+        m.step(move, inv);
+        CHECK(m.cursor() == 1);
+    }
     m.open(Tab::Saves);
     CHECK(m.cursor() == 0);
     in = {};
