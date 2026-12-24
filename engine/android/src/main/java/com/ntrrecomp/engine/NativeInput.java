@@ -56,6 +56,9 @@ public final class NativeInput {
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
 
+    /** The hints beside the Single screen's minimap ("Map", "Hide"). */
+    public static native void nativeSetMinimapHints(boolean on);
+
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
     public static native void nativeSetOneCamera(boolean single, boolean on);
@@ -71,6 +74,8 @@ public final class NativeInput {
     public static native void nativeSetTrainOptions(int bits);
     /** The vehicle the game is in (0 none; else ntr::VehicleMode): DsPad steps aside while its touch controls are on. */
     public static native int nativeVehicleMode();
+    /** Phantom Hourglass's Go / Stop lever is at the left edge (the game's own Hand Setting: Left-handed). */
+    public static native boolean nativeShipLeft();
     public static native boolean nativeVehicleZonesOn();
     /** The vehicle's touch controls: their size and opacity (percent), and bits: 1 on, 2 classic stylus (the touch
      *  screen is the stylus), 4 the throttle on the left (DsPad.sendVehicleOverlay). */
@@ -151,6 +156,8 @@ public final class NativeInput {
     public static native void nativeSetSeaCamInvert(boolean on);
     public static native void nativeSetFishingAssist(boolean on);
     public static native void nativeSetAutoHourglass(boolean on);
+    // Phantom Hourglass: Gongoron on buttons (gongoron_ph.hpp)
+    public static native void nativeSetGoronDirect(boolean on);
     public static native void nativeSetFreeSailing(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */

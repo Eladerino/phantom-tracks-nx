@@ -79,7 +79,7 @@ inline std::vector<ntr::TouchPoint> stroke() {
 // pulled until it first moves.
 class LtPress {
 public:
-    static constexpr int kTap = 15;  // frames: a quarter of a second
+    static constexpr int kTap = 20;  // frames: a longer hold is no tap (as the swap to Gongoron, companion_control.hpp)
     static constexpr float kDown = 0.6f, kUp = 0.3f;
     bool step(float lt, bool mine, bool tap) {
         if (lt < kUp) {

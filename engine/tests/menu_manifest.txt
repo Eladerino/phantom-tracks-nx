@@ -14,6 +14,7 @@ ph GAME main ship.sail_speed choice Sailing speed
 ph GAME main ship.sea_camera choice Sea camera
 ph GAME main ship.fishing_assist toggle Fishing assist
 ph GAME main fight.auto_hourglass toggle Auto hourglass
+ph GAME main goron.direct toggle Gongoron on buttons
 ph GAME main ship.free_sailing toggle Free sailing
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.two_screen choice Two-screen scenes
@@ -22,6 +23,7 @@ ph DISPLAY main display.picture choice Pixel scaling
 ph DISPLAY main display.hd_text toggle HD text
 ph DISPLAY main display.subtitles toggle Subtitles (top screen text)
 ph DISPLAY main display.minimap toggle Minimap
+ph DISPLAY main display.minimap_hints toggle Minimap hints
 ph DISPLAY main display.minimap_edit action Move and resize minimap
 ph DISPLAY main display.fps choice FPS counter
 ph GRAPHICS main graphics.renderer choice Renderer
@@ -133,6 +135,7 @@ st DISPLAY main display.picture choice Pixel scaling
 st DISPLAY main display.hd_text toggle HD text
 st DISPLAY main display.subtitles toggle Subtitles (top screen text)
 st DISPLAY main display.minimap toggle Minimap
+st DISPLAY main display.minimap_hints toggle Minimap hints
 st DISPLAY main display.minimap_edit action Move and resize minimap
 st DISPLAY main display.fps choice FPS counter
 st GRAPHICS main graphics.renderer choice Renderer

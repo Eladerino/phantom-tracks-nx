@@ -1096,6 +1096,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("auto_hourglass", on).apply();
                 NativeInput.nativeSetAutoHourglass(on);
             });
+            toggleRow(list, "goron.direct", null, prefs.getBoolean("goron_direct", false), on -> {
+                prefs.edit().putBoolean("goron_direct", on).apply();
+                NativeInput.nativeSetGoronDirect(on);
+            });
             final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
                     !eur && prefs.getBoolean("free_sailing", true), on -> {
                         prefs.edit().putBoolean("free_sailing", on).apply();
@@ -1197,6 +1201,10 @@ final class GameMenu {
             NativeInput.nativeSetSubtitles(on);
         });
         toggleRow(list, "display.minimap", null, pad.groupOn("map"), on -> pad.setGroup("map", on));
+        toggleRow(list, "display.minimap_hints", null, prefs.getBoolean("minimap_hints", true), on -> {
+            prefs.edit().putBoolean("minimap_hints", on).apply();
+            NativeInput.nativeSetMinimapHints(on);
+        });
         toggleRow(list, "display.fps", null, prefs.getBoolean("fps", false), on -> {
             prefs.edit().putBoolean("fps", on).apply();
             activity.setFpsShown(on);

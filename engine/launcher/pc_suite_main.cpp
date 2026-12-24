@@ -927,6 +927,8 @@ std::vector<ntr::launcher::Option> build_options(const std::map<std::string, std
                         {}, Kind::Toggle, int(Category::Game), "Hold A to play a hooked fish (PH)", "fishing_assist"});
         opts.push_back({"Auto hourglass", {"Off", "On"}, is_on(get("auto_hourglass", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Draws the Phantom Sphere's hourglass (PH)", "auto_hourglass"});
+        opts.push_back({"Gongoron on buttons", {"Off", "On"}, is_on(get("goron_direct", "0")) ? 1 : 0,
+                        {}, Kind::Toggle, int(Category::Game), "LT or R swaps with him, B rolls at an enemy (PH)", "goron_direct"});
         opts.push_back({"Rumble", {"Off", "On"}, is_on(get("rumble", "0")) ? 1 : 0,
                         {}, Kind::Toggle, int(Category::Game), "Controller rumble feedback (PH)", "rumble"});
     }
@@ -992,6 +994,7 @@ std::vector<std::pair<std::string, std::string>> defaults_for_category(int categ
                 defs.push_back({"sea_cam_invert", "0"});
                 defs.push_back({"fishing_assist", "0"});
                 defs.push_back({"auto_hourglass", "0"});
+                defs.push_back({"goron_direct", "0"});
                 defs.push_back({"rumble", "0"});
             }
             return defs;

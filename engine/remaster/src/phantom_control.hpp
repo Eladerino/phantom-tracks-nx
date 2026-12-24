@@ -15,6 +15,8 @@
 #include <cstddef>
 #include <vector>
 
+#include "companion_control.hpp"
+
 namespace ntr::remaster {
 
 struct Vec3 {
@@ -56,10 +58,13 @@ struct PhantomTarget {
     float sx = 0, sy = 0;    // touch-screen pixels (not projected: far outside, the way it lies from her)
 };
 
+// What every companion's side answers (companion_control.hpp), from hers; `eyes`: the ones she can warp to now.
+CompanionContext companion_of(const PhantomContext& c, int eyes);
+
 // The game's side. Every call is made on the game's thread, once a frame at most.
-class IPhantomControlAdapter {
+class IPhantomControlAdapter : public ICompanionControlAdapter {
 public:
-    virtual ~IPhantomControlAdapter() = default;
+    CompanionContext companion() override;  // (from context() and targets())
     virtual PhantomContext context() = 0;
     // The things she can be sent to in her form (eyes for a Warp Phantom).
     virtual void targets(const PhantomContext& c, std::vector<PhantomTarget>& out) = 0;

@@ -133,8 +133,19 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
                      bool acts) {
     Shown out;
     const float px = q12(peek(kPlayerPos)), py = q12(peek(kPlayerPos + 4)), pz = q12(peek(kPlayerPos + 8));
-    if (carrying(peek)) {  // "Throw" above Link
+    const bool steered = std::hypot(stick_x, stick_y) > 0.3f;
+    // the way the player steers (the stick), else the way Link faces
+    const float facing = steered ? std::atan2(stick_x, stick_y)
+                                 : float(half_at(peek, kPlayerAngle)) * (6.2831853f / 65536.0f);
+    if (const uint32_t held = carried(peek)) {  // "Place" above where it goes, else "Throw" above Link
         reset();
+        Place p;
+        if (place_by(peek, held, px, py, pz, facing, p)) {
+            out.on = project(peek, cam, p.x, p.y + 1.1f, p.z, out.x, out.y) && out.y > 8 && out.y < 184;
+            if (!out.on) out.on = project(peek, cam, px, py + 2.1f, pz, out.x, out.y);
+            if (out.on) out.verb = Verb::Place;
+            return out;
+        }
         if (project(peek, cam, px, py + 2.1f, pz, out.x, out.y)) out.on = true, out.verb = Verb::Throw;
         return out;
     }
@@ -143,14 +154,10 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
         reset();
         return out;
     }
-    const bool steered = std::hypot(stick_x, stick_y) > 0.3f;
     if (acts && steered && enemy_near(peek, px, py, pz)) {  // (A rolls)
         reset();
         return out;
     }
-    // the way the player steers (the stick), else the way Link faces
-    const float facing = steered ? std::atan2(stick_x, stick_y)
-                                                             : float(half_at(peek, kPlayerAngle)) * (6.2831853f / 65536.0f);
     const ActTarget t = choose(peek, types, px, py, pz, facing, ref_, acts).target;
     frames_ = t.on && t.ref == ref_ ? frames_ + 1 : 0;
     g_held = ref_ = t.ref;
@@ -160,32 +167,67 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
     return out;
 }
 
-bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown, float px, float py, float pz, float facing,
-                  float& dx, float& dz) {
-    constexpr uint32_t kForceGem = 0x464F5243;  // 'FORC'
-    constexpr int kPedestal = 21;               // (free: its state +8 is 0 and no gem lies on it, +0x64)
+namespace {
+// Calls back with each free place of what he holds: a Force Gem's pedestal (class 21), the Boss Key's lock (33). Asked of the
+// object's class as the game's own check does (func_ov017_0215e338, func_ov017_0215dff0): the function at +0x1C of its table,
+// "mov r0, #type; bx lr". So neither release needs the map files for it. A place is free while its state (+8) is 0 (4: a gem
+// is set; 5: the lock is open); a pedestal also names no gem (+0x64) and has none lying on it.
+template <class F>
+void each_place(const Peek& peek, uint32_t held, F&& found) {
+    constexpr uint32_t kForceGem = 0x464F5243, kBossKey = 0x424B4559;  // 'FORC', 'BKEY'
+    const uint32_t what = in_ram(held) ? peek(held + 4) : 0;
+    if (what != kForceGem && what != kBossKey) return;
+    const uint32_t type = what == kForceGem ? 21 : 33;
+    const uint32_t am = peek(kActorManager);
+    const uint32_t n = in_ram(am) ? half_at(peek, am) : 0, tab = in_ram(am) ? peek(am + 0x10) : 0;
+    const uint32_t mgr = peek(mapobj::kObjManager);
+    const uint32_t arr = in_ram(mgr) ? peek(mgr + 0xC) : 0, count = in_ram(mgr) ? peek(mgr + 0x10) : 0;
+    for (uint32_t i = 0; in_ram(arr) && i < count && i < 512; i++) {
+        const uint32_t o = peek(arr + 4 * i), table = in_ram(o) ? peek(o) : 0, fn = in_ram(table) ? peek(table + 0x1C) : 0;
+        if (!in_ram(fn) || (fn & 3) || peek(fn) != (0xE3A00000u | type) || peek(fn + 4) != 0xE12FFF1Eu) continue;
+        const Place p{q12(peek(o + 0x18)), q12(peek(o + 0x1C)), q12(peek(o + 0x20))};
+        bool taken = peek(o + 8) != 0 || (what == kForceGem && peek(o + 0x64) != 0xFFFFFFFFu);
+        for (uint32_t k = 0; what == kForceGem && in_ram(tab) && k < n && k < 512 && !taken; k++) {
+            const uint32_t a = peek(tab + 4 * k);
+            if (!in_ram(a) || a == held || !byte_at(peek, a + 0x118) || peek(a + 4) != kForceGem) continue;
+            taken = std::hypot(q12(peek(a + 0x48)) - p.x, q12(peek(a + 0x50)) - p.z) < 0.8f;
+        }
+        if (!taken) found(p);
+    }
+}
+// How near a place is by him: whichever way he faces (LinkFarore's, and about the game's own for a tap, 3.0), and when he
+// faces it. That is what the last pedestal needs from between the two in front of it (4.2).
+constexpr float kPlaceReach = 3.4f, kPlaceAhead = 5.0f, kPlaceAheadCos = 0.7f;
+constexpr float kPlaceHigh = 2.5f;  // (up or down)
+}  // namespace
+
+bool place_by(const Peek& peek, uint32_t held, float px, float py, float pz, float facing, Place& out) {
+    const float fx = std::sin(facing), fz = std::cos(facing);
+    float best = 1e9f;
+    each_place(peek, held, [&](const Place& p) {
+        const float d = std::hypot(p.x - px, p.z - pz);
+        const float ahead = d > 0.05f ? ((p.x - px) * fx + (p.z - pz) * fz) / d : 1.0f;
+        if (std::fabs(p.y - py) > kPlaceHigh || d > (ahead >= kPlaceAheadCos ? kPlaceAhead : kPlaceReach)) return;
+        if (const float score = d * (1.6f - ahead); score < best) best = score, out = p;
+    });
+    return best < 1e9f;
+}
+
+bool place_at(const Peek& peek, uint32_t held, float px, float py, float pz, float x, float z, Place& out) {
+    float best = 1.5f;  // (the block it stands on, not only its top)
+    each_place(peek, held, [&](const Place& p) {
+        if (std::fabs(p.y - py) > kPlaceHigh || std::hypot(p.x - px, p.z - pz) > kPlaceAhead) return;
+        if (const float d = std::hypot(p.x - x, p.z - z); d < best) best = d, out = p;
+    });
+    return best < 1.5f;
+}
+
+bool throw_target(const Peek& peek, uint32_t thrown, float px, float py, float pz, float facing, float& dx, float& dz) {
     const float fx = std::sin(facing), fz = std::cos(facing);
     const uint32_t am = peek(kActorManager);
     const uint32_t n = in_ram(am) ? half_at(peek, am) : 0, tab = in_ram(am) ? peek(am + 0x10) : 0;
     const auto actor = [&](uint32_t i) { const uint32_t a = peek(tab + 4 * i); return in_ram(a) && byte_at(peek, a + 0x118) ? a : 0u; };
     float best = 1e9f;
-    if (in_ram(thrown) && peek(thrown + 4) == kForceGem) {
-        const uint32_t mgr = peek(mapobj::kObjManager);
-        const uint32_t arr = in_ram(mgr) ? peek(mgr + 0xC) : 0, count = in_ram(mgr) ? peek(mgr + 0x10) : 0;
-        for (uint32_t i = 0; in_ram(arr) && i < count && i < 512; i++) {
-            const uint32_t o = peek(arr + 4 * i);
-            if (!in_ram(o) || types.type(o, peek) != kPedestal || peek(o + 8) != 0 || peek(o + 0x64) != 0xFFFFFFFFu) continue;
-            const float x = q12(peek(o + 0x18)), z = q12(peek(o + 0x20)), d = std::hypot(x - px, z - pz);
-            const float ahead = d > 0.05f ? ((x - px) * fx + (z - pz) * fz) / d : 1.0f;
-            if (std::fabs(q12(peek(o + 0x1C)) - py) > 2.5f || d > 3.4f || (d > 3.0f && ahead < 0.25f)) continue;
-            bool taken = false;
-            for (uint32_t k = 0; in_ram(tab) && k < n && k < 512 && !taken; k++)
-                if (const uint32_t a = actor(k); a && a != thrown && peek(a + 4) == kForceGem)
-                    taken = std::hypot(q12(peek(a + 0x48)) - x, q12(peek(a + 0x50)) - z) < 0.8f;
-            if (const float score = d * (1.6f - ahead); !taken && score < best) best = score, dx = x - px, dz = z - pz;
-        }
-        return best < 1e9f;
-    }
     for (uint32_t i = 0; in_ram(tab) && i < n && i < 512; i++) {
         const uint32_t a = actor(i);
         if (!a || a == thrown || !byte_at(peek, a + 0x11A) || peek(a + 0x12C) != 2 || shot_type(peek(a + 4)) ||

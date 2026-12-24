@@ -38,6 +38,34 @@ const char* phantom_state_name(PhantomState s) {
     }
 }
 
+CompanionContext companion_of(const PhantomContext& c, int eyes) {
+    CompanionContext o;
+    switch (c.form) {
+        case PhantomForm::Normal: o.kind = CompanionKind::StPhantomNormal; break;
+        case PhantomForm::Torch: o.kind = CompanionKind::StPhantomTorch; break;
+        case PhantomForm::Warp: o.kind = CompanionKind::StPhantomWarp; break;
+        case PhantomForm::Wrecker: o.kind = CompanionKind::StPhantomWrecker; break;
+        default: break;
+    }
+    o.can_control_now = can_control_phantom_now(c) && o.kind != CompanionKind::None;
+    o.is_companion_active = c.view_on_her;
+    o.is_link_mounted = c.link_riding;
+    o.is_busy_or_locked = c.busy || c.link_hurt;
+    o.available_warp_eyes = c.form == PhantomForm::Warp ? eyes : 0;
+    return o;
+}
+
+CompanionContext IPhantomControlAdapter::companion() {
+    const PhantomContext c = context();
+    int eyes = 0;
+    if (can_control_phantom_now(c) && c.form == PhantomForm::Warp) {
+        std::vector<PhantomTarget> t;
+        targets(c, t);
+        for (const PhantomTarget& e : t) eyes += e.kind == PhantomTargetKind::Eye;
+    }
+    return companion_of(c, eyes);
+}
+
 PhantomGate phantom_gate(const PhantomContext& c) {
     if (!c.build_ok) return PhantomGate::Build;
     if (c.cutscene) return PhantomGate::Cutscene;

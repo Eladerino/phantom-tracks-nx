@@ -89,6 +89,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(J
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMinimapHints)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::minimap_hints.store(on != JNI_FALSE ? 1 : 0);
+}
+
 // "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera; `single`: the Single layout's.
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean single, jboolean on) {
     (single != JNI_FALSE ? ntr::pad::single_one_camera : ntr::pad::one_camera).store(on != JNI_FALSE ? 1 : 0);
@@ -108,6 +112,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions
 
 extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JNIEnv*, jclass) {
     return ntr::pad::vehicle_mode.load();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeShipLeft)(JNIEnv*, jclass) {
+    return ntr::pad::ship_left.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleZonesOn)(JNIEnv*, jclass) {
@@ -296,6 +304,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFishingAssis
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAutoHourglass)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::auto_hourglass.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetGoronDirect)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::goron_direct.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeSailing)(JNIEnv*, jclass, jboolean on) {

@@ -116,6 +116,9 @@ final class MenuRows {
         add("fight.auto_hourglass", GAME, MAIN, "", "Auto hourglass", TOGGLE,
                 "In the last fights, with the Phantom Sphere ready: LT on a controller (a quick tap, with Lock-on) or a tap on its icon stops "
                         + "time, the hourglass drawn for you.", false, PH, "");
+        add("goron.direct", GAME, MAIN, "", "Gongoron on buttons", TOGGLE,
+                "Where Gongoron is with you: a tap of LT or R swaps with him, and B rolls him at an enemy. "
+                        + "No tap on his portrait needed.", false, PH, "");
         add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
                 "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
                         + "release; classic route mode on a Europe ROM).", false, PH, "");
@@ -171,6 +174,9 @@ final class MenuRows {
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner: drag it to move it, pinch it to size it, tap it to swap the "
                         + "screens.");
+        add("display.minimap_hints", DISPLAY, "", "Minimap hints", TOGGLE,
+                "In Single, the Map and Hide buttons shown beside the minimap. Off hides them; tapping the minimap itself "
+                        + "still works.");
         add("display.fps", DISPLAY, "COUNTER", "FPS counter", TOGGLE,
                 "The game's frames a second. Drag it anywhere on the screen.");
 

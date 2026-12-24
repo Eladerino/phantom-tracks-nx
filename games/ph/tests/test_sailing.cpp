@@ -215,6 +215,31 @@ static void test_launch() {
     l.ask(), in.player = false;
     for (int i = 0; i < Launch::kGiveUp + 5; i++) l.step(in);
     CHECK(!l.busy() && !l.started());
+    // A touch once GO! is pressed does not take the ship from the helm: it has set off. With the chart still up long
+    // after, GO! was missed: the player draws.
+    const auto to_go = [&] {
+        in = {}, in.deck = true, in.ship = {114, 111}, in.heading = kPi;
+        l.ask(), l.step(in);
+        in.deck = false, in.chart = true;
+        int taps = 0;
+        for (int i = 0; i < 150 && taps < Launch::kTap; i++) {
+            const ntr::TouchPoint p = l.step(in);
+            taps += p.on && p.x == Launch::kGoX && p.y == Launch::kGoY;
+        }
+        l.step(in);
+        return taps == Launch::kTap && l.busy();
+    };
+    CHECK(to_go());
+    in.player = true;
+    for (int i = 0; i < 40; i++) l.step(in);
+    in.chart = false, in.deck = true, l.step(in);
+    CHECK(l.busy());
+    in.lever = true, l.step(in);
+    CHECK(!l.busy() && l.started());
+    CHECK(to_go());
+    in.player = true;
+    for (int i = 0; i < Launch::kLeave + 2; i++) l.step(in);
+    CHECK(!l.busy() && !l.started());
     // At the sea's edge, or by land, the line goes where there is water.
     CHECK(clear_way({114, 176}, 0, 14, {}).y < 0.1f);
     CHECK(clear_way({100, 100}, kPi, 14, [](int, int y) { return y > 98; }).y > -0.2f);

@@ -128,6 +128,9 @@ struct Icons {
     Box view_box, call_box;
 };
 Icons find_icons(const std::vector<ntr::ObjRect>& objs);
+// A text box that lies over them and the hint beside them: a message's, as wide as the screen nearly. Not the name of a
+// floor at the top, shown while she is steered.
+bool covers_icons(const Box& text);
 // One of those icons' sprites by its picture, wherever it is as they slide in or out at the left edge (find_icons knows
 // them only in place). USA release.
 bool icon_sprite(const ntr::ObjRect& o);

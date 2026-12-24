@@ -12,16 +12,25 @@ Addresses addresses_for(const std::string& game_code, int revision) {
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
     // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
     // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
-    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE"};
+    // The Hand Setting: the byte 2 on in overlay 0's data_ov000_020ec754 (its Europe address; zeldaret/ph config/usa, eur),
+    // 0 right-handed, 1 left-handed. USA: the only byte of main RAM that was 0 and 1 with the setting in three saves, each loaded
+    // both ways. Europe: from the decompilation's tables, not run.
+    if (game_code == "AZEE") return {0x02063C00, 0x02064400, true, 0x020EC6F4};
+    if (game_code == "AZEP") return {0x02063C00, 0x02064400, false, 0x020EC754};
     return {};
 }
 
 namespace {
 Addresses g_release;
+constexpr int kLit = 222, kLitLeft = 2;  // the lever's lit half: its x, right- and left-handed
 }  // namespace
 
 void set_release(const std::string& game_code, int revision) { g_release = addresses_for(game_code, revision); }
 const Addresses& release_addresses() { return g_release; }
+
+bool left_handed(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
+    return a.hand && peek && ((peek(a.hand) >> 16) & 0xFF) == 1;
+}
 
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
     Readback r;
@@ -31,11 +40,15 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
     for (uint32_t p = a.oam_lo; p + 8 <= a.oam_hi; p += 4) {
         const uint32_t w0 = peek(p);
         const uint32_t a0 = w0 & 0xFFFF, a1 = w0 >> 16;
-        if ((a1 & 0x1FF) != 222 || (a0 & 0x300) == 0x200) continue;
+        const int x = int(a1 & 0x1FF);
+        // (at the left edge only a wide sprite, as the lit half is: other things pass there)
+        const bool left = x == kLitLeft && (a0 >> 14) == 1;
+        if ((x != kLit && !left) || (a0 & 0x300) == 0x200) continue;
         const uint32_t y = a0 & 0xFF, pal = (peek(p + 4) & 0xFFFF) >> 12;
         if (y < 80 || y > 135 || (pal != 8 && pal != 9)) continue;
         r.lever = true;
         r.going = pal == 8;
+        r.left = left;
         break;
     }
     return r;
@@ -47,7 +60,8 @@ int deck_from_screen(const std::vector<ntr::ObjRect>& objs) {
         const int x = int(std::lround(o.x0)), y = int(std::lround(o.y0)), w = int(std::lround(o.w())),
                   h = int(std::lround(o.h()));
         if (y == 168 && w == 32 && h == 16 && (o.a2 & 0x3FF) == 0x013 && x >= -24 && x <= 8) return 1;  // (Menu)
-        if (x == 222 && y >= 80 && y <= 135 && (o.palette == 8 || o.palette == 9)) return 1;            // (the lever)
+        if ((x == kLit || (x == kLitLeft && w == 32)) && y >= 80 && y <= 135 && (o.palette == 8 || o.palette == 9))
+            return 1;  // (the lever)
     }
     return 0;
 }
@@ -97,10 +111,10 @@ Crane::In read_crane(uint32_t screen, bool blocked, const std::function<uint32_t
     return in;
 }
 
-bool control_at(int x, int y, bool lever) {
+bool control_at(int x, int y, bool lever, bool left) {
     if (x < 0 || x > 255) return false;  // (a widescreen margin)
     if (y >= 168) return true;           // (Menu, its bar, Jump, Route)
-    return lever && x >= 214 && y >= 64 && y < 138;
+    return lever && (left ? x <= 255 - 214 : x >= 214) && y >= 64 && y < 138;
 }
 
 bool has_cannon(const std::function<uint32_t(uint32_t)>& peek) {
@@ -166,7 +180,7 @@ void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq&
             want_ = -1;  // (no lever on the screen now: the chart, a scene)
         } else {
             start(seq);
-            seq.tap(kLeverX, want_ == 1 ? kLeverGoY : kLeverStopY, kTapFrames);
+            seq.tap(rb.left ? kLeverLeftX : kLeverX, want_ == 1 ? kLeverGoY : kLeverStopY, kTapFrames);
             attempts_++, settle_ = kLeverSettle;
             if (!rb.valid) going_ = want_ == 1, want_ = -1;
         }

@@ -125,6 +125,7 @@ static void test_suite_settings() {
         {"free_cam", "0"}, {"rumble", "0"},
         {"action_prompt", "0"},
         {"prompt_style", "0"},
+        {"goron_direct", "0"},
     };
     restore_scoped_keys(shared, games, 0, gfx_defs);
     restore_scoped_keys(shared, games, 0, ph_enh_defs);
