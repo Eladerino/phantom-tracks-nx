@@ -1733,6 +1733,8 @@ public:
         if (scene && s_.choice_select.load()) scene_wait_ = true;
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
             scene_wait_ = false;
+        else if ((pressed & ntr::KeyB) && rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::back_arrow(touch_mode))
+            scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
         // What the player is doing, and whether the pointer may come up for it (input_mode.hpp, the Virtual stylus setting).
         // (at sea, CannonAim owns the cannon reticle; pointer_ stays off while boat_rb.valid tells deck from chart)
@@ -1799,7 +1801,7 @@ public:
         const bool was_pointing = pointer_.shown();
         const ph::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
-        if (pin.back_only) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
+        if (pin.back_only && !pin.item) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && ph::padhooks::debug())

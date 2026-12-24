@@ -204,6 +204,11 @@ static void test_map_in_talk() {
 }
 
 // A picture on a wall up close (WallPicture). The sprites are the smith's Triforce's, as the game drew them.
+static void test_back_arrow() {
+    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 44u}) CHECK(back_arrow(mode));
+    for (const uint32_t mode : {0u, 1u, 2u, 6u, 18u, 25u, 34u, 40u, 54u, 55u, 59u}) CHECK(!back_arrow(mode));
+}
+
 static void test_wall_picture() {
     using W = WallPicture;
     constexpr uint32_t B = W::kKeyB, Select = W::kKeySelect, Down = W::kKeyDown;
@@ -294,6 +299,7 @@ int main() {
     test_sail();
     test_hurt();
     test_map_in_talk();
+    test_back_arrow();
     test_wall_picture();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

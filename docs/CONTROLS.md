@@ -320,6 +320,9 @@ next realm, are stops too. Only stations the map already shows are offered. The 
 freely, to draw by hand with A held. With no controller the arrow keys do the same. By finger or mouse, tap or click a
 station and its route is drawn; drawing by hand works as always.
 
+The rail map and the Collection with its pages (stamp book, letters, treasure, train parts), opened from the train, are
+left with B, a page at a time.
+
 ### Spirit Flute
 
 | Input | Does |

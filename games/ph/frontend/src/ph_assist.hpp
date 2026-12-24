@@ -149,6 +149,11 @@ private:
     uint32_t swallow_ = 0;
 };
 
+// The touch screen's modes (MapInTalk::kTouchMode) with a back arrow at the bottom left: the land map, the sea chart, the
+// Collection, the chart of the seas. B taps it at once there, even just after a conversation, when the pointer still waits
+// for the stick.
+constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || (mode >= 19 && mode <= 21) || mode == 44; }
+
 // A picture on a wall looked at up close (the Temple of Fire's "1 4 2 3", the smith's Triforce, the sun crest's tablet):
 // the picture fills the touch screen, with the back arrow at its bottom left and a green Map (or Sea Chart) button at
 // its bottom right. The game says Link may walk all the while, so nothing knew that a screen was up: no pointer, B was
