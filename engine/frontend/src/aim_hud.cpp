@@ -7,11 +7,11 @@
 
 namespace ntr {
 
-void draw_reticle(GlPresenter& gl, const Rect& bottom, int extra, float x, float y) {
+void draw_reticle(GlPresenter& gl, const Rect& bottom, int extra, float x, float y, const Rect* within) {
     float cx = 0, cy = 0;
     from_ds(bottom, extra, x, y, cx, cy);
     const float u = std::max(1.0f, bottom.h / 192.0f);  // one DS pixel
-    keep_inside(bottom, 6.0f * u, cx, cy);  // (at the very edge too: the whole mark is seen)
+    keep_inside(within ? *within : bottom, 6.0f * u, cx, cy);  // (at the very edge too: the whole mark is seen)
     auto ring = [&](float r, float t, uint32_t argb) {
         gl.fill({cx - r, cy - r, 2 * r, t}, argb);
         gl.fill({cx - r, cy + r - t, 2 * r, t}, argb);
@@ -76,13 +76,20 @@ void draw_aim_hud(GlPresenter& gl, const Rect& bottom, int extra, const AimHud& 
             if (x >= 0 && x <= 255 && y >= 0 && y <= 191) dot(gl, bottom, extra, x, y, 1.0f, 0x60FFFFFFu);
         }
     }
-    if (hud.line) dotted(gl, bottom, extra, hud.line_x, hud.line_y, hud.x, hud.y, 6.0f, 0xC0FFFFFFu);
+    if (hud.far_on) dotted(gl, bottom, extra, hud.line_x, hud.line_y, hud.far_x, hud.far_y, 6.0f, 0xC0FFFFFFu);
+    else if (hud.line) dotted(gl, bottom, extra, hud.line_x, hud.line_y, hud.x, hud.y, 6.0f, 0xC0FFFFFFu);
     for (int i = 0; i < hud.trail; i++) dot(gl, bottom, extra, hud.trail_x[i], hud.trail_y[i], 2.0f, 0xD0FFE070u);
     if (hud.mark) {
         dot(gl, bottom, extra, hud.mark_x, hud.mark_y, 4.0f, 0xFFFFE070u);
         dotted(gl, bottom, extra, hud.mark_x, hud.mark_y, hud.x, hud.y, 4.0f, 0xD0FFE070u);
     }
     if (hud.lag) dot(gl, bottom, extra, hud.lag_x, hud.lag_y, 2.0f, 0x80FFFFFFu);
+    if (hud.far_on) {
+        const Rect both{bottom.x, bottom.y - bottom.h, bottom.w, bottom.h * 2};
+        draw_reticle(gl, bottom, extra, hud.far_x, hud.far_y, &both);
+        if (hud.down) dot(gl, bottom, extra, hud.far_x, hud.far_y, 3.0f, 0xFFFFE070u);
+        return;
+    }
     draw_reticle(gl, bottom, extra, hud.x, hud.y);
     if (hud.down) dot(gl, bottom, extra, hud.x, hud.y, 3.0f, 0xFFFFE070u);  // (the pen on the screen: a gold centre)
 }

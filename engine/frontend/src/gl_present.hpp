@@ -69,6 +69,10 @@ public:
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // Over a wide picture just drawn by screen() (`held` as there): a scene the game builds only `half` DS pixels each side
+    // of the middle leaves the bare backdrop beyond it. There the scene's own edge is carried on, toward `deep`; whatever
+    // else is drawn there (the HUD) stays.
+    void continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep);
     // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
     // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
     // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,

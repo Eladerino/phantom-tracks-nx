@@ -3,6 +3,7 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <iterator>
 
 #include "ph_minigames.hpp"
 #include "ph_temple.hpp"
@@ -227,7 +228,36 @@ void test_menus_closed() {
 }
 }  // namespace
 
+// Which mini-games fill the window, and how: joined, or the touch screen's view alone.
+static void test_wide_view() {
+    using ph::minigames::WideView;
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseFishing, 0) == WideView::Joined);
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseMolida, ph::minigames::kMapRange) == WideView::Joined);
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseMolida, 0) == WideView::None);  // (the island itself)
+    CHECK(ph::minigames::wide_view(ph::minigames::kCourseSalvage, 0) == WideView::Touch);
+    CHECK(ph::minigames::wide_view(0, 0) == WideView::None && ph::minigames::wide_view(-1, 0) == WideView::None);
+}
+
+static void test_range() {
+    using namespace ph::minigames;
+    // (the hut's outlines go down the whole picture, each on its own side)
+    const auto down = [](const auto& o, float side) {
+        bool ok = o[0].y == 0 && std::end(o)[-1].y == 192;
+        for (size_t i = 0; i < std::size(o); i++) ok = ok && o[i].x * side > 0 && (i == 0 || o[i].y >= o[i - 1].y);
+        return ok;
+    };
+    CHECK(down(kHutLeft, -1) && down(kHutRight, 1));
+    float x = 60, y = 100;  // (on the touch screen, near Link: as it is)
+    range_touch(x, y);
+    CHECK(x == 60 && y == 100);
+    x = 203, y = -56;  // (a target up in the hut: half as far across, at half the height)
+    range_touch(x, y);
+    CHECK(x > 164 && x < 167 && y == kRangeTouchTop);
+}
+
 int main() {
+    test_range();
+    test_wide_view();
     test_menus_closed();
     test_floors();
     test_at_wheel();

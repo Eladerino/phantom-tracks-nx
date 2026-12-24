@@ -304,30 +304,52 @@ static void test_sight_tap() {
 }
 
 
-// The salvage slider: read only with its list pointer in place; the stick takes the handle from where it is.
-static void test_salvage() {
-    Addresses a = addresses_for("AZEE", 0);
-    CHECK(a.salvage);
-    CHECK(!addresses_for("AZEP", 0).salvage);
+// The salvage arm: read from what the player is in, on its own screen; the lever is taken where it is, stays where it is
+// put, and is taken again when it is knocked loose.
+static void test_crane() {
     std::map<uint32_t, uint32_t> mem;
     const auto peek = [&](uint32_t p) { auto it = mem.find(p); return it == mem.end() ? 0u : it->second; };
-    CHECK(!read_salvage(a, peek).on);
-    mem[a.salvage - 0x10] = a.salvage + 0x760, mem[a.salvage + 4] = uint32_t(-50), mem[a.salvage + 8] = 0;
-    SalvageRead rd = read_salvage(a, peek);
-    CHECK(rd.on && rd.x == -50 && rd.y == 0);
-    mem[a.salvage + 4] = 400;  // (not the slider: off)
-    CHECK(!read_salvage(a, peek).on);
-    Salvage s;
-    CHECK(!s.step(rd, 0, 0).on);                 // (at rest: no touch)
-    ntr::TouchPoint t = s.step(rd, 1.0f, 0);       // picked up at the handle, slid right
-    CHECK(t.on && t.x == kSlideX - 50 + 6 && t.y == kSlideY);
-    for (int i = 0; i < 30; i++) t = s.step(rd, 1.0f, 1.0f);
-    CHECK(t.on && t.x == kSlideX + kSlideW && t.y == kSlideY + kSlideH);
-    for (int i = 0; i < 30 && t.on; i++) t = s.step(rd, 0, 0);  // let go: back to the middle, then up
-    CHECK(!t.on && !s.down());
-    SalvageRead off;
-    s.step(rd, 1.0f, 0);
-    CHECK(!s.step(off, 1.0f, 0).on);
+    const uint32_t who = 0x021B1000u;
+    CHECK(!read_crane(Crane::kScreen, false, peek).active);  // (nobody there)
+    mem[0x027E0F90u] = who, mem[who + 0x32C] = uint32_t(-20), mem[who + 0x330] = 0, mem[who + 0x334] = 3;
+    Crane::In in = read_crane(Crane::kScreen, false, peek);
+    CHECK(in.active && in.lever == -20 && in.gear == 0);
+    CHECK(!read_crane(1, false, peek).active && !read_crane(Crane::kScreen, true, peek).active);
+    mem[who + 0x334] = 6;
+    CHECK(!read_crane(Crane::kScreen, false, peek).active);
+
+    Crane c;
+    CHECK(!c.step(in).on);  // (at rest: no touch)
+    in.along = 1.0f;
+    ntr::TouchPoint t = c.step(in);
+    CHECK(t.on && t.x == Crane::kMiddle - 20 && t.y == Crane::kLever);  // (taken where it is)
+    const auto follow = [&](int frames) {
+        for (int i = 0; i < frames; i++) {
+            t = c.step(in);
+            if (t.on) in.lever = t.x - Crane::kMiddle, in.gear = t.y - Crane::kLever;
+        }
+    };
+    follow(80);
+    CHECK(t.on && t.x == Crane::kMiddle + Crane::kEnd && t.y == Crane::kLever);  // (as far as it goes)
+    in.along = 0, in.speed = -1.0f;
+    follow(1);
+    CHECK(t.on && t.x == Crane::kMiddle + Crane::kEnd && t.y == Crane::kLever + Crane::kSlow);
+    in.speed = 1.0f;
+    follow(1);
+    CHECK(t.y == Crane::kLever + Crane::kFast);
+    in.speed = 0;
+    follow(Crane::kRests + 2);
+    CHECK(!t.on && !c.down() && in.lever == Crane::kEnd);  // (let go: it stays)
+
+    in.along = -1.0f;
+    bool lifted = false;
+    for (int i = 0; i < 60 && !lifted; i++) lifted = !c.step(in).on && i > Crane::kWaits;  // (it does not follow)
+    CHECK(lifted);
+    in.lever = 0;
+    for (int i = 0; i < Crane::kWaits + 1; i++) t = c.step(in);
+    CHECK(t.on && t.x == Crane::kMiddle);  // (taken again where it is now)
+    in.active = false;
+    CHECK(!c.step(in).on);
 }
 
 // The mouse on the deck's own controls is the stylus; the lever only while it is shown.
@@ -370,7 +392,7 @@ int main() {
     test_fire();
     test_look();
     test_read();
-    test_salvage();
+    test_crane();
     test_mode();
     test_deck_from_screen();
     test_sight_tap();
