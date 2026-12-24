@@ -141,7 +141,9 @@ void main() {
         float t = clamp(dot(c - e, d) / max(dot(d, d), 0.0001), 0.0, 1.0);
         vec3 mixed = e + d * t;
         bool bare = is_backdrop(c, a, b);
-        if (!bare && out_by >= 3.0 * uRect.y) discard;
+        // (shaken the other way, the scene's own edge comes further out: its last column, with only the backdrop beyond)
+        bool last = out_by < 7.0 * uRect.y && bare_column(vUV.x + outward, a, b) && !bare_column(vUV.x - outward, a, b);
+        if (!bare && out_by >= 3.0 * uRect.y && !last) discard;
         if (!bare && (t < 0.15 || distance(c, mixed) > 0.1)) {
             // (the scene itself, but the smooth filter mixed the backdrop into its last pixel: that pixel as it was)
             oColor = vec4(c, uFade);
