@@ -59,6 +59,7 @@
 #include <mutex>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -147,7 +148,6 @@
 #include "bug_report.hpp"
 #include "minimap_draw.hpp"
 #ifdef ST_PC_SETUP
-#include <thread>
 
 #include "game_builder.hpp"
 #include "pc_launcher.hpp"
