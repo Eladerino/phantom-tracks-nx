@@ -42,7 +42,7 @@ constexpr int kFireGap = 15;         // frames between two shots (the cannon tak
 // The release's sprite buffer (zero: not verified for the release, nothing is read).
 struct Addresses {
     uint32_t oam_lo = 0, oam_hi = 0;  // main RAM: the range scanned for the lever's sprite
-    uint32_t salvage = 0;             // main RAM: the salvage arm's slider (USA, Europe; 0: not measured)
+    bool usa = false;                 // the USA release: where the item flags are known (has_cannon)
 };
 Addresses addresses_for(const std::string& game_code, int revision);  // "AZEE" USA, "AZEP" Europe (two states)
 void set_release(const std::string& game_code, int revision);
@@ -111,15 +111,6 @@ private:
     int look_held_ = 0;    // frames the view's touch has been down (released early it reads as a tap: a shot)
 };
 
-// The salvage arm (the minigame at sea): one slider on the touch screen, the handle dragged left and right steers the
-// arm, up and down speeds it or slows it. Measured on USA (five states, the handle at each end): the slider's object
-// keeps the handle's offset from its centre, x -50..50 and y -10..10 (down +), at `salvage` + 4 and + 8, with
-// `salvage` - 0x10 pointing at `salvage` + 0x760 (its own list) while it is up. Drawn at kSlideX,kSlideY + offset.
-constexpr int kSlideX = 126, kSlideY = 172, kSlideW = 50, kSlideH = 10;
-struct SalvageRead {
-    bool on = false;
-    int x = 0, y = 0;  // the handle's offset, DS pixels
-};
 // The deck's own touch screen, from the sprites shown on it (`objs`: ph_text.hpp touch_objs, the touch screen's OAM as
 // shown): its Menu button bottom left (a 32x16 sprite at y 168, tile 0x013; slid a little left while the Menu bar opens
 // over it) or the lever's lit half (x 222, palette 8 or 9). The chart, the slate and salvage show neither (USA: 23 save
@@ -128,19 +119,38 @@ struct SalvageRead {
 // 0x02060D78 on USA, looked like the deck's flag but stayed 0 on the deck after the slate was opened and closed, and
 // read 1 on a slate with a line drawn.)
 int deck_from_screen(const std::vector<ntr::ObjRect>& objs);
-SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
-// The stick is the handle: where it points, the handle goes (at rest: back to the middle, then let go). A touch held
-// from the handle where it is, slid toward the stick's place a few pixels a frame (a jump would miss the handle).
-class Salvage {
+// The salvage arm (the treasure hunt under the sea, course 3): one lever on the touch screen. Left and right move the
+// arm along and stay where they are put; up slows its fall, down speeds it. The lever is held as the stylus would hold
+// it, taken where it is, and taken again when something knocks the arm loose. Read from the game itself (DTCM
+// 0x027E0F90, what the player is in), the same in USA and Europe. By Vizpok (PH-Recomp, GPL-3.0; see NOTICE.md).
+class Crane {
 public:
-    ntr::TouchPoint step(const SalvageRead& rd, float stick_x, float stick_y);
-    void reset() { down_ = false; }
+    static constexpr uint32_t kScreen = 34;  // the touch screen's mode while the arm is down
+    static constexpr int kMiddle = 128, kLever = 179, kEnd = 49;
+    static constexpr int kSlow = -24, kFast = 8;
+    static constexpr float kAlong = 1.5f;                // DS pixels a frame at full push
+    static constexpr float kPushed = 0.45f, kLet = 0.3f;  // the speed's push, and where it is let go
+    static constexpr int kGrabs = 5;                     // frames held still before the lever follows
+    static constexpr int kLost = 16, kWaits = 3;         // frames it may not follow; frames up before the next take
+    static constexpr int kRests = 8;                     // frames at rest before the pen lifts
+    static constexpr int kBackX = 25, kBackY = 170;      // the game's own Back button
+    struct In {
+        bool active = false;
+        int lever = 0, gear = 0;      // where the lever is (-49..49), its height (below 0 slow, above 0 fast)
+        float along = 0, speed = 0;   // the player's push, -1..1
+        float dead = 0.22f;
+    };
+    ntr::TouchPoint step(const In& in);
+    void reset() { *this = {}; }
     bool down() const { return down_; }
 
 private:
     bool down_ = false;
-    float x_ = 0, y_ = 0;  // the touch, as an offset from the slider's centre
+    int held_ = 0, lost_ = 0, wait_ = 0, rest_ = 0, gear_ = 0;
+    float x_ = 0;
 };
+// The arm as the game has it: active only on its screen and while it can be steered. `blocked`: a message is up.
+Crane::In read_crane(uint32_t screen, bool blocked, const std::function<uint32_t(uint32_t)>& peek);
 
 }  // namespace ph::boat

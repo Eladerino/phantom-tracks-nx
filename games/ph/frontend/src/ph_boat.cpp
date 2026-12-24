@@ -12,7 +12,7 @@ Addresses addresses_for(const std::string& game_code, int revision) {
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
     // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
     // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
-    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE" ? 0x021F56E0u : 0u};
+    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE"};
     return {};
 }
 
@@ -52,34 +52,49 @@ int deck_from_screen(const std::vector<ntr::ObjRect>& objs) {
     return 0;
 }
 
-SalvageRead read_salvage(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
-    SalvageRead r;
-    if (!a.salvage || !peek) return r;
-    if (peek(a.salvage - 0x10) != a.salvage + 0x760) return r;
-    const int x = int32_t(peek(a.salvage + 4)), y = int32_t(peek(a.salvage + 8));
-    if (x < -kSlideW - 2 || x > kSlideW + 2 || y < -kSlideH - 2 || y > kSlideH + 2) return r;
-    r.on = true, r.x = x, r.y = y;
-    return r;
+ntr::TouchPoint Crane::step(const In& in) {
+    if (!in.active) {
+        *this = {};
+        return {};
+    }
+    const float push = std::fabs(in.along) > in.dead ? in.along : 0.0f;
+    const float at = std::fabs(in.speed);
+    gear_ = at > kPushed ? (in.speed < 0 ? -1 : 1) : at < kLet ? 0 : gear_;
+    const bool on = push != 0 || gear_ != 0;
+    rest_ = on ? 0 : rest_ + 1;
+    if (wait_ > 0) wait_--;
+    if (!down_) {
+        if (!on || wait_ > 0) return {};
+        down_ = true, held_ = lost_ = 0, x_ = float(in.lever);
+    } else if (rest_ > kRests) {
+        down_ = false, wait_ = kWaits;
+        return {};
+    }
+    held_++;
+    int y = 0;
+    if (held_ > kGrabs) {
+        x_ = std::clamp(x_ + push * kAlong, float(-kEnd), float(kEnd));
+        y = gear_ < 0 ? kSlow : gear_ > 0 ? kFast : 0;
+        const int gear = in.gear < 0 ? -1 : in.gear > 0 ? 1 : 0;
+        lost_ = std::fabs(x_ - float(in.lever)) > 5.0f || gear != gear_ ? lost_ + 1 : 0;
+        if (lost_ > kLost) {  // (knocked loose: let go, and take it where it is now)
+            down_ = false, wait_ = kWaits;
+            return {};
+        }
+    }
+    return {true, kMiddle + int(std::lround(x_)), kLever + y};
 }
 
-ntr::TouchPoint Salvage::step(const SalvageRead& rd, float stick_x, float stick_y) {
-    if (!rd.on) {
-        down_ = false;
-        return {};
-    }
-    constexpr float kRest = 0.2f, kSpeed = 6.0f;
-    const bool pushed = std::hypot(stick_x, stick_y) > kRest;
-    if (!down_ && !pushed) return {};
-    if (!down_) down_ = true, x_ = float(rd.x), y_ = float(rd.y);  // (picked up where the handle is)
-    const float tx = pushed ? std::clamp(stick_x, -1.0f, 1.0f) * kSlideW : 0.0f;
-    const float ty = pushed ? std::clamp(stick_y, -1.0f, 1.0f) * kSlideH : 0.0f;
-    const auto toward = [](float v, float t, float step) { return v < t ? std::min(t, v + step) : std::max(t, v - step); };
-    x_ = toward(x_, tx, kSpeed), y_ = toward(y_, ty, kSpeed);
-    if (!pushed && std::fabs(x_) < 0.5f && std::fabs(y_) < 0.5f) {  // (back in the middle: let go)
-        down_ = false;
-        return {};
-    }
-    return {true, kSlideX + int(std::lround(x_)), kSlideY + int(std::lround(y_))};
+Crane::In read_crane(uint32_t screen, bool blocked, const std::function<uint32_t(uint32_t)>& peek) {
+    Crane::In in;
+    if (screen != Crane::kScreen || blocked || !peek) return in;
+    constexpr uint32_t kWho = 0x027E0F90u, kAlong = 0x32Cu, kAbove = 0x330u, kState = 0x334u;
+    const uint32_t who = peek(kWho);
+    if (who < 0x02000000u || who >= 0x02400000u || peek(who + kState) > 5u) return in;
+    in.active = true;
+    in.lever = int(int32_t(peek(who + kAlong)));
+    in.gear = int(int32_t(peek(who + kAbove)));
+    return in;
 }
 
 bool control_at(int x, int y, bool lever) {
@@ -90,8 +105,8 @@ bool control_at(int x, int y, bool lever) {
 
 bool has_cannon(const std::function<uint32_t(uint32_t)>& peek) {
     namespace adv = ph::adventure;
-    // (the item flags' addresses are the USA release's, as the salvage arm's: Europe's are elsewhere)
-    if (!g_release.salvage || !peek || peek(adv::kGameModeId) != 2u) return true;
+    // (the item flags' addresses are the USA release's: Europe's are elsewhere)
+    if (!g_release.usa || !peek || peek(adv::kGameModeId) != 2u) return true;
     const uint32_t im = peek(adv::kItemManagerPtr);
     if (im - 0x02000000u >= 0x400000u || (im & 3)) return true;
     return peek(im + adv::kImFlags + uint32_t(adv::kCannon >> 5) * 4) >> (adv::kCannon & 31) & 1;

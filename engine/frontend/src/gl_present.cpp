@@ -48,6 +48,8 @@ void main() {
 // smoothed; 4: a picture (uImage, RGBA), uColor.a over its own alpha; 5: a layer job's picture (Frame::layer) or a
 // CPU-made one (image()), its alpha kept, times uColor; 6: soft shadow around uRect (x0, y0, x1, y1), reach uRadius;
 // 7: a ROM sprite (uImage, RGBA): in its colours (alpha uBorder), or as a silhouette in uColor (uRadius > 0.5).
+// 8: a wide picture's bare sides (continue_sides): where uTex shows only the backdrop beyond the scene's own edge, that
+// edge's colours carried on, toward uColor. uRect: the edge from the left (0..1), a DS pixel across, a DS pixel down.
 // uSwap: the texture holds the software renderer's BGRA bytes uploaded as RGBA (ES has no GL_BGRA uploads).
 const char* kFragment = R"(
 in vec2 vUV;
@@ -65,6 +67,23 @@ uniform float uRadius;
 uniform float uBorder;
 uniform float uFade;
 uniform vec2 uView;  // (the vertex shader's: window size, for uMode 6's gl_FragCoord flip)
+// uMode 8's backdrop, a on the left and b on the right: as it is, as the floor's haze darkens it, or with a fish's white
+// jet over it.
+bool is_backdrop(vec3 c, vec3 a, vec3 b) {
+    float ka = dot(c, a) / max(dot(a, a), 0.0001), kb = dot(c, b) / max(dot(b, b), 0.0001);
+    vec3 w = vec3(1.0) - a;
+    float kw = dot(c - a, w) / max(dot(w, w), 0.0001);
+    return min(distance(c, a), distance(c, b)) <= 0.04 || (ka > 0.6 && ka < 1.0 && distance(c, a * ka) < 0.05) ||
+           (kb > 0.6 && kb < 1.0 && distance(c, b * kb) < 0.05) ||
+           (kw > 0.0 && kw < 0.8 && distance(c, a + w * kw) < 0.06);
+}
+// (a whole column of it: most of the heights looked at, since the HUD or a fish may be over one)
+bool bare_column(float x, vec3 a, vec3 b) {
+    int n = 0;
+    for (int i = 0; i < 5; i++) n += is_backdrop(texture(uTex, vec3(x, 0.3 + 0.12 * float(i), uLayer)).rgb, a, b) ? 1 : 0;
+    return n >= 3;
+}
+
 void main() {
     if (uMode == 0) {
         vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
@@ -96,6 +115,41 @@ void main() {
     else if (uMode == 7) {
         vec4 t = texture(uImage, vUV);
         oColor = uRadius > 0.5 ? vec4(uColor.rgb, uColor.a * t.a) : vec4(t.rgb, t.a * uBorder);
+    }
+    else if (uMode == 8) {
+        vec3 c = texture(uTex, vec3(vUV, uLayer)).rgb;
+        bool left = vUV.x < 0.5;
+        float out_by = uRect.x - (left ? vUV.x : 1.0 - vUV.x);  // (how far beyond the edge)
+        // The backdrop: the outermost pixels near the top, on either side (something may be passing one of them; the sea's
+        // floor comes up to a quarter of the way down).
+        vec3 a = texture(uTex, vec3(0.5 * uRect.y, 0.5 * uRect.z, uLayer)).rgb;
+        vec3 b = texture(uTex, vec3(1.0 - 0.5 * uRect.y, 0.1, uLayer)).rgb;
+        // (a mine's blow shakes the scene sideways, and for a moment the backdrop shows within its edge as well: a column
+        // of it, or the one its smoothing mixes with it)
+        float outward = left ? -uRect.y : uRect.y;
+        if (out_by <= 0.0 && !bare_column(vUV.x, a, b) && !bare_column(vUV.x + outward, a, b)) discard;
+        float x = left ? uRect.x + 2.0 * uRect.y : 1.0 - uRect.x - 2.0 * uRect.y;
+        if (bare_column(x, a, b)) x -= 3.0 * outward;
+        // (the left one's corners may hold the HUD, moved clear of a phone's buttons: the rows beside it instead)
+        float v0 = left ? 46.0 * uRect.z : 0.0, v1 = left ? 1.0 - 34.0 * uRect.z : 1.0;
+        vec3 sum = vec3(0.0);
+        for (int i = -4; i <= 4; i++) sum += texture(uTex, vec3(x, clamp(vUV.y + float(i) * 3.0 * uRect.z, v0, v1), uLayer)).rgb;
+        // (at the edge itself its smoothing mixes the scene and the backdrop: any mix of the two, but not the HUD over it)
+        vec3 e = sum / 9.0;
+        e.rg = min(e.rg, vec2(1.0, 1.25) * e.b);  // (always the sea's blues: a fish's yellow eye at the edge is not carried on)
+        vec3 d = a - e;
+        float t = clamp(dot(c - e, d) / max(dot(d, d), 0.0001), 0.0, 1.0);
+        vec3 mixed = e + d * t;
+        bool bare = is_backdrop(c, a, b);
+        // (shaken the other way, the scene's own edge comes further out: its last column, with only the backdrop beyond)
+        bool last = out_by < 7.0 * uRect.y && bare_column(vUV.x + outward, a, b) && !bare_column(vUV.x - outward, a, b);
+        if (!bare && out_by >= 3.0 * uRect.y && !last) discard;
+        if (!bare && (t < 0.15 || distance(c, mixed) > 0.1)) {
+            // (the scene itself, but the smooth filter mixed the backdrop into its last pixel: that pixel as it was)
+            oColor = vec4(c, uFade);
+            return;
+        }
+        oColor = vec4(mix(e, uColor.rgb, clamp(out_by / uRect.x, 0.0, 1.0) * 0.7), 1.0);
     }
     else oColor = vec4(uColor.rgb, uColor.a * texture(uFont, vUV).r);
     oColor.a *= uFade;
@@ -571,6 +625,24 @@ void GlPresenter::screen(const ntr::Frame& frame, int layer, const Rect& where, 
     quad(where, u0, v0, u1, v1);
     glEnable(GL_BLEND);
     glUniform1i(u_swap_, 0);
+}
+
+void GlPresenter::continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep) {
+    const int extra = frame.wide_extra, edge = 128 + extra - half;
+    const bool from_held = held && layer >= 0 && layer <= 1 && held_tex_[layer];
+    if (edge <= 0 || (!from_held && !frame.gl_texture)) return;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D_ARRAY, from_held ? held_tex_[layer] : frame.gl_texture);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D_ARRAY, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const float total = 256.0f + 2.0f * float(extra), in = float(edge) / total;
+    glUniform1i(u_mode_, 8);
+    glUniform1f(u_layer_, from_held ? 0.0f : float(layer));
+    glUniform4f(u_rect_, in, 1.0f / total, 1.0f / 192.0f, 0.0f);
+    set_color(u_color_, deep);
+    const float to = in + 4.0f / total;  // (and a little within the edge, for when the scene shakes)
+    quad({where.x, where.y, where.w * to, where.h}, 0, 0, to, 1);
+    quad({where.x + where.w * (1 - to), where.y, where.w * to, where.h}, 1 - to, 0, 1, 1);
 }
 
 bool GlPresenter::layer(const ntr::Frame& frame, int index, const Rect& where, bool smooth, bool wide, float u0,

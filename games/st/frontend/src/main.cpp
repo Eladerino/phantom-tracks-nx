@@ -824,6 +824,8 @@ struct Shared {
     std::atomic<bool> cannon_mouse_valid{false}, cannon_mouse_l{false};
     std::atomic<int> aim_mouse_x{0}, aim_mouse_y{0};
     std::atomic<bool> aim_mouse_valid{false}, aim_mouse_l{false}, aim_mouse_r{false};
+    std::atomic<int> link_x{128}, link_y{100};  // Link on the touch screen (st_warp.hpp joined_touch)
+    std::atomic<bool> rabbit_field{false}, aim_key_a{false};  // catching a rabbit from the train; the keyboard's A held
     std::atomic<int> aim_key_x{0}, aim_key_y{0};  // the keyboard's direction keys, when they aim (item_aim.hpp, KeyAim)
     std::atomic<bool> flute_active{false};
     std::atomic<int> flute_pipe{-1};
@@ -1170,7 +1172,11 @@ public:
         }
         last_cutscene_ = cutscene;
         // (L or R held: an item held ready - its pointer starts on Link; B is the item's then, not the back arrow)
-        const bool item = pad_play && link_free && (held & (ntr::KeyL | ntr::KeyR));
+        // (the Whip Race's whip and the Pirate Hideout's bow: in his hands without them)
+        const uint32_t ready = held | (st::aim::game_holds_item(st::warp::current_course(), [this](uint32_t a) { return rt_->peek32(a); })
+                                           ? uint32_t(ntr::KeyR)
+                                           : 0u);
+        const bool item = pad_play && link_free && (ready & (ntr::KeyL | ntr::KeyR));
         // (the Controls setting: Touch never uses the pointer; Controller always shows it)
         const int mode = s_.pad_mode.load();
         // (Auto: only while a controller is connected - with none, the on-screen buttons and touch alone, as in Touch;
@@ -1182,8 +1188,10 @@ public:
         uint32_t loaded[st::actions::kOverlaySlots];
         for (int i = 0; i < st::actions::kOverlaySlots; i++)
             loaded[i] = rt_->peek32(st::addresses().overlay_manager + 4u * uint32_t(i));
-        const ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, held,
+        ntr::AimCtx actx = st::aim::context([this](uint32_t a) { return rt_->peek32(a); }, ready,
                                                   pad_play && link_free, loaded, st::actions::kOverlaySlots);
+        actx.range_px = st::aim::reach(st::warp::current_course(), actx.item, actx.range_px);
+        s_.link_x = int(actx.anchor_x), s_.link_y = int(actx.anchor_y);
         const bool aiming = item && mode != 2 && s_.aim_mode.load() == 0 && ntr::ItemAim::supports(actx.profile);
         if (st::pad_debug()) {
             const std::string line = st::aim::debug_text() + " profile " + ntr::aim_profile_name(actx.profile) +
@@ -1203,6 +1211,20 @@ public:
                 ar.kx = float(s_.aim_key_x.load()), ar.ky = float(s_.aim_key_y.load());
             }
             aim = aim_.step(actx, ar, aim_tuning());
+            {  // (widescreen: a HUD piece moved out is pressed where it is drawn, never by aiming where it was)
+                std::lock_guard<std::mutex> lock(s_.hud_mutex);
+                const int mx = int(std::floor(ar.mouse_x)), my = int(std::floor(ar.mouse_y));
+                const int on = ar.mouse_valid && ar.mouse_left ? ntr::unmove_hud_x(mx, my, s_.hud.data(), s_.hud_count) : mx;
+                if (!aim.touch.on) aim_shift_x_ = aim_shift_y_ = 0;
+                else if (!aim_touched_) {
+                    int x = aim.touch.x, y = aim.touch.y;
+                    if (on != mx) x = std::clamp(on, 0, 255), y = std::clamp(my, 0, 191);
+                    else ntr::clear_of_moved_hud(x, y, s_.hud.data(), s_.hud_count);
+                    aim_shift_x_ = x - aim.touch.x, aim_shift_y_ = y - aim.touch.y;
+                }
+                aim_touched_ = aim.touch.on;
+                aim.touch.x = std::clamp(aim.touch.x + aim_shift_x_, 0, 255), aim.touch.y = std::clamp(aim.touch.y + aim_shift_y_, 0, 191);
+            }
             // (the pen's last point, kept for an aiming gap: the touch choice below holds it)
             if (aim.touch.on) aim_hold_x_ = aim.touch.x, aim_hold_y_ = aim.touch.y, aim_dip_ = ntr::ItemAim::kDipFrames;
             else aim_dip_ = 0;
@@ -1216,7 +1238,7 @@ public:
             // step() itself when aiming resumes.)
             // (Only a supported profile counts as a change: the adapter reads the equipped item from
             // the game every frame, and a flicker of that read to no item must not reset either.)
-            const bool put_away = !pad_play || !(held & (ntr::KeyL | ntr::KeyR)) || mode == 2 ||
+            const bool put_away = !pad_play || !(ready & (ntr::KeyL | ntr::KeyR)) || mode == 2 ||
                                   s_.aim_mode.load() != 0;
             const bool changed = actx.item_out && ntr::ItemAim::supports(actx.profile) &&
                                  actx.profile != aim_.profile();
@@ -1716,9 +1738,17 @@ public:
         }
         // (not driving, if only for a frame: no crosshair, and the mouse is the stylus)
         if (!train_driving) cannon_shown_ = false, s_.cannon_active = false;
+        // (a rabbit's field: no train controls there, a touch anywhere throws the net - the direction keys and A too)
+        const bool rabbit = train_driving && st::ui_mode([this](uint32_t a) { return rt_->peek32(a); }) == st::menus::kUiRabbit;
+        s_.rabbit_field = rabbit;
         if (train_driving) {
             train_gone_ = 0;
             vraw_.buttons |= train_buttons;
+            if (rabbit) {
+                vraw_.buttons = (vraw_.buttons & ntr::kVbFire) | (s_.aim_key_a.load() ? ntr::kVbFire : 0u);
+                if (std::hypot(vraw_.rx, vraw_.ry) > std::hypot(vraw_.lx, vraw_.ly)) vraw_.lx = vraw_.rx, vraw_.ly = vraw_.ry;
+                vraw_.rx = vraw_.ry = vraw_.lt = vraw_.rt = 0, vraw_.throttle = -1, vraw_.mouse_right = false;
+            }
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             vraw_.mouse_look_hold = true;
             vraw_.touch_down = touching;
@@ -1732,6 +1762,7 @@ public:
             craw.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
             craw.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
             craw.mouse_left = live && s_.cannon_mouse_l.load();
+            if (rabbit) craw.kb_dx = float(s_.aim_key_x.load()), craw.kb_dy = float(s_.aim_key_y.load());
             craw.origin_x = float(lx), craw.origin_y = float(ly);
             craw.ahead_x = 128.0f, craw.ahead_y = 80.0f;
             craw.wide_extra = bot_extra;
@@ -2739,6 +2770,17 @@ private:
         if (!ntr::write_png(path, pixels.data(), w, h)) std::fprintf(stderr, "screenshot: cannot write %s\n", path.c_str());
     }
 
+    // The settings' video, as wide as the scene wants (boss_cam_extra_); a joined mini-game's screens are drawn wider by the
+    // game's own camera, so it is told the width, and their sprites go to the edges.
+    void set_scene_video(const Settings& view) {
+        ntr::VideoSettings vs = video_for(view);
+        const int set_extra = vs.wide_extra;
+        if (boss_cam_extra_ > 0 && view.gpu) vs.wide_extra = boss_cam_extra_;
+        if (joined_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
+        st::set_wide_extra(joined_wide_ ? vs.wide_extra : set_extra);
+        rt_->set_video(vs);
+    }
+
     // Shows the frame (and the FPS counter, a note, the PC's menu) and applies a renderer change asked for in the menu.
     // The game has faded its screens to white (MASTER_BRIGHT: 1 in the top bits, up; 16 is all the way).
     static bool game_white(const ntr::Frame& f) {
@@ -2773,9 +2815,7 @@ private:
         }
         if (clock_live_ && view.clock != clock_chosen_) rt_->set_clock(clock_chosen_ = view.clock);
         if (video_dirty) {
-            const ntr::VideoSettings vs = video_for(view);
-            st::set_wide_extra(vs.wide_extra);
-            rt_->set_video(vs);
+            set_scene_video(view);
             video_asked_ = frames_;
         }
         if (!gl_->can_display(frame)) {
@@ -2872,12 +2912,16 @@ private:
             want_boss_cam = ntr::one_camera_on(view.one_camera, boss, dual_3d_, frame.gl_texture,
                                                view.layout == Layout::Both, two_displays, false, wide_view);
             boss_cam = want_boss_cam && !union_off_;
-            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h) : 0;
+            // (the Whip Race and the Pirate Hideout are one view over both screens: the two joined, drawn as wide as the
+            // window - ntr::fishing_wide_extra - whatever the Screen setting but Both)
+            const bool joined = view.gpu && dual_3d_ && frame.gl_texture && !two_displays && !boss_cam && playing &&
+                                view.layout != Layout::Both && st::warp::joined_minigame(st::warp::current_course());
+            const int want_cam_extra = boss_cam ? ntr::one_camera_wide_extra(w, h)
+                                       : joined ? ntr::fishing_wide_extra(w, h, view.wide)
+                                                : 0;
             if (want_cam_extra != boss_cam_extra_) {
-                boss_cam_extra_ = want_cam_extra;
-                auto vs = video_for(view);
-                if (want_cam_extra > 0) vs.wide_extra = want_cam_extra;
-                rt_->set_video(vs);
+                boss_cam_extra_ = want_cam_extra, joined_wide_ = joined && want_cam_extra > 0;
+                set_scene_video(view);
                 video_asked_ = frames_;
             }
             const int why = (boss ? 1 : 0) | (play ? 2 : 0) | (dual_3d_ ? 4 : 0) | (frame.gl_texture ? 8 : 0) |
@@ -2944,7 +2988,7 @@ private:
                            !dual_3d_;
             if (flute_single) {
                 v = ntr::compute_flute_views(float(w), float(h), false, extra, frame.wide_layer);
-            } else if (view.layout == Layout::Single || boss_cam) {
+            } else if (view.layout == Layout::Single || boss_cam || joined_wide_) {
                 // The Single screen layout (single_screen.hpp; LinkFarore's single-screen design). The scene from the
                 // frame and the game's mode (gGame's GameMode object by its vtable, per release: st_hooks.hpp,
                 // ModeAddresses; zeldaret/st usa, eur, eur1). The train is a field: its touch controls are on the main
@@ -3006,7 +3050,7 @@ private:
                     map_message_.reset();
                 }
                 const bool hud_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
-                                    (train || ui == 1 || ui == -2) && !message_.shown && !map_message_.on();
+                                    (train || ui == 1 || ui == -2) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
                 const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
                 single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
@@ -3030,7 +3074,7 @@ private:
                 v = ntr::compute_views(float(w), float(h), shown, false, extra, dual_3d_ ? 2 : frame.wide_layer);
             }
         }
-        const bool single = (view.layout == Layout::Single || boss_cam) && !two_displays && !flute_single;
+        const bool single = (view.layout == Layout::Single || boss_cam || joined_wide_) && !two_displays && !flute_single;
         s_.single_now = single;
         // The seam camera's view for the geometry engine (melonDS; from the next 3D on): only in the one-camera scene.
         const bool seam = single && single_.scene == ntr::SingleScene::OneCamera;
@@ -3712,6 +3756,8 @@ private:
     bool last_shop_page_ = false, last_shop_on_ = false;
     // The item-aware aiming (item_aim.hpp): on while an item is held ready, its marks drawn instead of the pointer.
     ntr::ItemAim aim_;
+    bool aim_touched_ = false;  // (its pen was down last frame; how far this touch went to clear a moved HUD piece)
+    int aim_shift_x_ = 0, aim_shift_y_ = 0;
     ntr::ItemHold hold_;  // (the Item hold setting's Toggle)
     ntr::AimHud aim_hud_;
     bool aim_active_ = false;
@@ -3884,7 +3930,8 @@ private:
     ntr::SingleOneCamera one_cam_;   // two-screen 3D as one picture (single_draw.hpp, ntr/seam_camera.h)
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
-    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's window aspect ratio)
+    int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
+    bool joined_wide_ = false;       // (it is a mini-game's: the two screens joined)
     int one_cam_why_ = 0;            // (one camera: last logged reason bits)
     uint64_t one_cam_logged_ = 0;    // (and frame of the last 2s union log)
     int last_wide_layer_ = -1;    // two-screen 3D: the screen engine A was on last frame,
@@ -6729,7 +6776,7 @@ int main(int argc, char** argv) {
         if (press_from_menu) down = false;
         if (finger_down && !menu_open && !press_from_menu && !map_capture && !zones_on)
             down = true, mx = finger_x, my = finger_y;
-        const int wide_extra = settings.wide ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
+        const int wide_extra = settings.wide || shared.single_now.load() ? shared.wide_extra.load() : 0, wide_layer = shared.wide_layer.load();
         const float bend = shared.touch_bend.load();  // (a touch is on what the bent picture shows: screen_bend.hpp)
         ntr::Views views;
         ntr::Rect touch_rect;  // the touch screen where the stylus is on it
@@ -6806,9 +6853,12 @@ int main(int argc, char** argv) {
         }
         {  // (the mouse for the item-aware aiming: where it is over the touch screen, a button down or not; any window
             // shape, layout or widescreen width - the margins included, for the direction)
+            // (one view over both screens, joined: over the top one too, as a point above the touch screen)
+            const bool joined = single_now && wide_layer == 2 && views.top_shown &&
+                                ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
             float ax = 0, ay = 0;
             const bool over = mouse_here && !flute_single && views.bottom_shown && views.bottom.w > 0 &&
-                              views.bottom.contains(hover_x, hover_y);
+                              (views.bottom.contains(hover_x, hover_y) || (joined && views.top.contains(hover_x, hover_y)));
             if (over) {
                 float px = hover_x, py = hover_y;
                 ntr::bend_point(views.bottom, bend, px, py);
@@ -6825,7 +6875,8 @@ int main(int argc, char** argv) {
             const auto way = [kb](uint32_t less, uint32_t more) { return ((kb & more) ? 1 : 0) - ((kb & less) ? 1 : 0); };
             const bool mouse_used = mouse_here && (mouse_buttons != 0 || std::hypot(mx - last_mx, my - last_my) > 0.5f);
             last_mx = mx, last_my = my;
-            key_aim.step(shared.aim_active.load(), way(ntr::KeyLeft, ntr::KeyRight), way(ntr::KeyUp, ntr::KeyDown), mouse_used,
+            shared.aim_key_a = (kb & ntr::KeyA) != 0;
+            key_aim.step(shared.aim_active.load() || shared.rabbit_field.load(), way(ntr::KeyLeft, ntr::KeyRight), way(ntr::KeyUp, ntr::KeyDown), mouse_used,
                          SDL_GetTicks());
             shared.aim_key_x = key_aim.x(), shared.aim_key_y = key_aim.y();
         }
@@ -6881,7 +6932,13 @@ int main(int argc, char** argv) {
         }
         if (moved_touch) down = false;
         const ntr::Rect* touch_view = ntr::touch_screen(views);
-        if (!on_touch && stylus.update(down, touch_view, mx, my))
+        // (a mini-game's two screens as one picture: the upper one is pressed too, st_warp.hpp joined_touch)
+        const bool joined_touch = touch_view && single_now && wide_layer == 2 && views.top_shown &&
+                                  st::warp::joined_minigame(st::warp::current_course()) &&
+                                  ntr::SingleScene(shared.single_scene.load()) == ntr::SingleScene::Stitched;
+        const ntr::Rect joined_view = joined_touch ? ntr::Rect{touch_view->x, touch_view->y - touch_view->h, touch_view->w, touch_view->h * 2}
+                                                   : ntr::Rect{};
+        if (!on_touch && stylus.update(down, joined_touch ? &joined_view : touch_view, mx, my))
             on_touch = touch_latched = true, touch_rect = *touch_view;
 #ifndef __ANDROID__
         {
@@ -6905,7 +6962,12 @@ int main(int argc, char** argv) {
             if (flute_single)
                 ntr::to_ds_crop(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, ntr::kFluteCropY, kH - 1, tx, ty,
                                 hud.data(), hud_count);
-            else
+            else if (joined_touch && my < touch_rect.y) {
+                float dx = 0, dy = 0;
+                ntr::to_ds_aim(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, dx, dy);
+                st::warp::joined_touch(dx, dy, float(shared.link_x.load()), float(shared.link_y.load()));
+                tx = std::clamp(int(dx), 0, 255), ty = std::clamp(int(dy), 0, 191);
+            } else
                 ntr::to_ds(touch_rect, wide_layer != 0 ? wide_extra : 0, mx, my, tx, ty, hud.data(), hud_count);
             shared.touch_x = tx;
             shared.touch_y = ty;
