@@ -623,6 +623,16 @@ public:
             for (int e = 0; e < 2; e++) held_.at(screen, e).dirty = held_.at(screen, e).width > 0;
         for (Box& b : box_) b.dirty = b.shown;
     }
+    // The touch screen's own 2D (engine A's: a boss's name) over another screen's picture at `r`, as wide as that is.
+    void draw_touch_2d(GlPresenter& gl, const Frame& f, const Rect& r, bool smooth) {
+        HeldScreens2D::Picture& p = held_.at(1, 0);
+        if (p.width <= 0 || r.w <= 0) return;
+        const float width = 256.0f + 2.0f * float(f.wide_extra), side = (width - float(p.width)) * 0.5f / width;
+        const float fade = master_fade(f, 0);
+        gl.image(2, p.dirty ? p.px.data() : nullptr, p.width, 192,
+                 {r.x + r.w * side, r.y, r.w * float(p.width) / width, r.h}, smooth, std::clamp(fade, 0.0f, 1.0f));
+        p.dirty = false;
+    }
     // Draws the scene: false when the frame has no 3D picture yet (the frontend then draws the screen the view is of).
     // `hud`: where the touch screen's HUD is this frame, for touches (cleared when it is not drawn).
     // `boxes` (the Single layout; LinkFarore's place_one_camera): of the top screen's 2D its message box alone, at

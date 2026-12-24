@@ -3147,7 +3147,7 @@ private:
             // (the salvage dive: the arm's view alone; the ship above it is another view, not more of the same)
             if (mode == 2 && dual_3d_ && ph::minigames::wide_view(ph::warp::current_course(), ph::warp::current_map()) == ph::minigames::WideView::Touch)
                 sf.fish_catch = true;
-            one_cam_.want(layer_want_, boss_cam || sf.title == 1 || sf.opening);
+            one_cam_.want(layer_want_, boss_cam || sf.title == 1 || sf.opening || sf.eye == 1);
             one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
@@ -3187,7 +3187,7 @@ private:
                 map_message_.reset();
             }
             const bool hud_ok = !(single_message_ && (ph::hd_text_enabled() || ph::subtitles_recorded())) && !hud_missing(frame) && field_ui &&
-                                !message_.shown && !map_message_.on();
+                                !message_.shown && !map_message_.on() && (at_sea || !in_cutscene());
             // (At sea the DS keeps the chart up through talk, his "field": Ciela marks what is found on it.)
             const bool sea_talk = at_sea && (single_message_ || map_message_.on()) && field_ui && !hud_missing(frame) && !message_.shown;
             const bool map_ok = (hud_ok || sea_talk) && view.minimap && !message_.empty;  // (the minimap setting: F6, the "Hide" key hint)
@@ -3261,15 +3261,17 @@ private:
         } else {
             title_ease_.reset();
         }
-        single_far_ = far_view;
+        // (Crayk's entrance: the other screen's name for him goes over it, and no cutscene bar)
+        const bool eye_intro = single && single_.scene == ntr::SingleScene::EyeIntro;
+        single_far_ = far_view || eye_intro;
         const ntr::SeamView cam_view = far_view ? fixed : ntr::seam_view_now();
         if (seam || far_view) ffcc_seam_s = cam_view.fixed_s(), ffcc_seam_cy = cam_view.fixed_cy();
         ffcc_seam_k = seam || far_view ? cam_view.k : -1;
         ntr::set_even_veil(single && view.layout == Layout::Single);
         ntr::set_full_bars(single && view.layout == Layout::Single);
         ring_h_ = single && view.layout == Layout::Single ? float(h) : 0.0f;
-        // (not with the union: this game places its sky and Cyclok from what it reads, and the two lists no longer fit)
-        ffcc_seam_raw_read = far_view ? 1 : 0;
+        // (Gleeok's heads are placed from what the game reads: without this the two lists have them in two places)
+        ffcc_seam_raw_read = single_seam_ || far_view ? 1 : 0;
         // (the union: from the touch screen's list only, k 1; PT_UNION=0 leaves it out, a test)
         static const bool union_test_off = [] { const char* e = std::getenv("PT_UNION"); return e && e[0] == '0'; }();
         ffcc_seam_union = seam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
@@ -3358,6 +3360,10 @@ private:
             const bool wide_top = extra > 0 && frame.wide_layer == 0;
             gl_->draw_hd_text(0, v.top, layer_wide(0) && !map_pane ? extra : 0, wide_top ? frame_hud.data() : nullptr,
                               wide_top ? frame_hud_count : 0);
+            if (eye_intro) {
+                one_cam_.draw_touch_2d(*gl_, frame, v.bottom, view.smooth);
+                gl_->draw_hd_text(1, v.bottom, layer_wide(1) ? extra : 0);
+            }
         }
         if (v.bottom_shown && !story && !(single && single_.touch_unseen) && !far_drawn) {
             if (!(single && single_.custom)) gl_->screen(frame, 1, v.bottom, view.smooth, extra > 0, layer_held(1));

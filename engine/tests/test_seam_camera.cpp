@@ -337,6 +337,25 @@ static void test_union() {
         ffcc_union_screen(b, &bx, &by);
         CHECK(std::fabs(ax - bx) < 1 && std::fabs(ay - by) < 1);
     }
+    {   // A turning camera: a third of the shared polygons (the sky's pieces, the boss) are elsewhere on the other list,
+        // all pulled one way; the fit still finds the camera of the rest.
+        UnionLists L;
+        for (int i = 0; i < 90; i++) {
+            std::array<int32_t, 4> v[3], m[3];
+            L.triangle(v);
+            for (int k = 0; k < 3; k++) {
+                ffcc_union_map(truth, v[k].data(), m[k].data());
+                if (i % 3 == 0) m[k][0] += m[k][3] / 8;
+            }
+            L.top.push_back(L.poly(2000 + i * 2, v, 3));
+            L.touch.push_back(L.poly(2000 + i * 2, m, 3));
+        }
+        double m[4][4];
+        std::memcpy(m, ident, sizeof m);
+        std::vector<unsigned char> only(L.top.size());
+        CHECK(ffcc_union_merge(L.touch.data(), int(L.touch.size()), L.top.data(), int(L.top.size()), m, only.data()) == 1);
+        CHECK(map_near(m, truth, 1e-2));
+    }
     {   // Two different shots (the touch screen's polygons nowhere near the fit): not one camera.
         UnionLists L;
         for (int i = 0; i < 30; i++) {
@@ -671,6 +690,8 @@ static void test_fit() {
     float reach = 9.0f;
     CHECK(!ffcc_union_reach(list, 2, id, 1.0, 0.0, &reach) && reach == 9.0f);  // (too few to tell)
     CHECK(ffcc_union_reach(list, 8, id, 1.0, 0.0, &reach) && near(reach, 0.875f, 0.001f));
+    id[1][1] = 1000.0;  // (a cut's frame, its halves from two shots: no height to frame)
+    CHECK(!ffcc_union_reach(list, 8, id, 1.0, 0.0, &reach) && near(reach, 0.875f, 0.001f));
 }
 
 // A cutscene that fitted once stays one camera through cuts that do not fit.
