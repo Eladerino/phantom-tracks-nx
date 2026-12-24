@@ -84,6 +84,11 @@ add_executable(test_suite_paths ${NTR_ENGINE_DIR}/tests/test_suite_paths.cpp)
 target_include_directories(test_suite_paths PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME suite_paths COMMAND test_suite_paths)
 
+# The folder the clang build works in (frontend/src/build_folder.hpp, header only): one left behind by another version.
+add_executable(test_build_folder ${NTR_ENGINE_DIR}/tests/test_build_folder.cpp)
+target_include_directories(test_build_folder PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME build_folder COMMAND test_build_folder)
+
 # The game build's object cache (frontend/src/obj_cache.hpp), with TinyCC compiling for real.
 add_executable(test_obj_cache ${NTR_ENGINE_DIR}/tests/test_obj_cache.cpp ${NTR_ENGINE_DIR}/third_party/tinycc/libtcc.c)
 set_source_files_properties(${NTR_ENGINE_DIR}/third_party/tinycc/libtcc.c TARGET_DIRECTORY test_obj_cache
