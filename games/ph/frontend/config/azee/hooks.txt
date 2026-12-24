@@ -127,3 +127,8 @@ main 02037214 before  ph_bmg_entry             # BMGFileInfo::func_02037258 (Get
 # from the symbol drawn, about to be stored (r8): the one chosen in the menu while its warp is on, nothing otherwise.
 ov015 0217e5cc before ph_slate_update =e92d4070  # the Slate's update: push {r4-r6, lr}
 ov015 0217ec70 at     ph_slate_frog   =e584801c  # its reading state: str r8, [r4, #0x1c]
+
+# The fog of the north-west sea (frontend/src/ph_fog.hpp): its count of the gates the ship crosses sees the whole way
+# sailed, with Faster sailing and backing up too.
+ov015 0214f954 before ph_fog_before =e92d4ff8    # the count: push {r3-r11, lr}
+ov015 0214f954 after  ph_fog_after
