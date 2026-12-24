@@ -258,6 +258,26 @@ static void test_carry() {
         return s.on && s.verb == prompt::Verb::Throw;
     };
     CHECK(throw_shown());
+    // A Force Gem by a free pedestal (its class says 21): "Place", above the pedestal. Set, or far off: "Throw".
+    const uint32_t mgr = 0x02210000, arr = 0x02210100, ped = 0x02211000, cls = 0x02061000, fn = 0x02062000;
+    const float px = float(int32_t(m.peek()(prompt::kPlayerPos))) / 4096, py = float(int32_t(m.peek()(prompt::kPlayerPos + 4))) / 4096,
+                pz = float(int32_t(m.peek()(prompt::kPlayerPos + 8))) / 4096;
+    m.set32(pot + 4, 0x464F5243u), m.set32(mapobj::kObjManager, mgr), m.set32(mgr + 0xC, arr), m.set32(mgr + 0x10, 1), m.set32(arr, ped);
+    m.set32(ped, cls), m.set32(cls + 0x1C, fn), m.set32(fn, 0xE3A00015u), m.set32(fn + 4, 0xE12FFF1Eu), m.set32(ped + 0x64, 0xFFFFFFFFu);
+    const auto pedestal = [&](float x) {
+        m.set32(ped + 0x18, uint32_t(int32_t((px + x) * 4096))), m.set32(ped + 0x1C, uint32_t(int32_t(py * 4096))), m.set32(ped + 0x20, uint32_t(int32_t(pz * 4096)));
+    };
+    pedestal(1);
+    prompt::Chooser places;
+    const prompt::Shown shown = places.frame(m.peek(), types, 0, 0, kCam, true);
+    float sx = 0, sy = 0;
+    CHECK(prompt::project(m.peek(), kCam, px + 1, py + 1.1f, pz, sx, sy) && shown.on && shown.verb == prompt::Verb::Place);
+    CHECK(std::fabs(shown.x - sx) < 0.1f && std::fabs(shown.y - sy) < 0.1f && std::string(prompt::verb_name(shown.verb)) == "Place");
+    CHECK(!throw_shown());
+    m.set32(ped + 8, 4);
+    CHECK(throw_shown());
+    m.set32(ped + 8, 0), pedestal(5);
+    CHECK(throw_shown());
     m.set8(pot + 0x118, 0);  // the bomb went off in his hands: the record still names it
     CHECK(!throw_shown());
     m.set8(pot + 0x118, 1), m.set32(pot + 8, 43);  // that slot reused by another actor

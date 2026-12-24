@@ -34,13 +34,14 @@ struct Addresses {
     // The check and CheckNotTouching are the very functions above, so only the sites are their own.
     uint32_t lever_site, lever_hold_site;
     uint32_t item_picture;  // func_ov014_021537c8(item): loads the item button's big picture (Thumb)
+    uint32_t map_act;       // MapManager::func_ov00_0208583c(manager, Vec3p*, act): the map object there is told; -1, or its answer
 };
 constexpr Addresses kUsa = {0x020B79B0, 0x020B7888, 0x020AEC04, 0x020B1270, 0x0208B120, 0x0217CE7C,
                             0x0202B8E0, 0x02034B4C, 0x0210B0E4, 0x020B0718, 0x0210B284, 0x020B0A54, 0x0210BBC8, 0x0210BD74,
-                            0x02153724};
+                            0x02153724, 0x020857DC};
 constexpr Addresses kEur = {0x020B7A10, 0x020B78E8, 0x020AEC64, 0x020B12D0, 0x0208B180, 0x0217CF1C,
                             0x0202B8F8, 0x02034B90, 0x0210B164, 0x020B0778, 0x0210B304, 0x020B0AB4, 0x0210BC48, 0x0210BDF4,
-                            0x021537C8};
+                            0x021537C8, 0x0208583C};
 const Addresses* A = &kUsa;
 
 constexpr uint32_t kCameraHolder = 0x027E0F64;  // UnkStruct_027e0f64* (DTCM)
@@ -76,6 +77,7 @@ constexpr uint32_t kBlockCanPush = 0x159, kBlockCanPull = 0x158;
 constexpr int32_t kBlockStep = 0x1000;
 
 bool g_active = false;
+bool g_placing = false;
 bool g_clean_keys = false;
 bool g_adventure_select = false;  // Select opens the adventure menu, not the game's Collection
 bool g_adventure_selected = false;  // ... and it was pressed  // the game reads its buttons as a clean dump does (a patched ROM's own checks set aside)
@@ -108,8 +110,8 @@ double g_drop_x = 0, g_drop_z = 0;                      // where, from Link (uni
 constexpr double kThrowFar = 8.0, kPutNear = 0.6;       // units from Link
 constexpr double kThrowLeast = 1.25;                    // the game's nearest throw (func_020b049c)
 constexpr double kThrowTap = 1.9;                       // what A's tap in front of him comes to
-constexpr uint32_t kTypePot = 0x54535542, kTypeBomb = 0x424F4D42, kTypeForceGem = 0x464F5243;  // 'TSUB', 'BOMB', 'FORC'
-constexpr uint32_t kActorThrowOnly = 0x2C;              // Actor::vfunc_2c: -1, or it is only ever thrown (a Force Gem)
+constexpr uint32_t kTypePot = 0x54535542, kTypeBomb = 0x424F4D42;  // 'TSUB', 'BOMB'
+constexpr uint32_t kActorThrowOnly = 0x2C;              // Actor::vfunc_2c: -1, or it is only ever thrown (a pot)
 // Posts. Onto one: the stick pushed fully against it this many frames, Link held up by it. Off: the stick pushed fully this many
 // (less far only turns him), or A at once.
 constexpr uint64_t kPostPush = 6, kPostLeave = 14;
@@ -340,6 +342,7 @@ bool shop_wares(std::vector<ShopWareSpot>& out, int& seller_state) {
     return !out.empty();
 }
 void set_active(bool on) { g_active = on; }
+void set_placing(bool on) { g_placing = on; }
 void set_clean_keys(bool on) { g_clean_keys = on; }
 void set_adventure_select(bool on) { g_adventure_select = on; }
 bool take_adventure_select() { return std::exchange(g_adventure_selected, false); }
@@ -526,9 +529,12 @@ static bool drop_asked(NtrCpu* c) {
         const float to = float(g_lock_angle) * (6.2831853f / 65536.0f);
         tx = std::sin(to) * g_lock_far, tz = std::cos(to) * g_lock_far;
     }
-    const bool target = at_lock || ((light ? a : type == kTypeForceGem) &&
-                        ph::prompt::throw_target(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, held, world(0), world(4),
-                                                 world(8), float(look), tx, tz));
+    // (its place: on it, and the game sets it there, ph_pad_release)
+    ph::prompt::Place place;
+    const bool placed = a && ph::prompt::place_by(peek, held, world(0), world(4), world(8), float(look), place);
+    if (placed) tx = place.x - world(0), tz = place.z - world(8);
+    const bool target = placed || at_lock ||
+                        (light && a && ph::prompt::throw_target(peek, held, world(0), world(4), world(8), float(look), tx, tz));
     if (!light && !target && a && way < 0) return false;
     a ? take(kInteract, ntr::KeyA) : take(kSlash, ntr::KeyB);
     if (a) take(kRoll, ntr::KeyA);
@@ -550,6 +556,29 @@ static int drop(NtrCpu* c, Drop which) {
 }
 extern "C" int ph_pad_throw(NtrCpu* c) { return drop(c, kDropThrow); }
 extern "C" int ph_pad_put(NtrCpu* c) { return drop(c, kDropPut); }
+
+// What he throws leaves his hands (r0 the state, its +0x18 where to, from him; r2 whether the game looks for its place there).
+// The game looks only after a tap right on a pedestal's top or on the Boss Key's lock. Any other throw, a tap on the block
+// under that top too, hits the block and falls down before it. So a throw that goes to its place is one the game looks for.
+constexpr uint32_t kActPlace = 11;  // (what a tap on such a place is, to the game)
+extern "C" void ph_pad_release(NtrCpu* c) {
+    if (!g_placing || (R(2) & 0xFF)) return;
+    const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+    const uint32_t held = ph::prompt::carried(peek), offset = R(0) + 0x18;
+    const auto world = [&](uint32_t at) { return float(int32_t(peek(kPlayerPos + at))) / 4096.0f; };
+    const auto to = [&](uint32_t at) { return world(at) + float(int32_t(peek(offset + at))) / 4096.0f; };
+    ph::prompt::Place p;
+    if (!held || !ph::prompt::place_at(peek, held, world(0), world(4), world(8), to(0), to(8), p)) return;
+    // What a tap on it does first (LinkStateFollow::vfunc_20): the place is told, and waits for the gem or key. If it takes
+    // none, the throw is left a throw.
+    const float at[3] = {p.x, p.y, p.z};
+    const uint32_t point = (R(13) - 0x40) & ~7u;
+    for (uint32_t i = 0; i < 3; i++) ntr_wr32(c, point + 4 * i, uint32_t(int32_t(std::lround(at[i] * 4096.0f))));
+    if (call_kept(c, A->map_act, peek(ph::mapobj::kMapManager), point, kActPlace, 0, point - 0x40) == 0xFFFFFFFFu) return;
+    for (uint32_t i = 0; i < 3; i++) ntr_wr32(c, offset + 4 * i, peek(point + 4 * i) - peek(kPlayerPos + 4 * i));
+    R(2) = 1;
+    if (g_debug) std::fprintf(stderr, "pad: it goes in its place (frame %llu)\n", (unsigned long long)g_frame);
+}
 
 // The stick or the D-pad pushed as far as makes Link run.
 static bool pushed_fully() {

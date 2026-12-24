@@ -20,6 +20,7 @@ void set_release(bool europe);  // AZEP: the Europe release's addresses
 // library, kept by the frontend (main.cpp) and noted here each frame. Nothing (and Europe, which has no
 // library): that stage finds nothing.
 void set_map_types(const ph::mapobj::Typer* types);
+void set_placing(bool on);      // Button actions on, the pointer up or not: a gem let go at its pedestal goes in (ph_pad_release)
 void set_active(bool on);       // Button actions on (and the pointer not up): Link's moves on the buttons
 // Button actions' Layout gives the game its buttons (ph_actions.hpp): on a D-pad patched ROM the patch's own button
 // checks are set aside then, and the game reads them as a clean dump does (frontend/config/azee/hooks.txt, ph_keys_*).
@@ -161,6 +162,7 @@ extern "C" int ph_pad_spin(NtrCpu* c);      // TouchGesture::Update: strb r1, [r
 extern "C" int ph_pad_roll(NtrCpu* c);      // LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 extern "C" int ph_pad_interact(NtrCpu* c);  // PlayerControl::func_020b7924: strh r1, [r4, #0x62]
 extern "C" int ph_pad_throw(NtrCpu* c);     // PlayerControl::func_020b049c (instead): is what he carries thrown, and where?
+extern "C" void ph_pad_release(NtrCpu* c);  // LinkStateInteract::func_ov00_020ab9b8 (before): what he throws leaves his hands
 extern "C" void ph_pad_face(NtrCpu* c);
 extern "C" int ph_pad_post(NtrCpu* c);
 extern "C" int ph_pad_put(NtrCpu* c);       // PlayerControl::func_020b05e8 (instead): is it put down, and where?

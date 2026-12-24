@@ -1836,6 +1836,7 @@ public:
                          pointing ? "on" : "off", pointer_.summoned() ? " (right stick)" : "", int(link_free),
                          int(pin.needed), int(boat_mode), int(boat_rb.valid), int(boat_rb.lever), (unsigned long long)f);
         ph::padhooks::set_active(pad_play && !pointing);
+        ph::padhooks::set_placing(pad_play);
         ph::padhooks::set_clean_keys(pad_play);  // (Layout below gives the game its buttons: a patch's own checks aside)
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
         const bool walk = !choice_.active && !shop_.active && !aim.suppress_move;
