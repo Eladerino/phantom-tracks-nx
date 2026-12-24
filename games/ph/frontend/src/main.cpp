@@ -1177,7 +1177,10 @@ public:
         const bool overlay_input = save_flow_.active() || errand_.active();
         // The Phantom Sphere (ph_sphere.hpp): a touch sequence too, from the icon's tap to the hourglass taken.
         if (s_.auto_hourglass.load()) {
-            const bool lt = vraw_.lt >= 0.5f && (!live || s_.sphere_lt.load()) && !item_ready_;
+            // (a controller just connected gives a trigger nobody touched as half pulled until it first moves: LT counts
+            // once it was seen let go)
+            if (vraw_.lt < 0.3f) sphere_lt_rest_ = true;
+            const bool lt = sphere_lt_rest_ && vraw_.lt >= 0.6f && (!live || s_.sphere_lt.load()) && !item_ready_;
             const bool key = lt || (live && s_.sphere_key.load());
             ph::sphere::AutoDraw::In in;
             in.on = true;
@@ -1196,9 +1199,12 @@ public:
             const bool was = sphere_.busy();
             const ntr::TouchPoint pen = sphere_.step(in);
             if (sphere_.busy()) seq_busy = true, seq_touch = pen, touching = pen.on, tx = pen.x, ty = pen.y;
-            if (sphere_.busy() != was && ph::padhooks::debug())
-                std::fprintf(stderr, "pad: sphere %s, open %d, time stopped %d (frame %llu)\n", was ? "done" : "begun",
-                             int(in.view.open), in.view.stopped, (unsigned long long)f);
+            if (sphere_.busy() && !was)  // (the log: what began it)
+                std::fprintf(stderr, "sphere: begun by %s (frame %llu)\n", !in.press ? "its icon" : lt ? "LT" : "R",
+                             (unsigned long long)f);
+            if (!sphere_.busy() && was)
+                std::fprintf(stderr, "sphere: done, open %d, time stopped %d (frame %llu)\n", int(in.view.open),
+                             in.view.stopped, (unsigned long long)f);
         } else if (sphere_.busy()) {
             sphere_.reset();
         }
@@ -3892,6 +3898,7 @@ private:
     ph::rub::Rub rub_;              // the RUB! prompt's rubbing, on A / B (ph_rub.hpp)
     ph::sphere::AutoDraw sphere_;   // the Phantom Sphere's drawing (ph_sphere.hpp), its button last frame
     bool sphere_last_key_ = false, item_ready_ = false;  // ... and an item was held ready then (LT is its)
+    bool sphere_lt_rest_ = false;                        // ... LT was seen let go
     ntr::TouchPoint rub_touch_;
     bool rub_prompt_ = false;
     bool script_cam_ = false;  // a script's camera step turned the free camera on (a test starts from the defaults)

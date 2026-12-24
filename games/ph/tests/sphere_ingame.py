@@ -56,11 +56,11 @@ def run(args, folder: Path, state: Path, name: str):
            work / "in.txt", "--no-launcher", "--dev", "--unpaced", "--scale", "1", "--pad-mode", "controller"]
     cmd += ["--module", args.module] if args.module else []
     cmd += ["--auto-hourglass"] if on else []
-    env = dict(os.environ, PH_PAD_DEBUG="1", SDL_AUDIO_DRIVER="dummy")
+    env = dict(os.environ, SDL_AUDIO_DRIVER="dummy")
     done = subprocess.run([str(c) for c in cmd], env=env, capture_output=True, text=True, errors="replace", timeout=90)
     log = done.stdout + done.stderr
     (work / "log.txt").write_text(log, encoding="utf-8")
-    stops = [int(n) for n in re.findall(r"pad: sphere done, open 1, time stopped (\d+)", log) if int(n) > 0]
+    stops = [int(n) for n in re.findall(r"sphere: done, open 1, time stopped (\d+)", log) if int(n) > 0]
     problems = []
     if done.returncode:
         problems.append(f"exit code {done.returncode}")
@@ -68,7 +68,7 @@ def run(args, folder: Path, state: Path, name: str):
         problems.append("the state was not loaded")
     if want and len(stops) != 1:
         problems.append(f"time stopped {len(stops)} times, not once")
-    if not want and "pad: sphere" in log:
+    if not want and "sphere: " in log:
         problems.append("the stylus was used with the setting off")
     if (work / "own.sav").read_bytes() != Path(args.save).read_bytes():
         problems.append("the player's save changed")
