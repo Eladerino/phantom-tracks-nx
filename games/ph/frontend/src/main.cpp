@@ -681,6 +681,9 @@ struct ScriptStep {
     int tx = -1, ty = -1;
     float stick[6] = {};  // left x, y, right x, y, the triggers
     std::string shot;
+    int load_to[3] = {-1, 0, 0};  // loadto COURSE MAP ENTRANCE: the save file loaded next starts there instead
+    bool map = false;   // map: the Single layout's map key (the map looked at, and back)
+    std::string wshot;  // wshot PATH: the window, as drawn (shot: the two screens)
     bool quit = false;
     bool blow = false;  // the microphone hears blowing
     bool shout = false;  // ...or a shout
@@ -758,6 +761,13 @@ bool load_script(const fs::path& p, std::vector<ScriptStep>& out, std::string& e
             if (ss >> frames) s.frames = frames;
         } else if (cmd == "shot") {
             std::getline(ss >> std::ws, s.shot);
+        } else if (cmd == "loadto") {
+            if (!(ss >> s.load_to[0] >> s.load_to[1] >> s.load_to[2]))
+                return error = p.string() + ":" + std::to_string(n) + ": loadto needs a course, a map and an entrance", false;
+        } else if (cmd == "map") {
+            s.map = true;
+        } else if (cmd == "wshot") {
+            std::getline(ss >> std::ws, s.wshot);
         } else if (cmd == "press" || cmd == "touch") {
             ss >> arg;
             if (cmd == "press") {
@@ -1093,6 +1103,9 @@ public:
                 if (st.sandbox) s_.sandbox_req = st.sandbox;
                 if (st.dev_state) s_.dev_state_req = st.dev_state;
                 if (!st.shot.empty()) shot(st.shot);
+                if (!st.wshot.empty()) window_shot_ = st.wshot;
+                if (st.map) s_.single_peek = !s_.single_peek.load();
+                if (st.load_to[0] >= 0) load_to_ = &st, load_to_seen_ = rt_->peek32(kLoadRecord);
                 if (st.save_slot) s_.state_save = st.save_slot;
                 if (st.lid) ntr::pulse_lid_close(int(std::min<uint64_t>(st.frames, 36000)));
                 if (st.load_slot) s_.state_load = st.load_slot;
@@ -1106,6 +1119,7 @@ public:
                 if (st.shout) shout = true;
             }
         }
+        if (load_to_) script_load_to();
         // (the directions held on a controller's own D-pad and nowhere else: the stick walks Link, so not those)
         uint32_t pad_dpad = live ? s_.pad_dpad.load() : (held & kScriptPadDpad) >> 16;
         if (!live) {
@@ -2700,6 +2714,20 @@ private:
         w = kW, h = kH * 2;
     }
 
+    // A script's loadto: the game writes where a save file starts (course, map, -, entrance; the entrance -2: "where it
+    // was saved") and reads it a few frames later; it is changed in between (LinkFarore's PH-PC-Recomp, control.c
+    // warp_check, GPL-2.0-or-later). The USA release only.
+    static constexpr uint32_t kLoadRecord = 0x021B2E54u;
+    void script_load_to() {
+        const uint32_t course = rt_->peek32(kLoadRecord);
+        if (course == load_to_seen_ || course >= 71 || rt_->peek32(kLoadRecord + 12) != 0xFFFFFFFEu) return;
+        rt_->poke32(kLoadRecord, uint32_t(load_to_->load_to[0]));
+        rt_->poke32(kLoadRecord + 4, uint32_t(load_to_->load_to[1]));
+        rt_->poke32(kLoadRecord + 12, uint32_t(load_to_->load_to[2]));
+        load_to_ = nullptr;
+        std::fprintf(stderr, "script: the file starts at course %u\n", rt_->peek32(kLoadRecord));
+    }
+
     // Both screens of the frame being shown, stacked, as a PNG (at the renderer's resolution).
     void shot(const std::string& path) {
         std::vector<uint32_t> pixels;
@@ -3573,6 +3601,13 @@ private:
         (void)menu_open;
 #endif
         const uint64_t drawn = SDL_GetTicks();
+        if (!window_shot_.empty()) {  // (a scripted run's picture of the window)
+            std::vector<uint32_t> px;
+            int sw = 0, sh = 0;
+            if (gl_->read_window(px, sw, sh) && !ntr::write_png(window_shot_, px.data(), sw, sh))
+                std::fprintf(stderr, "screenshot: cannot write %s\n", window_shot_.c_str());
+            window_shot_.clear();
+        }
         gl_->end();
         // (a picture that held the game up: which part of it did)
         if (const uint64_t now = SDL_GetTicks(); now - draw_began > 500)
@@ -3786,6 +3821,9 @@ private:
     bool wheel_last_key_ = false, wheel_last_touch_ = false;
     int wheel_touch_x_ = 0, wheel_touch_y_ = 0;
     std::string wheel_shot_;                // (a scripted run's picture)
+    const ScriptStep* load_to_ = nullptr;  // (a script's loadto, not done yet)
+    uint32_t load_to_seen_ = 0;
+    std::string window_shot_;               // (the same, of the window: wshot)
     uint32_t adv_mask_ = 0, adv_last_held_ = 0;
     bool last_pad_up_ = false, last_adv_key_ = false;
     std::string adv_shot_;  // (a scripted run: the window's picture to write, with the menu)
@@ -4821,6 +4859,8 @@ int main(int argc, char** argv) {
     int warp_map_arg = 0, warp_entrance_arg = 0;
     bool join_screens_arg = false;
     bool fullscreen_arg = false, unpaced = false, read_only_save = false, continue_arg = false, wide_arg = false, wide21_arg = false, wide1610_arg = false;
+    int window_arg_w = 0, window_arg_h = 0;  // --window WxH: the window's size at the start
+    bool test_settings_arg = false;            // --test-settings: a scripted run reads settings.ini (it never writes it)
     bool fps_probe_arg = false, hd_text_arg = false, setup_arg = false, no_launcher_arg = false;
     int migrate_arg = 0;
     Migration migration;
@@ -4853,6 +4893,8 @@ int main(int argc, char** argv) {
             number(warp_entrance_arg);
         }
         else if (a == "--read-only-save") read_only_save = true;
+        else if (a == "--window" && has) std::sscanf(argv[++i], "%dx%d", &window_arg_w, &window_arg_h);  // (tests: WxH)
+        else if (a == "--test-settings") test_settings_arg = true;
         else if (a == "--continue") continue_arg = true;
         else if (a == "--start-slot" && has) migration.slot = std::atoi(argv[++i]);  // (Android Migrate: ROM, --module given)
         else if (a == "--migrate" && has) migrate_arg = std::atoi(argv[++i]);  // (PC: Migrate that slot, no launcher)
@@ -5028,7 +5070,7 @@ int main(int argc, char** argv) {
     std::vector<ScriptStep> script;
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
-    Settings settings = testing ? Settings{} : load_settings(settings_path);
+    Settings settings = testing && !test_settings_arg ? Settings{} : load_settings(settings_path);
     // (the Single layout's seam camera, another framing to try in game: PT_SEAM="s,cy,k", single_screen.hpp)
     if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
         std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
@@ -5108,7 +5150,8 @@ int main(int argc, char** argv) {
 #else
     const SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #endif
-    SDL_Window* window = SDL_CreateWindow(kTitle, kW * scale, kH * scale, window_flags);
+    SDL_Window* window = SDL_CreateWindow(kTitle, window_arg_w > 0 ? window_arg_w : kW * scale,
+                                          window_arg_h > 0 ? window_arg_h : kH * scale, window_flags);
     if (!window) return error_box(std::string("Cannot open a window: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(window, kW, kH);
     if (settings.fullscreen) SDL_SetWindowFullscreen(window, true);
