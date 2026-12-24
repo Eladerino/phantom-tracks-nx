@@ -222,6 +222,7 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
         cart_args.SRAM = std::make_unique<u8[]>(options.save_data.size());
         std::memcpy(cart_args.SRAM.get(), options.save_data.data(), options.save_data.size());
     }
+    if (rebuild_secure_area(rom)) log("rom: encrypted secure area, its BIOS calls written anew\n");
     auto cart = melonDS::NDSCart::ParseROM(rom.data(), u32(rom.size()), this, std::move(cart_args));
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
@@ -1430,6 +1431,19 @@ void RuntimeImpl::apply_video(VideoSettings s) {
         s.display_rate  ? ", 3D interpolated to the display's refresh rate"
         : s.interpolate ? ", 3D interpolated to 60 fps"
                         : "");
+}
+
+// A GL renderer is kept: loading the console's state has reset it and marked all of VRAM, OAM and the palettes changed
+// (melonDS's GPU::DoSavestate). A new one for each load cost some 7 MB that never came back, though it
+// frees all it made (so the graphics driver's, it seems), and the time to compile the shaders again.
+void RuntimeImpl::restart_video() {
+    if (video_applied_ && dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer())) {
+        layer_jobs_.reset(true);
+        if (cinema_) cinema_->forget();
+        return;
+    }
+    video_applied_ = false;
+    apply_video(video_);
 }
 
 void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
