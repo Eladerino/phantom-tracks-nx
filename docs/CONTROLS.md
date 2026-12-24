@@ -131,7 +131,7 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
   Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
-- **Off:** never. Screens without a button scheme then need touch or the mouse.
+- **Off:** never. Screens without a button scheme then need touch or the mouse, but B still taps the back arrow.
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
@@ -254,6 +254,12 @@ stylus does. On releases other than USA and Europe the mouse and the pointer sta
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
+
+A picture on a wall (Phantom Hourglass: the numbered map in the Temple of Fire, the smith's Triforce, the sun crest's
+tablet) and the Cyclone Slate fill the touch screen: B goes back to play, and the map button (Select + Down, or L3 or
+Tab in the Single layout) does what their green Map or Sea Chart button does. There the map button, or B, goes back to
+the picture or the slate. This works with every Controls and Virtual stylus setting.
+
 The salvage arm: the left stick, the D-pad or Left and Right move it along, and it stays where you leave it. The right
 stick or Up and Down set its speed (up slower, down faster), as do LT (slower) and RT (faster). B is the Back button, and
 the mouse can drag the lever. The arm's view under water fills the window.

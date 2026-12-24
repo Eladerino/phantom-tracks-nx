@@ -11,6 +11,9 @@
 
 #include <cstdint>
 #include <functional>
+#include <vector>
+
+#include "obj_rect.hpp"
 
 namespace ph::assist {
 
@@ -143,6 +146,88 @@ public:
 private:
     int asked_ = 0, tap_ = 0;
     bool opened_ = false, pend_ = false;
+    uint32_t swallow_ = 0;
+};
+
+// A picture on a wall looked at up close (the Temple of Fire's "1 4 2 3", the smith's Triforce, the sun crest's tablet):
+// the picture fills the touch screen, with the back arrow at its bottom left and a green Map (or Sea Chart) button at
+// its bottom right. The game says Link may walk all the while, so nothing knew that a screen was up: no pointer, B was
+// the sword's, and only a finger or the mouse got out. Now B taps the arrow and the player's map key the Map button,
+// whatever the Controls and Virtual stylus settings; the map key again closes the map the button opened. The buttons
+// are found by their sprites, else touched where the game has them.
+class WallPicture {
+public:
+    static constexpr uint32_t kUp = 55;        // the touch screen's mode (MapInTalk::kTouchMode): the picture, taking taps
+    static constexpr uint32_t kSlate = 59;     // ... the Cyclone Slate at sea, taking taps: the same two buttons (Sea Chart)
+    static constexpr uint32_t kChartIn = 40, kChartOpen = 44;  // the chart it opens: sliding in (then as the map), and up
+    static constexpr uint32_t kMapFirst = 2;   // the land map: 2 and 3 as it slides in, 4 (MapInTalk::kMapOpen) taking taps
+    static constexpr int kTapFrames = 4;       // as the pointer's B (pointer.hpp)
+    static constexpr int kBackX = 16, kBackY = 180, kMapX = 233, kMapY = 175;
+    struct In {
+        uint32_t mode = 0;                  // the touch screen's mode, 0 when not in the game
+        const std::vector<ntr::ObjRect>* objs = nullptr;  // the touch screen's sprites
+        bool map_key = false;               // the player's map key went down
+        bool busy = false;                  // a message, or a finger on the touch screen
+        uint32_t held = 0, pressed = 0;     // the player's DS buttons
+    };
+    struct Out {
+        bool touch = false;
+        int x = 0, y = 0;    // DS pixels
+        uint32_t keys = 0;   // the buttons nothing else must see this frame
+    };
+    static constexpr uint32_t kKeyB = 1u << 1, kKeySelect = 1u << 2, kKeyDown = 1u << 7;  // (DS bits: ntr::Key)
+
+    // The picture's own buttons among the sprites: the arrow is one 32x32 sprite in a bottom corner, the Map button is
+    // put together from several in the other. False: not there (it is sliding in or out).
+    static bool up(uint32_t mode) { return mode == kUp || mode == kSlate; }
+    static bool find(const std::vector<ntr::ObjRect>& objs, bool back, int& x, int& y) {
+        constexpr int kBackPalette = 7, kMapPalette = 10;  // (the art's: the same on either side)
+        float x0 = 256, y0 = 192, x1 = 0, y1 = 0;
+        for (const ntr::ObjRect& o : objs) {
+            if (o.palette != (back ? kBackPalette : kMapPalette) || o.h() < 32 || o.y1 < 184 || o.y0 >= 192) continue;
+            if (o.x0 < x0) x0 = o.x0;
+            if (o.y0 < y0) y0 = o.y0;
+            if (o.x1 > x1) x1 = o.x1;
+            if (o.y1 > y1) y1 = o.y1;
+        }
+        if (x1 <= x0 || y1 <= y0) return false;
+        x = int(x0 + x1) / 2, y = int(y0 + y1) / 2;
+        x = x < 0 ? 0 : x > 255 ? 255 : x, y = y > 191 ? 191 : y;
+        return true;
+    }
+
+    Out step(const In& in) {
+        Out o;
+        const bool up = WallPicture::up(in.mode), map_open = in.mode == MapInTalk::kMapOpen || in.mode == kChartOpen;
+        const bool map = map_open || in.mode == kChartIn || (in.mode >= kMapFirst && in.mode < MapInTalk::kMapOpen);
+        if (up) from_picture_ = true;
+        else if (!map) from_picture_ = false;  // (back in play, or another screen)
+        const bool map_up = map && from_picture_;
+        if (!up && !map_up) {
+            want_ = None, tap_ = 0;
+        } else if (!in.busy && tap_ == 0) {
+            // (the map's own B is the pointer's, or the game's)
+            if (up && (in.pressed & kKeyB)) want_ = Back, swallow_ |= kKeyB;
+            else if (in.map_key) want_ = up ? Map : Back, swallow_ |= in.pressed & (kKeySelect | kKeyDown);
+            if (want_ != None && (up || map_open)) {
+                x_ = want_ == Back ? kBackX : kMapX, y_ = want_ == Back ? kBackY : kMapY;
+                if (in.mode == kUp && in.objs) find(*in.objs, want_ == Back, x_, y_);
+                tap_ = kTapFrames, want_ = None;
+            }
+        }
+        if (tap_ > 0) tap_--, o.touch = true, o.x = x_, o.y = y_;
+        swallow_ &= in.held | in.pressed;  // (until let go: that B is not also the sword's)
+        o.keys = swallow_;
+        return o;
+    }
+    // The picture, or the map opened from it: the map key is this class's.
+    bool active() const { return from_picture_; }
+
+private:
+    enum Want { None, Back, Map };
+    Want want_ = None;
+    bool from_picture_ = false;
+    int tap_ = 0, x_ = 0, y_ = 0;
     uint32_t swallow_ = 0;
 };
 

@@ -73,6 +73,17 @@ void test_screens() {
           "driving: never, the cannon has its own crosshair");
     check(!shown(&InputModeSignals::link_free, kFallback) && !shown(&InputModeSignals::link_free, kAlways), "on foot: not by itself");
     check(!pointer_want({}, g, kOff).needed && !pointer_want({}, g, kOff).can_summon, "Off: never");
+    const auto back = [&](bool InputModeSignals::*signal, VirtualStylusMode v) {
+        InputModeSignals s;
+        s.*signal = true;
+        return pointer_want(s, g, v).back_only;
+    };
+    check(pointer_want({}, g, kOff).back_only && back(&InputModeSignals::map_chart, kOff), "Off: B still leaves a screen");
+    check(!pointer_want({}, g, kFallback).back_only && !pointer_want({}, g, kAlways).back_only, "the pointer up: its own B");
+    check(!back(&InputModeSignals::link_free, kOff) && !back(&InputModeSignals::vehicle, kOff) &&
+              !back(&InputModeSignals::menu_bar, kOff) && !back(&InputModeSignals::item_unmapped, kOff) &&
+              !back(&InputModeSignals::main_menu, kOff),
+          "Off: no arrow in play, in a bar or on the title");
 
     // The title and the file select: at once, whatever scene the game's memory still shows.
     InputModeSignals title;

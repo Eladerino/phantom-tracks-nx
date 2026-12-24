@@ -138,6 +138,7 @@ struct PointerGate {
 
 struct PointerWant {
     bool needed = false, can_summon = false;
+    bool back_only = false;  // the setting keeps it away from a screen that needs it: B still taps the back arrow
 };
 
 inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g, VirtualStylusMode setting) {
@@ -146,6 +147,8 @@ inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g,
     PointerWant w;
     w.needed = g.pointer_on && p.allow_auto && (s.main_menu || (!g.scene && (held || s.item_unmapped)));
     w.can_summon = g.pointer_on && p.allow_summon && g.live && !g.right_stick_taken;
+    if (setting == VirtualStylusMode::Off && !s.main_menu && !s.item_unmapped)  // (no arrow there)
+        w.back_only = pointer_want(s, g, VirtualStylusMode::Fallback).needed;
     return w;
 }
 

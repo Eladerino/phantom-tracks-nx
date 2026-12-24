@@ -913,6 +913,7 @@ struct Shared {
     ntr::MovedPieces single_moved;  // (the menu board's corner buttons: where a press on them goes)
     ntr::OneCameraHud single_hud;   // (the one-camera scene's HUD, drawn full size: a press on it goes to its piece)
     std::atomic<bool> single_peek{false};
+    std::atomic<bool> picture_map{false};  // a picture on a wall is up (or the map opened from it): the map key is its own
     std::atomic<float> touch_bend{0.0f};  // how much the screen filter bends the frame shown (GlPresenter::screen_bend)
     std::atomic<bool> single_now{false};  // the frame was laid out as Single (the layout, or a boss fight's one camera)
     std::atomic<bool> story_view{false};  // the game thread laid out the story view (layout.hpp): touches map to it
@@ -1306,7 +1307,15 @@ public:
         // itself where Link cannot move (the game's screens, a conversation), not in a cutscene (nothing to touch);
         // the right stick brings it up anywhere, a cutscene too.
         const uint32_t pc = rt_->peek32(0x027E0FB8);  // gPlayerControl; +0x7C: Link moves this frame
-        const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0;
+        const uint32_t touch_mode = rt_->peek32(ph::freecam::kUiMode);
+        // (a picture on a wall up close, or the Cyclone Slate, fills the touch screen, and the game still says he moves:
+        // ph_assist.hpp, WallPicture)
+        const bool picture = rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::WallPicture::up(touch_mode);
+        const bool link_free = pc >= 0x02000000 && pc < 0x02400000 && (rt_->peek32(pc + 0x7C) & 0xFF) != 0 && !picture;
+        if ((touch_mode != last_touch_mode_ || link_free != last_link_free_) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: touch screen %u -> %u (Link free %d, frame %llu)\n", last_touch_mode_, touch_mode,
+                         int(link_free), (unsigned long long)f);
+        last_touch_mode_ = touch_mode, last_link_free_ = link_free;
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again - not in
         // the temple's hall, where they choose the floor)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free && ph::temple::picker_text().empty(),
@@ -1428,6 +1437,27 @@ public:
                 std::fprintf(stderr, "pad: map in a conversation %s (frame %llu)\n",
                              map_talk_out_.touch ? "closed (back arrow)" : map_talk_.opened() ? "opened" : "gone",
                              (unsigned long long)f);
+        }
+        // A picture on a wall, or the slate (ph_assist.hpp, WallPicture): B taps its back arrow, the map key its Map button.
+        {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t objs_seq = 0;
+            if (picture) ph::touch_objs(1, objs, objs_seq);
+            ph::assist::WallPicture::In wi;
+            wi.mode = rt_->peek32(ph::freecam::kGameMode) == 2 ? touch_mode : 0u;
+            wi.objs = &objs;
+            // (Select + Down, or Down without Button actions; and L3 or Tab, the Single layout's "Map")
+            wi.map_key = (pressed & ntr::KeyDown) && ((held & ntr::KeySelect) || (!pad_play && picture));
+            if ((picture || wall_picture_.active()) && s_.single_peek.exchange(false)) wi.map_key = true;
+            wi.busy = message || touching;
+            wi.held = held, wi.pressed = pressed;
+            picture_out_ = wall_picture_.step(wi);
+            held &= ~picture_out_.keys, pressed &= ~picture_out_.keys;
+            s_.picture_map = wall_picture_.active();
+            if (ph::padhooks::debug() && picture_out_.touch && !last_picture_touch_)
+                std::fprintf(stderr, "pad: wall picture: tap %d,%d (frame %llu)\n", picture_out_.x, picture_out_.y,
+                             (unsigned long long)f);
+            last_picture_touch_ = picture_out_.touch;
         }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. While a message box is open,
@@ -1565,7 +1595,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look);
+            ph::set_touch_objs(look || picture || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look);
             sea_objs_ = at_sea || ship_battle;
             {
                 bool paused = false;
@@ -1728,7 +1758,7 @@ public:
         gate.right_stick_taken = aiming || boat_on;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1737,7 +1767,7 @@ public:
                          (unsigned long long)f);
         last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
-        if (crane_in.active || fish.active || wheel_on) pin.needed = pin.can_summon = false;
+        if (crane_in.active || fish.active || wheel_on) pin.needed = pin.can_summon = pin.back_only = false;
         pin.held = held, pin.pressed = pressed, pin.item = item, pin.wide_extra = bot_extra;
         // (at sea A is the ship's: a short tap where the sight points - below - not the pointer's touch held with A,
         // which the game takes for the view's drag)
@@ -1769,6 +1799,7 @@ public:
         const bool was_pointing = pointer_.shown();
         const ph::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
+        if (pin.back_only) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && ph::padhooks::debug())
@@ -1792,6 +1823,7 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (map_talk_out_.touch && !touching)  // (the map opened in a conversation: its back arrow, DS pixels)
             touching = true, tx = ph::assist::MapInTalk::kBackX, ty = ph::assist::MapInTalk::kBackY;
+        if (picture_out_.touch && !touching) touching = true, tx = picture_out_.x, ty = picture_out_.y;  // (DS pixels)
         if (live) {
             // (the left stick or the direction keys move the arm; the right stick, the triggers or up and down set its speed)
             const auto key = [&](uint32_t less, uint32_t more) { return float((crane_held & more) != 0) - float((crane_held & less) != 0); };
@@ -3264,7 +3296,8 @@ private:
             one_cam_.judge(frame, count_game_frame);
             sf.one_camera = boss_cam;
             sf.peek = s_.single_peek.load();
-            if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
+            if (s_.picture_map.load()) sf.peek = false;  // (the map key is the wall picture's: ph_assist.hpp)
+            else if (ntr::single_scene_of(sf) != ntr::SingleScene::Field) s_.single_peek = false;  // (the peek is the field's)
             const ntr::SingleScene scene = ntr::single_scene(sf);
             if (scene != single_scene_ && ph::padhooks::debug())
                 std::fprintf(stderr, "single: %s (frame %llu)\n", ntr::single_scene_name(scene), (unsigned long long)frames_);
@@ -4225,6 +4258,9 @@ private:
     ntr::prompt::Bubble prompt_bubble_;
     bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
     ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
+    ph::assist::WallPicture wall_picture_;       // a picture on a wall, up close
+    ph::assist::WallPicture::Out picture_out_;
+    bool last_picture_touch_ = false;
     ph::assist::MapInTalk::Out map_talk_out_;  // ... this frame
     void pulse(const ph::assist::Pulse& p) {  // (for the main loop's controllers)
         s_.rumble.store(uint64_t(p.lo) | uint64_t(p.hi) << 16 | uint64_t(p.ms) << 32);
@@ -4334,6 +4370,8 @@ private:
     int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    uint32_t last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
+    bool last_link_free_ = false;
     bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far

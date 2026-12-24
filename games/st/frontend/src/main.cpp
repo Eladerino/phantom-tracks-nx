@@ -1232,6 +1232,14 @@ public:
         // when live.)
         const bool link_free = st::link_free_frame();
         const bool pad_play = s_.pad_play.load();
+        if (st::pad_debug()) {
+            const uint32_t ui = rt_->peek32(0x0204A068u);
+            const uint32_t touch_mode = ui >= 0x02000000u && ui < 0x02400000u ? rt_->peek32(ui) : 0u;
+            if (touch_mode != last_touch_mode_ || link_free != last_link_free_)
+                std::fprintf(stderr, "pad: touch screen %d -> %d (Link free %d, frame %llu)\n", int(last_touch_mode_),
+                             int(touch_mode), int(link_free), (unsigned long long)f);
+            last_touch_mode_ = touch_mode, last_link_free_ = link_free;
+        }
         // (the Item hold setting's Toggle: a press of L or R keeps it held for the game until pressed again)
         hold_.step(live && pad_play && s_.item_hold.load() == 1, link_free, ntr::KeyL | ntr::KeyR, held, pressed);
         // The controller's pointer (pointer.hpp): a stylus, on any ROM and with or without Button actions. Up by
@@ -1734,7 +1742,7 @@ public:
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon;
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1796,6 +1804,7 @@ public:
         const bool was_pointing = pointer_.shown();
         const st::actions::Pointer::Touch pt = pointer_.step(pin);
         const bool pointing = pointer_.shown();
+        if (pin.back_only) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;  // (B is the back arrow's, with no pointer)
         // (B put the pointer away: that B is not also the sword's)
         if (was_pointing && !pointing && (pressed & ntr::KeyB)) held &= ~ntr::KeyB, pressed &= ~ntr::KeyB;
         if (pointing != was_pointing && st::pad_debug())
@@ -4218,6 +4227,8 @@ private:
     bool last_blow_ = false;         // (the debug log's blow on / off)
     bool last_shout_ = false;
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
+    uint32_t last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
+    bool last_link_free_ = false;
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
