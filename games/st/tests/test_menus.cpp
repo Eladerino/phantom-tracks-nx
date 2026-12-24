@@ -239,7 +239,7 @@ void bar_pressed() {
         const std::vector<Btn>& list;
     } bars[] = {{true, false, kLandRight}, {true, true, kLandLeft}, {false, false, kTrainRight}, {false, true, kTrainLeft}};
     for (const auto& [land, left, list] : bars) {
-        for (const int id : {int(kSave), int(kMap), int(kRailMap), int(kFlute)}) {
+        for (const int id : {int(kSave), int(kCollection), int(kMap), int(kRailMap), int(kFlute)}) {
             if (id == kFlute && !land) continue;  // (the train's bar has none)
             const Btn* b = nullptr;
             for (const Btn& i : list)

@@ -42,6 +42,23 @@ constexpr uint32_t kRowBg = 0xFFB48C50u;
 constexpr uint32_t kRowOn = 0xFFE8C87Cu;
 constexpr uint32_t kSongOff = 0xFF8B6C40u;
 constexpr uint32_t kSongOn = 0xFF2C7F68u;
+
+// The Collection tab's list: a row's name, and the two lines under it (what A does there).
+const char* list_name(int row, bool have) { return row == kGameRow ? "The game's Collection" : !have ? "???" : row == kFluteRow ? "Spirit Flute" : song_name(row - kSongRow); }
+const char* list_note(int row, const Inventory& inv, int line) {
+    static const char* const kNotes[6][2] = {{"No flute on the train:", "get off to play it."},
+                                             {"A: take it out,", "to play what you like."},
+                                             {"A: take the flute out", "and play this song."},
+                                             {"Not found yet.", ""},
+                                             {"Not learned yet.", ""},
+                                             {"A: open it, for the", "letters and stamps."}};
+    const bool flute = row == kFluteRow;
+    const int n = row == kGameRow ? 5 : inv.on_train ? 0 : flute ? (inv.has_flute() ? 1 : 3) : inv.has_song(row - kSongRow) ? 2 : 4;
+    return kNotes[n][line];
+}
+// Whether a row is Link's, and whether A does it here (the train has no flute).
+bool row_there(int row, const Inventory& inv) { return row == kGameRow || (row == kFluteRow ? inv.has_flute() : inv.has_song(row - kSongRow)); }
+bool row_works(int row, const Inventory& inv) { return row == kGameRow || !inv.on_train; }
 constexpr uint32_t kBtnBg = 0xFF3E6F94u;
 constexpr uint32_t kBtnOff = 0xFF7D6B52u;
 
@@ -93,7 +110,7 @@ void draw_chrome(const Painter& p, const Menu& menu, int w, int h) {
     p.round(352, 324, 274, 26, 4, kFooter);
     p.round(352, 324, 274, 26, 4, kGoldFrame, 1.2f);
     const char* hint = menu.tab() == Tab::Items        ? "A Equip  L/R Tabs  B Close"
-                       : menu.tab() == Tab::Collection ? "A Play Song  L/R Tabs  B Close"
+                       : menu.tab() == Tab::Collection ? (menu.cursor() == kGameRow ? "A Open  L/R Tabs  B Close" : menu.cursor() == kFluteRow ? "A Take Out  L/R Tabs  B Close" : "A Play Song  L/R Tabs  B Close")
                        : menu.tab() == Tab::Travel     ? "A Travel  L/R Tabs  B Close"
                                                        : "A Open  L/R Tabs  B Close";
     p.text(489, 337, 10, hint, kPlainCream, 1);
@@ -218,25 +235,25 @@ void draw_collection(const Painter& p, const Menu& menu, const Inventory& inv, c
                   inv.train_parts_verified ? std::to_string(inv.train_parts_found).c_str() : "pending offset");
     p.text(58, 268, 10, buf, inv.train_parts_verified ? kPlainInk : kInkDim, 0);
 
-    // Right panel: selectable Spirit Flute songs (A / double-tap queues PendingSong).
+    // Right panel: the Spirit Flute and its songs (A / double-tap takes it out, a song queued as PendingSong).
     p.round(344, 54, 262, 244, 5, kParchmentIn);
     p.round(344, 54, 262, 244, 5, kBorder, 1.5f);
     std::snprintf(buf, sizeof buf, "Spirit Flute (%d/%d)", inv.song_count(), kTotalSongs);
     p.text(358, 72, 12, buf, kPlainInk, 0);
 
-    for (int i = 0; i < kTotalSongs; i++) {
-        const Box b = song_box(i);
+    for (int i = 0; i < kCollectionRows; i++) {
+        const Box b = list_box(i);
         const bool sel = menu.cursor() == i;
-        const bool learned = inv.has_song(i);
+        const bool learned = row_there(i, inv);
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, sel ? kRowOn : kRowBg);
         p.round(float(b.x), float(b.y), float(b.w), float(b.h), 4, sel ? kSlotSelected : kBorder, sel ? 2.0f : 1.0f);
         p.round(float(b.x + 6), float(b.y + 6), 12, 12, 6, learned ? kSongOn : kSongOff);
-        p.text(float(b.x + 24), float(b.y + b.h / 2), 10, learned ? song_name(i) : "???", learned ? kPlainInk : kInkDim,
+        p.text(float(b.x + 24), float(b.y + b.h / 2), 10, list_name(i, learned), learned && row_works(i, inv) ? kPlainInk : kInkDim,
                0);
     }
 
-    p.text(475, 256, 9, "Press A or tap again on a learned song.", kInkDim, 1);
-    p.text(475, 272, 9, "Plays automatically when Flute opens.", kInkDim, 1);
+    p.text(475, 270, 9, list_note(menu.cursor(), inv, 0), kInkDim, 1);
+    p.text(475, 284, 9, list_note(menu.cursor(), inv, 1), kInkDim, 1);
 }
 
 // The Warp Gates by realm (fast_travel.hpp): those not opened yet have no name.
@@ -549,8 +566,8 @@ void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, co
     if (!shown_place(sc.place).empty()) P.text(320, 64, shown_place(sc.place), kDim, 2);
     // the Spirit Flute, on its own slot, with the realms' Lokomo marks beneath
     P.slot(92, 136, 96);
-    P.fit_in(kPicFlute, 92, 132, 76);
-    P.text(92, 198, "Spirit Flute", kCream, 1);
+    P.icon(kPicFlute, 92, 132, inv.has_flute(), 76);
+    P.text(92, 198, list_name(kFluteRow, inv.has_flute()), kCream, 1);
     for (int r = 0; r < 5; r++) P.fit_in(kPicRealm0 + r, float(52 + r * 20), 226, 18);
     // what Link carries, each with the game's own picture
     struct Row {
@@ -576,17 +593,18 @@ void art_collection(const ArtPainter& P, const Menu& m, const Inventory& inv, co
     // the Spirit Flute's songs, on the list's parchment
     P.parchment(342, 46, 614, 312);
     P.text(478, 72, "Songs  " + std::to_string(inv.song_count()) + " / " + std::to_string(kTotalSongs), kInk, 1);
-    for (int i = 0; i < kTotalSongs; i++) {
-        const Box b = song_box(i);
-        const bool learned = inv.has_song(i);
+    for (int i = 0; i < kCollectionRows; i++) {
+        const Box b = list_box(i);
+        const bool have = row_there(i, inv);
         P.banner(float(b.x), float(b.y), float(b.x + b.w), float(b.y + b.h));
-        P.icon(kPicNote0 + i, float(b.x + 16), float(b.y + b.h / 2), learned, 20);
-        P.text(float(b.x + 32), float(b.y + b.h / 2), learned ? song_name(i) : "???", learned ? kCream : kDim);
+        P.icon(i == kGameRow ? kPicStampBook : i == kFluteRow ? kPicFlute : kPicNote0 + i - kSongRow, float(b.x + 16), float(b.y + b.h / 2), have, 20);
+        P.text(float(b.x + 32), float(b.y + b.h / 2), list_name(i, have), have && row_works(i, inv) ? kCream : kDim);
         if (m.cursor() == i) P.corners(b, 3);
     }
-    P.text(478, 248, "A: play it when", kInk, 1);
-    P.text(478, 264, "the flute comes out.", kInk, 1);
-    P.hints({{"A", "Play song"}, {"L R", "Tabs"}, {"B", "Close"}});
+    P.text(478, 270, list_note(m.cursor(), inv, 0), kInk, 1);
+    P.text(478, 285, list_note(m.cursor(), inv, 1), kInk, 1);
+    if (row_there(m.cursor(), inv) && row_works(m.cursor(), inv)) P.hints({{"A", m.cursor() == kGameRow ? "Open" : m.cursor() == kFluteRow ? "Take out" : "Play song"}, {"L R", "Tabs"}, {"B", "Close"}});
+    else P.hints({{"L R", "Tabs"}, {"B", "Close"}});
 }
 
 // The Warp Gates by realm (fast_travel.hpp): those not opened yet have no name.
@@ -694,7 +712,7 @@ void draw_wheel(ntr::GlPresenter& gl, const Art& art, bool& uploaded, const ntr:
         float x, y;
         l.slot_center(i, n, x, y);
         x = (x - l.cx) / l.scale, y = (y - l.cy) / l.scale;
-        const int pic = s.is_potion ? potion_pic(s.id) : kPicItem0 + s.id;
+        const int pic = s.is_potion ? potion_pic(s.id) : s.id == kFluteSlot ? kPicFlute : kPicItem0 + s.id;
         P.slot(x, y, side, on);
         P.fit_in(pic, x, y, side * 0.72f);
         if (s.count >= 0) P.text(x + side / 2 - 5, y + side / 2 - 9, std::to_string(s.count), kGreen, 2);
