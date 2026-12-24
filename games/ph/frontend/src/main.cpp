@@ -121,6 +121,7 @@
 #include "gl_present.hpp"
 #include "button_map.hpp"
 #include "vehicle_binds.hpp"
+#include "vsync.hpp"
 #include "aim_hud.hpp"
 #include "cannon_aim.hpp"
 #include "touch_seq.hpp"
@@ -412,6 +413,7 @@ struct Settings {
     bool hd_text = false; // render OBJ dialogue text with an embedded vector TrueType font
     int frame_rate = 0;   // 3D frame rate: 0 Off, 1 60, 2 120, 3 144, 4 165, 5 240
     bool interp = false;  // 3D at 60 fps: the game's 30 fps 3D blended (synced with frame_rate > 0)
+    bool vsync = false;        // the picture waits for the monitor's refresh (vsync.hpp)
     bool smooth_cuts = false;  // smooth camera cuts within the same place (0.7 s move)
     int cinema_bars = 0;  // black bars: 0 off, 1 in cutscenes, 2 always (Runtime::set_cinema)
     int cinema_dof = 0;   // depth of field (OpenGL renderer): 0 off, 1 in cutscenes, 2 always
@@ -506,6 +508,8 @@ Settings load_settings(const fs::path& p) {
         else if (k == "frame_rate") {
             s.frame_rate = std::clamp(std::atoi(v.c_str()), 0, 5);
             has_frame_rate = true;
+        } else if (k == "vsync") {
+            s.vsync = v == "1" || v == "true";
         } else if (k == "smooth_cuts") {
             s.smooth_cuts = v == "1" || v == "true";
         } else if (k == "cinema_bars") {
@@ -600,6 +604,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "mouse=" << (s.mouse == 0 ? "free" : s.mouse == 1 ? "drag" : "lock") << "\n";
     f << "hd_text=" << (s.hd_text ? 1 : 0) << "\n";
     f << "frame_rate=" << s.frame_rate << "\n";
+    f << "vsync=" << (s.vsync ? 1 : 0) << "\n";
     f << "smooth_cuts=" << (s.smooth_cuts ? 1 : 0) << "\n";
     f << "cinema_bars=" << s.cinema_bars << "\n";
     f << "cinema_dof=" << s.cinema_dof << "\n";
@@ -790,6 +795,8 @@ struct Shared {
     std::atomic<uint32_t> pressed{0};  // went down since the game thread last took them (taps shorter than a frame)
     std::atomic<bool> touching{false};
     std::atomic<int> touch_x{0}, touch_y{0};
+    std::atomic<float> refresh_hz{0};  // the monitor the window is on (the main thread asks; 0: not known)
+    std::atomic<bool> window_focus{false};  // the window has the player's input (as often)
     std::atomic<bool> fast_forward{false};
     std::atomic<bool> range_cam{false};     // the Shooting Range shown as one picture
     std::atomic<bool> join_screens{false};  // two-screen 3D joined (ffcc_join_screens): a test, off by default
@@ -3569,6 +3576,7 @@ private:
             ms.fixes = view.fixes;
             ms.frame_rate = view.frame_rate;
             ms.interp = view.frame_rate > 0 || view.interp;
+            ms.vsync = view.vsync;
             ms.smooth_cuts = view.smooth_cuts;
             ms.cinema_bars = view.cinema_bars;
             ms.cinema_dof = view.cinema_dof;
@@ -3635,6 +3643,13 @@ private:
         (void)menu_open;
 #endif
         const uint64_t drawn = SDL_GetTicks();
+        // VSync: on or off as the menu has it, and off while the game runs free of the clock.
+        const double refresh = s_.refresh_hz.load();
+        swaps_.set_refresh(refresh);
+        gl_->set_vsync(swap_watch_.waits(ntr::vsync_waits(view.vsync, runs_free() || s_.debug_speed.load() != 0, refresh),
+                                         s_.window_focus.load(), gl_->last_swap_ms() / 1000.0, 1.0 / swaps_.hz(),
+                                         seconds(std::chrono::steady_clock::now())));
+        if (gl_->vsync()) swaps_.shown(seconds(std::chrono::steady_clock::now()));
         gl_->end();
         // (a picture that held the game up: which part of it did)
         if (const uint64_t now = SDL_GetTicks(); now - draw_began > 500)
@@ -3653,7 +3668,7 @@ private:
         fast_cores_.frame();  // (and off the phone's small cores: fast_cores.hpp)
         if (work_start_.time_since_epoch().count() != 0 && !s_.paused.load() && !s_.fast_forward.load())
             perf_hint_.report(std::chrono::duration_cast<std::chrono::nanoseconds>(now - work_start_).count());
-        if (unpaced_ || ntr::pad::unpaced.load() || s_.fast_forward.load() || s_.debug_speed.load() == 3) {
+        if (runs_free()) {
             next_ = now;
             work_start_ = clock::now();
             perf_end_ = {};
@@ -3699,6 +3714,15 @@ private:
         }
     }
 
+    // No wait between frames: unpaced (testing), fast-forward, the developer's fastest speed.
+    bool runs_free() const {
+        return unpaced_ || ntr::pad::unpaced.load() || s_.fast_forward.load() || s_.debug_speed.load() == 3;
+    }
+
+    static double seconds(std::chrono::steady_clock::time_point t) {
+        return std::chrono::duration<double>(t.time_since_epoch()).count();
+    }
+
     // How far into the emulated frame being shown it is now (0 to 1): the moment of a picture, for render_between().
     double frame_x() const {
         if (next_.time_since_epoch().count() == 0) return 0;
@@ -3722,15 +3746,21 @@ private:
 
     // 3D at 120-240 Hz: the pictures between this emulated frame and the next, while pace() waits. They are drawn on a
     // clock of their own at the display's rate (144 and 165 are not multiples of the DS's rate, so a frame gets two
-    // or three); a moment that passed while the game ran is skipped. The swap does not wait for the display
-    // (gl_present.cpp: swap interval 0), so the clock is what paces them. Off and 60 never come here.
+    // or three); a moment that passed while the game ran is skipped. The swap does not wait for the display,
+    // so the clock is what paces them; with VSync it does, and only the pictures the monitor has room for are drawn
+    // (vsync.hpp). Off and 60 never come here.
     void present_between(std::chrono::steady_clock::time_point frame_start, std::chrono::steady_clock::time_point now) {
         using clock = std::chrono::steady_clock;
-        const auto sub = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / display_hz_));
+        const auto sub = std::chrono::duration_cast<clock::duration>(std::chrono::duration<double>(1.0 / (gl_->vsync() ? std::min(display_hz_, swaps_.hz()) : display_hz_)));
         if (next_sub_ < frame_start || next_sub_ > next_ + sub) next_sub_ = frame_start + sub;
         while (next_sub_ <= now) next_sub_ += sub;
         while (next_sub_ + sub / 4 < next_ && !s_.quit.load()) {  // (not just before the next frame's own picture)
             const auto t = clock::now();
+            // (a wait for the monitor went past this one, or it has no room for it)
+            if (gl_->vsync() && (next_sub_ + sub <= t || !swaps_.fits(seconds(std::max(t, next_sub_)), seconds(next_)))) {
+                next_sub_ += sub;
+                continue;
+            }
             if (next_sub_ > t) SDL_DelayPrecise(uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(next_sub_ - t).count()));
             const double x = std::chrono::duration<double>(next_sub_ - frame_start).count() / kFrameSeconds;
             present(last_, std::clamp(x, 0.0, 1.0), false);
@@ -3738,6 +3768,8 @@ private:
         }
     }
 
+    ntr::SwapBudget swaps_;  // VSync: the pictures the monitor has room for
+    ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
     int audio_sent_ = 100;
@@ -4892,6 +4924,7 @@ int main(int argc, char** argv) {
     Migration migration;
     bool perf_log_arg = false;
     bool interpolate_arg = false, gx_probe_arg = false, gx_check_arg = false;
+    int vsync_arg = -1;        // -1 unset, 0 off, 1 on
     int smooth_cuts_arg = -1;  // -1 unset, 0 off, 1 on
     uint64_t gx_dump_arg = 0;
     std::string renderer_arg, textures_arg, frame_rate_arg, cinema_arg, screen_filter_arg;
@@ -4927,6 +4960,8 @@ int main(int argc, char** argv) {
         else if (a == "--wide1610") wide_arg = wide1610_arg = true;
         else if (a == "--fps-probe") fps_probe_arg = true;
         else if (a == "--interpolate") interpolate_arg = true;
+        else if (a == "--vsync") vsync_arg = 1;
+        else if (a == "--no-vsync") vsync_arg = 0;
         else if (a == "--smooth-cuts") smooth_cuts_arg = 1;
         else if (a == "--no-smooth-cuts") smooth_cuts_arg = 0;
         else if (a == "--frame-rate" && has) frame_rate_arg = argv[++i];
@@ -5120,6 +5155,7 @@ int main(int argc, char** argv) {
     if (hd_text_arg) settings.hd_text = true;
     if (join_screens_arg) settings.join_screens = true;
     if (interpolate_arg) settings.frame_rate = 1;
+    if (vsync_arg >= 0) settings.vsync = vsync_arg != 0;
     if (smooth_cuts_arg >= 0) settings.smooth_cuts = smooth_cuts_arg != 0;
     if (frame_rate_arg == "off" || frame_rate_arg == "0") settings.frame_rate = 0;
     else if (frame_rate_arg == "60" || frame_rate_arg == "1") settings.frame_rate = 1;
@@ -5442,6 +5478,7 @@ int main(int argc, char** argv) {
         ms.fixes = settings.fixes;
         ms.frame_rate = settings.frame_rate;
         ms.interp = settings.frame_rate > 0 || settings.interp;
+        ms.vsync = settings.vsync;
         ms.smooth_cuts = settings.smooth_cuts;
         ms.cinema_bars = settings.cinema_bars;
         ms.cinema_dof = settings.cinema_dof;
@@ -5559,6 +5596,7 @@ int main(int argc, char** argv) {
         settings.fixes = ms.fixes;
         settings.frame_rate = std::clamp(ms.frame_rate, 0, 5);
         settings.interp = settings.frame_rate > 0;
+        settings.vsync = ms.vsync;
         settings.smooth_cuts = ms.smooth_cuts;
         settings.cinema_bars = std::clamp(ms.cinema_bars, 0, 2);
         settings.cinema_dof = std::clamp(ms.cinema_dof, 0, 2);
@@ -5911,6 +5949,7 @@ int main(int argc, char** argv) {
         return true;
     };
     std::vector<uint32_t> pixels(size_t(kW) * kH * 2);
+    uint64_t refresh_check = 0;
     while (!shared.game_done) {
 #ifdef __ANDROID__
         if (shared.background_event.exchange(false)) {
@@ -5925,6 +5964,13 @@ int main(int argc, char** argv) {
         int win_pw = 1, win_ph = 1;
         SDL_GetWindowSizeInPixels(window, &win_pw, &win_ph);
         const float density = std::max(0.1f, SDL_GetWindowPixelDensity(window));
+        // The monitor's rate, for VSync (the window may have moved to another, or the player changed it).
+        if (const uint64_t now = SDL_GetTicks(); now >= refresh_check) {
+            refresh_check = now + 500;
+            const SDL_DisplayMode* mode = SDL_GetCurrentDisplayMode(SDL_GetDisplayForWindow(window));
+            shared.refresh_hz = mode ? mode->refresh_rate : 0.0f;
+            shared.window_focus = (SDL_GetWindowFlags(window) & SDL_WINDOW_INPUT_FOCUS) != 0;
+        }
 #ifndef __ANDROID__
         const float ui = std::max(1.0f, SDL_GetWindowDisplayScale(window));
 #endif

@@ -371,6 +371,7 @@ final class MenuRows {
      */
     static final String[][] PC_ONLY = {
             {"game.continue", "the phone continues from its start screen (Continue there)"},
+            {"graphics.vsync", "Android shows whole pictures whatever the game asks: there is no tearing to stop"},
             {"controls.mouse", "a phone has a touchscreen, not a mouse"},
             {"controls.vehicle_buttons", "the phone's Gamepad buttons page holds the vehicle's own buttons"},
             {"display.fullscreen", "a phone game is always full screen"},

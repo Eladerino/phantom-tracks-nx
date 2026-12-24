@@ -468,6 +468,14 @@ void carried_rows() {
     s.gpu = false, s.compute = false;
     CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);
 
+    // VSync: a PC row, off until it is turned on.
+    {
+        const MenuRow* r = find(s, kRowVsync);
+        CHECK(r && r->usable() && r->chosen == 0 && r->badge == "PC" && !s.vsync);
+    }
+    CHECK(choose_row(kRowVsync, 1, s) == MenuResult::Changed && s.vsync && find(s, kRowVsync)->chosen == 1);
+    CHECK(choose_row(kRowVsync, 0, s) == MenuResult::Changed && !s.vsync);
+
     // The 3D frame rate: Off, 60, 120, 144, 165, 240; on is the blended 3D (interp).
     {
         const MenuRow* r = find(s, kRowFrameRate);

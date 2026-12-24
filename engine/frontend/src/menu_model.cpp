@@ -473,6 +473,15 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "Movimiento 3D más fluido: cada escena 3D se mezcla con la anterior para superar los 30 fps del "
                   "juego. No: como lo dibuja el juego. Añade un cuadro de latencia y más carga."));
     out.push_back(std::move(r));
+#if !defined(__SWITCH__)
+    r = toggle(kRowVsync, "graphics.vsync", "VSync", s.vsync,
+               tr("Each picture waits for the monitor, so none is torn. Adds a little lag. Off: shown at once. Does "
+                  "nothing on a monitor slower than 60 Hz or while fast-forwarding.",
+                  "Cada imagen espera al monitor, así no se ve cortada. Añade algo de latencia. No: se muestra al "
+                  "momento. Sin efecto en monitores de menos de 60 Hz o en avance rápido."));
+    r.badge = "PC";
+    out.push_back(std::move(r));
+#endif
     r = choice(kRowSmoothCuts, "graphics.smooth_cuts", "Camera cuts", {"Cut", "Smooth"}, s.smooth_cuts ? 1 : 0,
                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
                "the game draws it.");
@@ -1114,6 +1123,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFrameRate:
             s.frame_rate = std::clamp(c, 0, 5);
             s.interp = s.frame_rate > 0;
+            break;
+        case kRowVsync:
+            s.vsync = c == 1;
             break;
         case kRowSmoothCuts:
             s.smooth_cuts = c == 1;
