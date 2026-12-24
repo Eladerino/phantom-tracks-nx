@@ -112,6 +112,7 @@
 #define PH_DATA_NAME "PhantomHourglass"
 #endif
 #include "ph_hooks.hpp"
+#include "ph_fog.hpp"
 #include "ph_freecam.hpp"
 #include "ph_mapobj.hpp"
 #include "ph_prompt.hpp"
@@ -2937,6 +2938,7 @@ private:
             poke(at.player_pos, uint32_t(ph::sailing::world_x(back.ship.x)));
             poke(at.player_pos + 8, uint32_t(ph::sailing::world_z(back.ship.y)));
             ph::sailing::turn_ship(at, back.heading, peek, poke);
+            ph::fog::gates().backed();
             backed_ = true;
             // (steering takes over from a drawn route or the autopilot, whose next point the game turns the ship to)
             if (std::fabs(in.steer_x) > ph::sailing::Helm::kDead) helm_.engage();

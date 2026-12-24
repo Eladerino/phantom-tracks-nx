@@ -2,6 +2,7 @@
 #include "ph_hooks.hpp"
 #include "game.hpp"
 #include "ph_dialogue.hpp"
+#include "ph_fog.hpp"
 #include "ph_pad_hooks.hpp"
 #include "ph_text.hpp"
 
@@ -24,6 +25,7 @@ extern "C" int ph_slate_frog(NtrCpu* c);  // ph_fast_travel_hooks.cpp
 
 #include <atomic>
 #include <cstdint>
+#include <cstdio>
 #include <cstring>
 
 #include "ntr/nitro.h"
@@ -75,6 +77,23 @@ extern "C" void ph_camera_test(NtrCpu* c) {
 // ITCM 0x01FFA48C: OS_IrqHandler.
 extern "C" void ph_os_irq_handler(NtrCpu* c) { ntr::nitro::irq_handler(c, A->os_irq_table, A->os_irq_handler_thread_switch); }
 
+// Overlay 15 0x0214F954: the fog of the north-west sea counts the gates the ship crosses (r0: its object; ph_fog.hpp).
+namespace ph::fog {
+Gates& gates() {
+    static Gates g;
+    return g;
+}
+}  // namespace ph::fog
+extern "C" void ph_fog_before(NtrCpu* c) {
+    ph::fog::gates().before(c->r[0], [c](uint32_t a) { return ntr_rd32(c, a); }, [c](uint32_t a, uint32_t v) { ntr_wr32(c, a, v); });
+}
+extern "C" void ph_fog_after(NtrCpu* c, const uint32_t* args) {
+    const int n = ph::fog::gates().after(args[0], [c](uint32_t a) { return ntr_rd32(c, a); },
+                                         [c](uint32_t a, uint32_t v) { ntr_wr32(c, a, v); });
+    // (always in the log, a line a gate: the game itself tells the player nothing before the fog's end)
+    if (n >= 0) std::fprintf(stderr, "fog: %d gates crossed in order\n", n);
+}
+
 namespace ph {
 
 bool select_release(const std::string& game_code) {
@@ -103,6 +122,8 @@ void* find_hook(const char* name) {
         {"ph_camera_planes", reinterpret_cast<void*>(&ph_camera_planes)},
         {"ph_camera_test", reinterpret_cast<void*>(&ph_camera_test)},
         {"ph_camera_update", reinterpret_cast<void*>(&ph_camera_update)},
+        {"ph_fog_before", reinterpret_cast<void*>(&ph_fog_before)},
+        {"ph_fog_after", reinterpret_cast<void*>(&ph_fog_after)},
         {"ph_slate_update", reinterpret_cast<void*>(&ph_slate_update)},
         {"ph_slate_frog", reinterpret_cast<void*>(&ph_slate_frog)},
         {"ph_freecam_restore", reinterpret_cast<void*>(&ph_freecam_restore)},
