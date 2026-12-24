@@ -43,6 +43,10 @@ uint32_t stick_held() {
                       float(g_y.load(std::memory_order_relaxed)) / 1000.0f);
 }
 
+void stick_at(float& x, float& y) {
+    x = float(g_x.load(std::memory_order_relaxed)) / 1000.0f, y = float(g_y.load(std::memory_order_relaxed)) / 1000.0f;
+}
+
 uint32_t stick_dpad(float x, float y) {
     const float mag = std::hypot(x, y);
     if (mag < kDeadZone) return 0;
@@ -61,7 +65,7 @@ extern "C" int st_stick_move(NtrCpu* c) {
     const float x = float(st::g_x.load(std::memory_order_relaxed)) / 1000.0f;
     const float y = float(st::g_y.load(std::memory_order_relaxed)) / 1000.0f;
     const float mag = std::min(1.0f, std::hypot(x, y));
-    if (mag < st::kDeadZone) return 0;
+    if (mag < st::kDeadZone || st::stick_waits()) return 0;
     const uint32_t held = st::pad_held();  // (the player's: the game no longer sees Select or Y, st_actions.hpp)
     if (held & st::kSelect) return 0;
 

@@ -15,6 +15,8 @@
 #include "ph_prompt.hpp"
 
 extern "C" int ph_pad_interact(NtrCpu* c);
+extern "C" int ph_pad_roll(NtrCpu* c);
+extern "C" int ph_pad_move(NtrCpu* c);
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -105,9 +107,108 @@ static bool taps(double d, double deg) {
     return std::abs(x - 128 - 16 * d * std::sin(r)) <= 1.01 && std::abs(y - 96 - 16 * d * std::cos(r)) <= 1.01;
 }
 
+// One frame of the game with these buttons and this stick, its hooks in the game's order: Link walks, the touch check, the roll.
+struct Frame {
+    bool walks = false, rolls = false, tap = false;
+    int x = 0, y = 0;
+};
+static Frame frame(uint32_t held, uint32_t pressed, float sx, float sy, bool control = true) {
+    static uint8_t* pages[1 << 20] = {};
+    Frame out;
+    padhooks::set_stick(sx, sy), padhooks::set_buttons(held, pressed);
+    out.tap = padhooks::tap(out.x, out.y);
+    if (!control) return out;
+    const auto cpu = [] {
+        NtrCpu c = {};
+        c.read_pages = c.write_pages = pages;
+        c.r[1] = 0x02370000, c.r[2] = 0x02370100, c.r[3] = 0x02370104;
+        c.r[4] = kPlayer, c.r[13] = 0x02350000, c.r[5] = 0x02360000;
+        return c;
+    };
+    NtrCpu c = cpu();
+    c.r[1] = 0, ph_pad_interact(&c);
+    c = cpu(), wr(kPlayer + 0x58, 0, 4), ph_pad_move(&c), out.walks = rd(kPlayer + 0x58, 4) != 0;
+    c = cpu(), ph_pad_roll(&c), out.rolls = c.r[0] == 1;
+    return out;
+}
+// The stick held down the screen for a while, then A too: the frame it rolls on or taps on (-1: not), where, and the frame
+// he walks again.
+struct Pressed {
+    int roll = -1, tap = -1, walk = -1, x = 0, y = 0;
+};
+static Pressed walk_and_press(int frames = 130, float turn_x = 0, float turn_y = 1, int turn_at = 1000, int let_go = 1000) {
+    Pressed p;
+    for (int i = 0; i < 20; i++) frame(0, 0, 0, 0);
+    for (int i = 0; i < 20; i++) CHECK(frame(0, 0, 0, 1).walks);
+    for (int i = 0; i < frames; i++) {
+        const bool gone = i >= let_go, turned = i >= turn_at;
+        const Frame f = frame(i < 6 ? ntr::KeyA : 0u, i == 0 ? ntr::KeyA : 0u, gone ? 0 : turned ? turn_x : 0, gone ? 0 : turned ? turn_y : 1);
+        if (f.rolls && p.roll < 0) p.roll = i;
+        if (f.tap && p.tap < 0) p.tap = i, p.x = f.x, p.y = f.y;
+        if (f.walks && i > 0 && p.walk < 0) p.walk = i;
+    }
+    return p;
+}
+static void test_walking() {
+    // Nothing there, or something behind him: a roll, at once, and no tap.
+    start();
+    Pressed p = walk_and_press();
+    CHECK(p.roll == 0 && p.tap < 0 && p.walk == 1);
+    start(), put(kPot + 0x18, 1.5, 180);
+    p = walk_and_press();
+    CHECK(p.roll == 0 && p.tap < 0);
+    // A pot or a person ahead: no roll; he stands, the tap is on it, and the stick has him back in the end.
+    for (const bool person : {false, true}) {
+        start(), person ? actor(5, 2.0, 0) : put(kPot + 0x18, 1.5, 0);
+        p = walk_and_press();
+        CHECK(p.roll < 0 && p.tap == 9 && p.x == 128 && p.y == 96 + (person ? 32 : 24));
+        CHECK(p.walk > 90 && p.walk < 110);
+    }
+    // The way the stick points, not the way he faces: a pot to his right while he is steered left is not it.
+    start(), put(kPot + 0x18, 1.5, 90), wr(prompt::kPlayerAngle, 0x4000, 2);
+    CHECK(walk_and_press().roll == 0);
+    // An enemy near, on any side: always the roll. Far, or on another floor, it does not matter.
+    for (const double deg : {0.0, 90.0, 180.0}) {
+        start(), actor(2, 3.0, deg), put(kPot + 0x18, 1.2, 0);
+        CHECK(walk_and_press().roll == 0);
+    }
+    start(), actor(2, 6.0, 180), put(kPot + 0x18, 1.2, 0);
+    CHECK(walk_and_press().roll < 0);
+    start(), actor(2, 2.0, 180), wf(0x02300800 + 0x4C, 3), put(kPot + 0x18, 1.2, 0);
+    CHECK(walk_and_press().roll < 0);
+    // A candle is not A's: a roll.
+    start(), put(kCandle + 0x18, 1.0, 0);
+    CHECK(walk_and_press().roll == 0);
+    // Turned back, the stick has him at once and nothing is tapped; let go before the tap, the tap still comes.
+    start(), put(kPot + 0x18, 1.5, 0);
+    p = walk_and_press(40, 0, -1, 4);
+    CHECK(p.walk == 4 && p.tap < 0 && p.roll < 0);
+    start(), put(kPot + 0x18, 1.5, 0);
+    p = walk_and_press(40, 0, 1, 1000, 3);
+    CHECK(p.tap == 9 && p.roll < 0 && p.walk < 0);
+    // Done (Link was at it, state 2, and is free again), he walks on at once.
+    start(), put(kPot + 0x18, 1.5, 0);
+    walk_and_press(12);
+    wr(0x02300108, 0x02300200, 4), wr(prompt::kLinkState, 0x02300200, 4);
+    for (int i = 0; i < 20; i++) CHECK(!frame(0, 0, 0, 1).walks);
+    wr(prompt::kLinkState, 0x02300000, 4);
+    frame(0, 0, 0, 1);
+    CHECK(frame(0, 0, 0, 1).walks);
+    // The Europe release knows people, not map objects.
+    padhooks::set_release(true);
+    start(), actor(5, 2.0, 0);
+    CHECK(walk_and_press().tap == 9);
+    start(), put(kPot + 0x18, 1.2, 0);
+    CHECK(walk_and_press().roll == 0);
+    padhooks::set_release(false);
+    for (int i = 0; i < 100; i++) frame(0, 0, 0, 0);
+}
+
 int main() {
     library["isle_main"].push_back({1, {{3, 3, 4}, {6, 5, 6}}});
     padhooks::set_active(true), padhooks::set_map_types(&types), padhooks::set_release(false);
+
+    test_walking();
 
     // A pot, a map object: where it is, also well to his side. A pot set down (an actor) there too.
     start(), put(kPot + 0x18, 1.2, 67);

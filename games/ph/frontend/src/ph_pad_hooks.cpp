@@ -10,6 +10,7 @@
 #include <mutex>
 #include <vector>
 
+#include "act_commit.hpp"
 #include "ntr/runtime.hpp"
 #include "ph_freecam.hpp"
 #include "ph_mapobj.hpp"
@@ -82,10 +83,15 @@ float g_stick_x = 0, g_stick_y = 0;  // the analog stick, when pushed past kStic
 constexpr float kStickDead = 0.25f, kStickWalk = 0.6f;
 int g_item_picture = -1;            // the item whose big picture is to be loaded (load_item_picture); -1 none
 bool g_debug = std::getenv("PH_PAD_DEBUG") != nullptr;  // (A's presses and taps in the log)
+const ph::mapobj::Typer kNoTypes;  // (no library: every map object unknown)
 const ph::mapobj::Typer* g_map_types = nullptr;  // the map objects' types (set_map_types); the USA release's
 bool g_europe = false;                           // the Europe release (set_release): no map-object types there
 uint32_t g_held = 0;
 uint64_t g_frame = 0;
+ntr::ActCommit g_act;   // A with the stick pushed, for what the prompt names: the stick waits (act_commit.hpp)
+uint32_t g_act_ref = 0;  // ... that thing
+double g_act_look = 0;   // ... and the way it was pushed, in the world
+bool g_act_busy = false;  // ... and Link has been on his way to it, or at it
 constexpr int kTapFrames = 4;  // A's tap in front of Link: this many frames
 int g_tap_x = 0, g_tap_y = 0, g_tap_frames = 0;
 int g_link_x = -1, g_link_y = -1;  // Link on the touch screen, each frame he can move
@@ -131,6 +137,14 @@ bool take(Site site, uint32_t buttons) {
         g_taken[site][b] = g_pressed_at[b];
         return true;
     }
+    return false;
+}
+
+// Whether that hook has such a press to take, left for another.
+bool pressed_for(Site site, uint32_t buttons) {
+    for (int b = 0; b < 16; b++)
+        if ((buttons & (1u << b)) && g_pressed_at[b] && g_frame - g_pressed_at[b] <= 3 && g_taken[site][b] != g_pressed_at[b])
+            return true;
     return false;
 }
 
@@ -324,6 +338,17 @@ void set_buttons(uint32_t held, uint32_t pressed) {
         if (g_stick_y < -d) held |= ntr::KeyUp;
         if (g_stick_y > d) held |= ntr::KeyDown;
     }
+    // (on his way to what A was for: the stick waits)
+    if (g_act.on()) {
+        const int way = dpad_angle(held);
+        const double r = double(way) * (6.283185307179586 / 65536.0);
+        const bool stick = g_stick_x != 0 || g_stick_y != 0;
+        g_act.step(g_frame, stick ? g_stick_x : way < 0 ? 0.0f : float(std::sin(r)),
+                   stick ? g_stick_y : way < 0 ? 0.0f : float(std::cos(r)),
+                   (pressed & (ntr::KeyB | ntr::KeyX | ntr::KeyL | ntr::KeyR)) != 0 || !g_active);
+        if (g_act.on()) g_stick_x = g_stick_y = 0, held &= ~kDpad;
+        else if (g_debug) std::fprintf(stderr, "pad: the stick has Link back (frame %llu)\n", (unsigned long long)g_frame);
+    }
     g_held = held;
     if (g_debug && (pressed & ntr::KeyA))
         std::fprintf(stderr, "pad: A pressed (held %03x, active %d)\n", unsigned(held), g_active ? 1 : 0);
@@ -373,6 +398,7 @@ extern "C" int ph_pad_move(NtrCpu* c) {
     }
     ntr_wr16(c, pc + kTouchDuration, uint32_t(duration));
     ntr_wr16(c, pc + kTouchFastTime, 0);
+    g_act.walked(g_frame);
     return 1;
 }
 
@@ -402,7 +428,9 @@ extern "C" int ph_pad_roll(NtrCpu* c) {
     return 1;
 }
 
-// A (without the D-pad): a touch just in front of Link, the way he faces - whoever or whatever is there.
+// A: a touch just in front of Link, the way he faces - whoever or whatever is there. With the stick or the D-pad pushed it
+// is the roll (ph_pad_roll), unless the prompt names something that way and no enemy is near: then he stands a moment,
+// the tap is on that, and the stick waits (act_commit.hpp).
 extern "C" int ph_pad_interact(NtrCpu* c) {
     if (!g_active) return 0;
     const uint32_t pc = R(4);
@@ -418,8 +446,40 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     g_facing = (int(ntr_rd16(c, kPlayerAngle)) - camera_angle(c)) & 0xFFFF;
     // (holding a block or a lever: no tap - one off it lets it go; the direction and B do its moves, ph_pad_push,
     // ph_pad_lever)
-    if (g_frame - g_grab_frame <= 2 || holding_lever()) return 1;
-    if ((g_held & kDpad) || !take(kInteract, ntr::KeyA)) return 1;
+    if (g_frame - g_grab_frame <= 2 || holding_lever()) {
+        g_act.end();
+        return 1;
+    }
+    const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
+    const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
+    // The way A looks for something: the way he faces, or with the stick pushed the way it points.
+    double look = double(ntr_rd16(c, kPlayerAngle));
+    bool due = false;
+    if (g_act.on()) {
+        g_act.seen(g_frame);
+        const int state = ph::prompt::link_state(peek);
+        const bool busy = state == 2 || state == 3;
+        if (ph::prompt::carrying(peek) || (g_act_busy && !busy)) g_act.end();  // (it is done)
+        g_act_busy = busy;
+        due = g_act.tap_due(g_frame);
+    }
+    if (const int way = pad_angle(); way >= 0 && !due) {
+        if (!pressed_for(kInteract, ntr::KeyA) || (g_held & ntr::KeySelect)) return 1;
+        look = double((way + camera_angle(c)) & 0xFFFF);
+        if (ph::prompt::enemy_near(peek, world(0), world(4), world(8))) return 1;
+        const auto t = ph::prompt::choose(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, world(0), world(4), world(8),
+                                          float(look) * (6.283185307179586f / 65536.0f), ph::prompt::held_target()).target;
+        if (!t.on || t.verb == ph::prompt::Verb::Blow) return 1;  // (a roll)
+        take(kInteract, ntr::KeyA), take(kRoll, ntr::KeyA);
+        const double r = double(way) * (6.283185307179586 / 65536.0);
+        g_act.begin(g_frame, float(std::sin(r)), float(std::cos(r)));
+        g_act_ref = t.ref, g_act_look = look, g_act_busy = false;
+        if (g_debug) std::fprintf(stderr, "pad: A with the stick acts (verb %d, frame %llu)\n", int(t.verb), (unsigned long long)g_frame);
+        if (!g_act.tap_due(g_frame)) return 1;
+        due = true;
+    }
+    if (due) g_act.tapped(g_frame), look = g_act_look;
+    else if (!take(kInteract, ntr::KeyA)) return 1;
     if (g_debug) std::fprintf(stderr, "pad: A taken at the touch check\n");
     const int stored = int(ntr_rd16(c, kPlayerAngle)), cam = camera_angle(c);
     // A tap on a point of the world, where it is on the touch screen; false when it is not on it.
@@ -438,12 +498,15 @@ extern "C" int ph_pad_interact(NtrCpu* c) {
     // prompt), or the enemy he faces. The USA release only: the map objects' types are its library's (ph_mapobj.hpp).
     // A candle or a windmill is blown at, which a tap does not do.
     uint32_t actor = 0;
-    if (!g_europe && g_map_types) {
-        const auto peek = [c](uint32_t a) { return ntr_rd32(c, a); };
-        const auto world = [c](uint32_t at) { return float(int32_t(ntr_rd32(c, kPlayerPos + at))) / 4096.0f; };
+    if (due || (!g_europe && g_map_types)) {
         const auto q12 = [](float v) { return uint32_t(int32_t(std::lround(v * 4096.0f))); };
-        const auto [t, enemy] = ph::prompt::choose(peek, *g_map_types, world(0), world(4), world(8),
-                                                   float(stored) * (6.283185307179586f / 65536.0f), ph::prompt::held_target());
+        const auto [t, enemy] = ph::prompt::choose(peek, g_europe || !g_map_types ? kNoTypes : *g_map_types, world(0), world(4),
+                                                   world(8), float(look) * (6.283185307179586f / 65536.0f),
+                                                   due ? g_act_ref : ph::prompt::held_target());
+        if (due && !t.on) {  // (it is gone)
+            g_act.end();
+            return 1;
+        }
         if (t.map_type < 0) {
             actor = t.on ? t.ref : enemy;
         } else if (t.verb != ph::prompt::Verb::Blow && tap_at(q12(t.x), q12(t.y + ph::prompt::kObjectTap), q12(t.z))) {

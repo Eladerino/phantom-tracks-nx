@@ -49,6 +49,9 @@ inline bool enemy_first(const Foe& f, float score, float cosine, bool held) {
     const auto off = [](float c) { return std::acos(std::clamp(c, -1.0f, 1.0f)); };
     return f.d - f.size <= (held ? 3.3f : 3.5f) && off(f.cosine) + (held ? 27.5f : 22.5f) * kDegree <= off(cosine);
 }
+// With the stick pushed A acts on what the prompt names, but not with an enemy's edge this near, wherever he faces: in a
+// fight it is always the roll.
+constexpr float kEnemyNear = 4.0f;
 // The enemy that keeps A from it, the best by score, or 0.
 inline uint32_t enemy_before(const std::vector<Foe>& foes, float score, float cosine, bool held) {
     uint32_t best = 0;

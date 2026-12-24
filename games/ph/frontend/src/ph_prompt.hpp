@@ -90,6 +90,11 @@ struct Choice {
 };
 Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, float pz, float facing, uint32_t held = 0,
               bool foes = true);
+int link_state(const Peek& peek);  // 0 move, 1 item, 2 interact, 3 follow, 4 roll, 5 hurt, 6 scene; -1 not known
+bool carrying(const Peek& peek);   // he holds something over his head
+// An enemy near Link, whichever way he faces: A with the stick pushed is a roll then, whatever lies about, and the prompt
+// says nothing meanwhile.
+bool enemy_near(const Peek& peek, float px, float py, float pz);
 constexpr float kObjectTap = 0.35f;  // where a tap lands on a map object, above its place (LinkFarore's tap_cand)
 
 }  // namespace ph::prompt

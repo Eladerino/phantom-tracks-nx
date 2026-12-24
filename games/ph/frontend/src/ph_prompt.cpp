@@ -54,6 +54,8 @@ float verb_reach(Verb v) {
     }
 }
 
+}  // namespace
+
 // Link's state (gLinkState among gLinkStates): 0 move, ... 6 scene; -1 not known.
 int link_state(const Peek& peek) {
     const uint32_t cur = peek(kLinkState), tab = peek(kLinkStates);
@@ -79,7 +81,6 @@ bool carrying(const Peek& peek) {
     const uint32_t a = peek(tab + 4 * uint32_t(idx));
     return in_ram(a) && byte_at(peek, a + 0x118) && peek(a + 8) == id;
 }
-}  // namespace
 
 Verb map_verb(int type, uint32_t state) {
     switch (type) {
@@ -135,8 +136,13 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
         reset();
         return out;
     }
+    const bool steered = std::hypot(stick_x, stick_y) > 0.3f;
+    if (acts && steered && enemy_near(peek, px, py, pz)) {  // (A rolls)
+        reset();
+        return out;
+    }
     // the way the player steers (the stick), else the way Link faces
-    const float facing = std::hypot(stick_x, stick_y) > 0.3f ? std::atan2(stick_x, stick_y)
+    const float facing = steered ? std::atan2(stick_x, stick_y)
                                                              : float(half_at(peek, kPlayerAngle)) * (6.2831853f / 65536.0f);
     const ActTarget t = choose(peek, types, px, py, pz, facing, ref_, acts).target;
     frames_ = t.on && t.ref == ref_ ? frames_ + 1 : 0;
@@ -145,6 +151,22 @@ Shown Chooser::frame(const Peek& peek, const mapobj::Typer& types, float stick_x
     if (t.on && t.verb != Verb::Attack && frames_ >= 2 && project(peek, cam, t.x, t.y + t.head, t.z, out.x, out.y))
         out.on = true, out.verb = t.verb, out.map_type = t.map_type;
     return out;
+}
+
+bool enemy_near(const Peek& peek, float px, float py, float pz) {
+    const uint32_t am = peek(kActorManager);
+    if (!in_ram(am)) return false;
+    const uint32_t n = half_at(peek, am), tab = peek(am + 0x10);
+    for (uint32_t i = 0; in_ram(tab) && i < n && i < 512; i++) {
+        const uint32_t a = peek(tab + 4 * i);
+        if (!in_ram(a) || !byte_at(peek, a + 0x118) || !byte_at(peek, a + 0x11A)) continue;
+        const float size = q12(peek(a + 0x88));
+        if (size <= 0 || peek(a + 0x12C) != 2 || shot_type(peek(a + 4))) continue;
+        if (std::fabs(q12(peek(a + 0x4C)) - py) > 2.0f) continue;
+        const float d = std::hypot(q12(peek(a + 0x48)) - px, q12(peek(a + 0x50)) - pz);
+        if (d - size <= ntr::prompt::kEnemyNear) return true;
+    }
+    return false;
 }
 
 Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, float pz, float facing, uint32_t held,

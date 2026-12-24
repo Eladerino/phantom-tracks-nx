@@ -26,6 +26,8 @@ void set_stick(float x, float y);
 uint32_t stick_dpad(float x, float y);
 // The direction the stick set last (set_stick) points to: st::set_buttons adds it to the buttons held.
 uint32_t stick_held();
+// ... and where it is (x, y as set_stick has them).
+void stick_at(float& x, float& y);
 
 }  // namespace st
 
