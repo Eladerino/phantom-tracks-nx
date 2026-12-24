@@ -1,7 +1,7 @@
 // The action prompt (the "Action prompt" setting, off by default): "Speak", "Read", "Lift", "Open", ... above the
 // person or thing in front of Link that a touch on it (or A, with Button actions) acts on; "Throw" above Link while he
-// carries something. The Mercay number sign (map object type 148, one in the game) reads as "Read" whatever the setting
-// (main.cpp), and its drawing panel gets a guide.
+// carries something, "Place" above the pedestal or lock it belongs in. The Mercay number sign (map object type 148, one in
+// the game) reads as "Read" whatever the setting (main.cpp), and its drawing panel gets a guide.
 //
 // One list of things to act on: actors (people and creatures, by the category the game gives them at +0x12C) and map
 // objects (by their map file type, ph_mapobj.hpp). The target is the best one in the direction the player steers (the
@@ -98,12 +98,17 @@ uint32_t carried(const Peek& peek);  // the actor he holds over his head (0: non
 bool carrying(const Peek& peek);
 // An enemy near Link, whichever way he faces: A with the stick pushed is a roll then, whatever lies about, and the prompt
 // says nothing meanwhile.
-// Where a throw of what he carries goes, from Link (units), or false: nothing to aim at, straight ahead. A Force Gem: the
-// free pedestal by him (map object type 21), which the game sets it on when the throw ends within a tile of it. Else an
-// enemy the way he throws (`facing`, the world's), the nearest. Both are LinkFarore's rules (PH-PC-Recomp, gem_pedestal
-// and find_enemy), his cone narrowed: the stick points too.
-bool throw_target(const Peek& peek, const mapobj::Typer& types, uint32_t thrown, float px, float py, float pz, float facing,
-                  float& dx, float& dz);
+// Where a throw of what he carries goes, from Link (units), or false: nothing to aim at, straight ahead. The nearest enemy
+// the way he throws (`facing`, the world's): LinkFarore's rule (PH-PC-Recomp, find_enemy), his cone narrowed: the stick
+// points too.
+bool throw_target(const Peek& peek, uint32_t thrown, float px, float py, float pz, float facing, float& dx, float& dz);
+// Where what he holds belongs, if that is free and in reach of him: a Force Gem's pedestal, the Boss Key's lock. By him, the
+// one the way he faces first (LinkFarore's gem_pedestal); and the one at a place he throws it to, x and z.
+struct Place {
+    float x = 0, y = 0, z = 0;
+};
+bool place_by(const Peek& peek, uint32_t held, float px, float py, float pz, float facing, Place& out);
+bool place_at(const Peek& peek, uint32_t held, float px, float py, float pz, float x, float z, Place& out);
 // A post Link hops onto (a map object of kind 13: the wooden ones and the ones by Gleeok): the one `at` is, and the nearest
 // within `reach` that way (0: none). And whether he stands on one.
 bool is_post(const Peek& peek, uint32_t at);

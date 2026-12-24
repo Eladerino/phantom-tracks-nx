@@ -19,11 +19,12 @@
 namespace ntr::prompt {
 
 // (Phantom Hourglass's first ten keep their order: ph_prompt.hpp's tests and tables use them.)
-enum class Verb { None, Speak, Read, Lift, Open, Grab, Check, Throw, Attack, Blow, Stamp, Ride, Climb };
+enum class Verb { None, Speak, Read, Lift, Open, Grab, Check, Throw, Attack, Blow, Stamp, Ride, Climb, Place };
 
 inline const char* verb_name(Verb v) {
     static const char* const kNames[] = {"",      "Speak", "Read",   "Lift", "Open",  "Grab",
-                                         "Check", "Throw", "Attack", "Blow", "Stamp", "Ride", "Climb"};
+                                         "Check", "Throw", "Attack", "Blow", "Stamp", "Ride", "Climb",
+                                         "Place"};
     const int i = int(v);
     return i >= 0 && i < int(sizeof kNames / sizeof kNames[0]) ? kNames[i] : "";
 }

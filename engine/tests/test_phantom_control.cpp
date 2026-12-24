@@ -367,10 +367,32 @@ void things() {  // A uses the thing the stick points to
     r.in.attack = true, r.step();
     CHECK(r.g.take() == "attack ");  // too far off
 }
+
+void companion() {  // the answers both games' companions share (companion_control.hpp)
+    Fake g;
+    CHECK(companion_of(PhantomContext{}, 0).kind == CompanionKind::None && !can_control_companion_now(companion_of(PhantomContext{}, 0)));
+    const std::pair<PhantomForm, CompanionKind> forms[] = {{PhantomForm::Normal, CompanionKind::StPhantomNormal},
+                                                           {PhantomForm::Torch, CompanionKind::StPhantomTorch},
+                                                           {PhantomForm::Warp, CompanionKind::StPhantomWarp},
+                                                           {PhantomForm::Wrecker, CompanionKind::StPhantomWrecker}};
+    g.add(1, K::Eye, 3, 0), g.add(2, K::Eye, -3, 0), g.add(3, K::Switch, 1, 0);
+    for (const auto& [form, kind] : forms) {
+        g.c.form = form;
+        const CompanionContext c = g.companion();
+        CHECK(can_control_companion_now(c) && c.kind == kind);
+        CHECK(c.available_warp_eyes == (form == PhantomForm::Warp ? 2 : 0));
+    }
+    g.c.link_riding = g.c.view_on_her = true;
+    CHECK(g.companion().is_link_mounted && g.companion().is_companion_active);
+    g.c.cutscene = true;
+    CHECK(!can_control_companion_now(g.companion()));
+    g.c.cutscene = false, g.c.possessing = false;
+    CHECK(!can_control_companion_now(g.companion()));
+}
 }  // namespace
 
 int main() {
-    gate(), off(), swap(), gives_her_up(), riding(), orders(), drawn_path(), mouse(), fights(), wrecker(), eyes(), things();
+    companion(), gate(), off(), swap(), gives_her_up(), riding(), orders(), drawn_path(), mouse(), fights(), wrecker(), eyes(), things();
     if (failures) return std::fprintf(stderr, "%d failure(s)\n", failures), 1;
     std::puts("phantom control: ok");
     return 0;

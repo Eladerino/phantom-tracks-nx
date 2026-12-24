@@ -244,6 +244,9 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
                              tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
                                 "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
+        out.push_back(toggle(kRowGoron, "goron.direct", tr("Gongoron on buttons", "Gongoron con botones"), s.goron_direct,
+                             tr("Where Gongoron is with you: a tap of LT or R swaps with him, and B rolls him at an enemy. No tap on his portrait needed.",
+                                "Donde Gongoron te acompaña: un toque de LT o R cambia con él, y B lo hace rodar contra un enemigo. Sin tocar su retrato.")));
         r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
                    !s.europe && s.free_sailing,
                    s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
@@ -369,6 +372,11 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "Única, para mirar el mapa). No aplica con Ambas pantallas. F6 lo activa y desactiva."));
     r.section = tr("MINIMAP", "MINIMAPA");
     out.push_back(std::move(r));
+    out.push_back(toggle(kRowMinimapHints, "display.minimap_hints", tr("Minimap hints", "Ayudas del minimapa"), s.minimap_hints,
+                         tr("In Single, the Map and Hide buttons shown beside the minimap. Off hides them; their keys and the "
+                            "minimap itself still work.",
+                            "En Única, los botones Map y Hide junto al minimapa. Desactivado los oculta; sus teclas y el "
+                            "propio minimapa siguen funcionando.")));
     r = action(kRowMinimapEdit, "display.minimap_edit", tr("Move and resize minimap", "Mover y ajustar minimapa"),
                tr("Open", "Abrir"),
                tr("Closes this menu and lets you place the minimap: stick or D-pad moves it, L and R size it, A keeps it, "
@@ -1099,6 +1107,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowHdText: s.hd_text = c == 1; break;
         case kRowSubtitles: s.subtitles = c == 1; break;
         case kRowMinimap: s.minimap = c == 1; break;
+        case kRowMinimapHints: s.minimap_hints = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
             if (!s.minimap || s.layout == ntr::Layout::Both || s.layout == ntr::Layout::Single ||
@@ -1226,6 +1235,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
         case kRowFishing: s.fishing_assist = c == 1; break;
+        case kRowGoron: s.goron_direct = c == 1; break;
         case kRowFreeSailing:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_sailing = c == 1;

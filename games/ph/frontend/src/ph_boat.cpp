@@ -12,7 +12,11 @@ Addresses addresses_for(const std::string& game_code, int revision) {
     // USA: the sprite buffer the game fills before it goes to the OAM; the lever's lit half was at 0x02063F9C and
     // 0x02063FAC in every state measured (the window scanned is wider: the sprites before it vary). Europe: the same
     // buffer 0x80 on, 0x0206401C and 0x0206402C (two states, Go and Stop), inside the same window.
-    if (game_code == "AZEE" || game_code == "AZEP") return {0x02063C00, 0x02064400, game_code == "AZEE"};
+    // The Hand Setting: the byte 2 on in overlay 0's data_ov000_020ec754 (its Europe address; zeldaret/ph config/usa, eur),
+    // 0 right-handed, 1 left-handed. USA: the only byte of main RAM that was 0 and 1 with the setting in three saves, each loaded
+    // both ways. Europe: from the decompilation's tables, not run.
+    if (game_code == "AZEE") return {0x02063C00, 0x02064400, true, 0x020EC6F4};
+    if (game_code == "AZEP") return {0x02063C00, 0x02064400, false, 0x020EC754};
     return {};
 }
 
@@ -23,6 +27,10 @@ constexpr int kLit = 222, kLitLeft = 2;  // the lever's lit half: its x, right- 
 
 void set_release(const std::string& game_code, int revision) { g_release = addresses_for(game_code, revision); }
 const Addresses& release_addresses() { return g_release; }
+
+bool left_handed(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
+    return a.hand && peek && ((peek(a.hand) >> 16) & 0xFF) == 1;
+}
 
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek) {
     Readback r;

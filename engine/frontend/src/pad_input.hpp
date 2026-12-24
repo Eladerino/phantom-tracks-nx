@@ -43,6 +43,7 @@ extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fe
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
 extern std::atomic<int> subtitles;         // top text on touch (0 off, 1 on); -1: no change
+extern std::atomic<int> minimap_hints;     // the hints beside the Single minimap (0 off, 1 on); -1: no change
 extern std::atomic<int> one_camera;        // boss fights over both screens (0 two halves, 1 one camera); -1: no change
 extern std::atomic<int> single_one_camera; // ...every such scene in the Single layout
 extern std::atomic<int> pad_mode;          // the controls (0 Auto, 1 Controller, 2 Touch); -1: no change
@@ -51,6 +52,7 @@ extern std::atomic<int> pad_play;          // Button actions (0 off, 1 on); -1: 
 // The vehicle controls on the touch screen (touch_zones.hpp). The game sets the mode (ntr::VehicleMode, 0 none) every
 // frame; DsPad.java asks for it (nativeVehicleMode) and steps aside while it is set, so every finger is the game's.
 extern std::atomic<int> vehicle_mode;
+extern std::atomic<bool> ship_left;       // Phantom Hourglass's lever is at the left edge (its Hand Setting: Left-handed)
 extern std::atomic<int> vehicle_scale;    // the drawn controls' size, percent (100 normal)
 extern std::atomic<int> vehicle_opacity;  // and how solid, percent
 extern std::atomic<int> vehicle_flags;    // bits: 1 the touch zones on, 2 classic stylus, 4 the throttle on the left (3: no drawn train controls)
@@ -64,6 +66,7 @@ extern std::atomic<int> quick_cycle;  // D-pad quick-cycle (0 off, 1 on); -1: no
 extern std::atomic<int> sail_speed;      // 0 Normal, 1 1.5x, 2 2x
 extern std::atomic<int> sea_cam_invert;  // 0 off, 1 on
 extern std::atomic<int> fishing_assist;  // 0 off, 1 on
+extern std::atomic<int> goron_direct;  // 0 off, 1 on (gongoron_ph.hpp)
 extern std::atomic<int> free_sailing;    // 0 off, 1 on (ph_sailing.hpp; USA only)
 extern std::atomic<int> free_cam;        // 0 off, 1 on
 extern std::atomic<int> adventure_menu;  // 0 off, 1 on

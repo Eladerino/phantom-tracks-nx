@@ -226,6 +226,7 @@ final class ScopedPrefs {
                 putInt(ctx, registry, 0, "sail_speed", 0);
                 putBoolean(ctx, registry, 0, "sea_cam_invert", false);
                 putBoolean(ctx, registry, 0, "fishing_assist", false);
+                putBoolean(ctx, registry, 0, "goron_direct", false);
                 putBoolean(ctx, registry, 0, "free_cam", false);
                 putBoolean(ctx, registry, 0, "adventure_menu", true);
                 putBoolean(ctx, registry, 0, "rumble", false);
@@ -250,6 +251,7 @@ final class ScopedPrefs {
                     e.putInt("sail_speed", sh.getInt("sail_speed", 0));
                     e.putBoolean("sea_cam_invert", sh.getBoolean("sea_cam_invert", false));
                     e.putBoolean("fishing_assist", sh.getBoolean("fishing_assist", false));
+                    e.putBoolean("goron_direct", sh.getBoolean("goron_direct", false));
                     e.putBoolean("rumble", sh.getBoolean("rumble", false));
                 }
                 if (games.get(idx).trainControls) e.putInt("zelda_move", sh.getInt("zelda_move", 0));

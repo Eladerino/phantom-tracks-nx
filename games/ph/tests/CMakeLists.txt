@@ -152,6 +152,10 @@ add_test(NAME pointer COMMAND test_pointer)
 add_executable(test_choice_select ${NTR_ENGINE_DIR}/tests/test_choice_select.cpp)
 target_include_directories(test_choice_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME choice_select COMMAND test_choice_select)
+# Start on a scene's "Skip" (frontend/src/scene_skip.hpp, header only).
+add_executable(test_scene_skip ${NTR_ENGINE_DIR}/tests/test_scene_skip.cpp)
+target_include_directories(test_scene_skip PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME scene_skip COMMAND test_scene_skip)
 add_executable(test_shop_select ${NTR_ENGINE_DIR}/tests/test_shop_select.cpp)
 target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME shop_select COMMAND test_shop_select)
@@ -332,6 +336,16 @@ target_include_directories(test_pad_interact PRIVATE ${NTR_GAME_DIR}/frontend/sr
                            ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME pad_interact COMMAND test_pad_interact)
 
+# The companion controls: the controller (engine/remaster) against a made-up game, and Gongoron's side of it
+# (backends/melonds/src/gongoron_ph.cpp) on a made-up memory (no game needed).
+add_executable(test_companion_control ${NTR_ENGINE_DIR}/tests/test_companion_control.cpp ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
+target_include_directories(test_companion_control PRIVATE ${NTR_ENGINE_DIR}/remaster/src)
+add_test(NAME companion_control COMMAND test_companion_control)
+add_executable(test_gongoron test_gongoron.cpp ${NTR_ENGINE_DIR}/../backends/melonds/src/gongoron_ph.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
+target_include_directories(test_gongoron PRIVATE ${NTR_ENGINE_DIR}/../backends/melonds/src ${NTR_ENGINE_DIR}/remaster/src)
+add_test(NAME gongoron COMMAND test_gongoron)
+
 # The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
 add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
@@ -372,3 +386,7 @@ add_test(NAME screen_filter COMMAND test_screen_filter)
 add_executable(test_input_mode ${NTR_ENGINE_DIR}/tests/test_input_mode.cpp)
 target_include_directories(test_input_mode PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME input_mode COMMAND test_input_mode)
+
+add_executable(test_last_input ${NTR_ENGINE_DIR}/tests/test_last_input.cpp)
+target_include_directories(test_last_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME last_input COMMAND test_last_input)

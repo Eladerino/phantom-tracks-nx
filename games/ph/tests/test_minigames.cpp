@@ -120,6 +120,9 @@ void test_hud() {
     CHECK(h.gauge && h.marker == 86 && h.distance);
     h = read_fishing({sprite(7, 149, 0x020, 11)});
     CHECK(h.gauge && h.marker == 149 && !h.distance);
+    h = read_fishing({sprite(233, 143, 0x020, 11), sprite(129, 31, 0x050, 7)});  // (a left-handed save)
+    CHECK(h.gauge && h.marker == 143 && h.distance);
+    CHECK(!read_fishing({sprite(120, 86, 0x020, 10)}).gauge);
 }
 
 // A held with the assist on: what it does for each thing the game shows.

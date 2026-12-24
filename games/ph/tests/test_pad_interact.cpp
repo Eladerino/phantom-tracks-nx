@@ -49,9 +49,17 @@ void ntr_write32_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 4); }
 void ntr_write16_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 2); }
 void ntr_write8_slow(NtrCpu*, uint32_t a, uint32_t v) { wr(a, v, 1); }
 // World-to-screen (r1 the point, r2 and r3 where x and y go): 16 pixels to a unit from the middle, height not seen.
+static int told_what = 0;
+static double told_x = 0, told_z = 0;
+static bool told_europe = false, told_takes = true;
 constexpr uint32_t kPutsDown = 0x02077770;  // (the stand-in for Actor::vfunc_2c of what can be put down)
 void ntr_call(NtrCpu* c, uint32_t target) {
     if (target == kPutsDown) return void(c->r[0] = 0xFFFFFFFFu);
+    if (target == 0x020857DC || target == 0x0208583C) {  // (the map object at a point told something)
+        told_what = c->r[0] == 0x02220000 && target == (told_europe ? 0x0208583Cu : 0x020857DCu) ? int(c->r[2]) : -1;
+        told_x = int32_t(rd(c->r[1], 4)) / 4096.0, told_z = int32_t(rd(c->r[1] + 8, 4)) / 4096.0;
+        return void(c->r[0] = told_takes ? 0 : 0xFFFFFFFFu);
+    }
     const auto at = [&](uint32_t o) { return double(int32_t(rd(c->r[1] + o, 4))) / 4096.0; };
     const int x = 128 + int(std::lround(at(0) * 16)), y = 96 + int(std::lround(at(8) * 16));
     wr(c->r[2], uint32_t(x) & 0xFFFF, 2), wr(c->r[3], uint32_t(y) & 0xFFFF, 2);
@@ -107,6 +115,19 @@ static bool taps(double d, double deg) {
     if (!padhooks::tap(x, y)) return false;
     const double r = deg * 0.0174532925;
     return std::abs(x - 128 - 16 * d * std::sin(r)) <= 1.01 && std::abs(y - 96 - 16 * d * std::cos(r)) <= 1.01;
+}
+
+// Whether a strike at that actor taps there, on this tick.
+static bool strike_taps(uint32_t target, int wx, int wy, bool fresh = true) {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[4] = kPlayer, c.r[13] = 0x02350000, c.r[5] = 0x02360000;
+    int x = 0, y = 0;
+    while (padhooks::tap(x, y)) {}
+    padhooks::set_buttons(0, 0), padhooks::set_strike(0x4000, target, fresh);
+    ph_pad_interact(&c);
+    return padhooks::tap(x, y) && x == wx && y == wy;
 }
 
 // One frame of the game with these buttons and this stick, its hooks in the game's order: Link walks, the touch check, the roll.
@@ -269,6 +290,108 @@ static void test_carrying() {
     padhooks::set_active(false);
     CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 0);
     padhooks::set_active(true);
+}
+
+// A Force Gem and its pedestals, the Boss Key and its lock (classes whose +0x1C says 21 and 33). In both releases.
+constexpr uint32_t kPlaces = 0x02213000, kPlaceClass = 0x02061000, kPlaceType = 0x02062000, kInteract = 0x02374000;
+static uint32_t place(uint32_t type, double d, double deg, double y = 0) {
+    const uint32_t n = rd(kObjects + 0x10, 4), o = kPlaces + 0x100 * n, cls = kPlaceClass + 0x100 * type, fn = kPlaceType + 8 * type;
+    wr(kArray + 4 * n, o, 4), wr(kObjects + 0x10, n + 1, 4);
+    wr(o, cls, 4), wr(cls + 0x1C, fn, 4), wr(fn, 0xE3A00000u | type, 4), wr(fn + 4, 0xE12FFF1Eu, 4);
+    put(o + 0x18, d, deg), wf(o + 0x1C, y), wr(o + 0x64, 0xFFFFFFFFu, 4);
+    return o;
+}
+// What he carries leaves his hands, thrown that far from him: whether the game looks for its place there, and where that is.
+static bool goes_in(double& x, double& y, double& z, bool tapped = false) {
+    static uint8_t* pages[1 << 20] = {};
+    NtrCpu c = {};
+    c.read_pages = c.write_pages = pages;
+    c.r[0] = kInteract, c.r[1] = 0x5000, c.r[2] = tapped, c.r[13] = 0x02350000;
+    told_what = 0;
+    wf(kInteract + 0x18, x), wf(kInteract + 0x1C, y), wf(kInteract + 0x20, z);
+    ph_pad_release(&c);
+    CHECK(c.r[0] == kInteract && c.r[1] == 0x5000);
+    x = int32_t(rd(kInteract + 0x18, 4)) / 4096.0, y = int32_t(rd(kInteract + 0x1C, 4)) / 4096.0, z = int32_t(rd(kInteract + 0x20, 4)) / 4096.0;
+    // (the place itself is told, once, or it never learns of the gem)
+    if (!tapped && c.r[2] == 1) CHECK(told_what == 11 && at(told_x, told_z, x, z));
+    if (tapped) CHECK(told_what == 0);
+    return c.r[2] == 1;
+}
+static void test_places() {
+    padhooks::set_placing(true);
+    constexpr uint32_t kGem = 0x464F5243, kKey = 0x424B4559, kTsub = 0x54535542;
+    double x = 0, y = 0, z = 0;
+    for (const bool europe : {false, true}) {
+        padhooks::set_release(europe), told_europe = europe;
+        for (const double deg : {0.0, 90.0, 180.0, 270.0}) {  // (whichever side of it he is, looking down the screen)
+            carry(kGem, true), place(21, 2.5, deg, 1.2);
+            CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 2.5 * std::sin(deg * 0.0174532925), 2.5 * std::cos(deg * 0.0174532925)));
+            y = 0;
+            CHECK(goes_in(x, y, z) && std::abs(y - 1.2) < 0.01);
+            CHECK(dropped(ntr::KeyB, 0, 0, x, z) == 2 && at(x, z, 0, 0.6));  // (B lays it at his feet)
+        }
+        // Two: the one the stick points at.
+        carry(kGem, true), place(21, 2, 45), place(21, 2, -45);
+        CHECK(dropped(ntr::KeyA, 1, 0, x, z) == 1 && x > 1.4);
+        CHECK(dropped(ntr::KeyA, -1, 0, x, z) == 1 && x < -1.4);
+        // One that is taken (its state, the gem it names, a gem on it): the other, or a throw.
+        for (const int how : {0, 1, 2}) {
+            carry(kGem, true);
+            const uint32_t o = place(21, 1.8, 0);
+            how == 0 ? wr(o + 8, 4, 4) : how == 1 ? wr(o + 0x64, 0x77, 4) : actor(4, 1.8, 0, true, kGem);
+            CHECK(dropped(ntr::KeyA, 0, 1, x, z) == 1 && at(x, z, 0, 1.9));
+            y = 0;
+            CHECK(!goes_in(x, y, z) && at(x, z, 0, 1.9) && y == 0);
+            place(21, 2.5, 60);
+            CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 2.5 * std::sin(1.0471976), 1.25) && goes_in(x, y, z));
+        }
+        // Too far, or on another floor: A stays the tap in front of him.
+        for (const auto& [d, h] : {std::pair{5.2, 0.0}, {2.0, 3.0}}) {
+            carry(kGem, true), place(21, d, 0, h);
+            CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 0);
+            x = 0, y = 0, z = d;
+            CHECK(!goes_in(x, y, z));
+        }
+        // The last one, from between the two in front of it: when he faces it.
+        carry(kGem, true), place(21, 4.3, 0);
+        CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 0, 4.3));
+        y = 0;
+        CHECK(goes_in(x, y, z));
+        CHECK(dropped(ntr::KeyA, 1, 0, x, z) == 1 && at(x, z, 1.9, 0));
+        // The pointer's or a finger's tap on the block under it, not its top; not one well beside it. The game's own is left.
+        carry(kGem, true), place(21, 2.5, 0, 1.2);
+        x = 0.6, y = 0, z = 1.5;
+        CHECK(goes_in(x, y, z) && at(x, z, 0, 2.5));
+        x = 1.4, y = 0, z = 1.5;
+        CHECK(!goes_in(x, y, z) && at(x, z, 1.4, 1.5));
+        x = 0.6, y = 0, z = 1.5;
+        CHECK(goes_in(x, y, z, true) && at(x, z, 0.6, 1.5));
+        // The Boss Key: A at its lock; B still puts it down. Not in a gem's place, nor a gem in the lock, nor a pot in either.
+        carry(kKey, true), place(33, 2, 30, 0.5);
+        CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 1 && at(x, z, 1, 2 * std::cos(0.5235988)));
+        y = 0;
+        CHECK(goes_in(x, y, z) && std::abs(y - 0.5) < 0.01);
+        CHECK(dropped(ntr::KeyB, 0, 0, x, z) == 2 && at(x, z, 0, 0.6));
+        carry(kKey, true), wr(place(33, 2, 30) + 8, 5, 4);  // (open already)
+        CHECK(dropped(ntr::KeyA, 0, 0, x, z) == 0);
+        for (const auto& [what, type] : {std::pair{kKey, 21u}, {kGem, 33u}, {kTsub, 21u}, {kTsub, 33u}}) {
+            carry(what, what != kTsub), place(type, 2, 0);
+            x = 0, y = 0, z = 2;
+            CHECK(!goes_in(x, y, z));
+        }
+    }
+    padhooks::set_release(false), told_europe = false;
+    // It takes none: a throw.
+    carry(kGem, true), place(21, 2, 0), told_takes = false;
+    x = 0.5, y = 0, z = 1.5;
+    CHECK(!goes_in(x, y, z) && at(x, z, 0.5, 1.5));
+    told_takes = true;
+    // Button actions off: the game's own.
+    carry(kGem, true), place(21, 2, 0);
+    padhooks::set_placing(false);
+    x = 0, y = 0, z = 2;
+    CHECK(!goes_in(x, y, z));
+    padhooks::set_placing(true);
 }
 
 // Link in this state of his seven (3 follow, with what he does there: 10 on a post; 4 roll).
@@ -455,6 +578,7 @@ int main() {
 
     test_walking();
     test_carrying();
+    test_places();
     test_speed();
     test_kept();
     test_posts();
@@ -523,6 +647,21 @@ int main() {
     CHECK(taps(2.5, 20));
     padhooks::set_release(false);
     CHECK(taps(1.2, 0));
+
+    // Gongoron's strike (set_strike): one tap on whom it is for, and none off the screen, on a button, or as Link.
+    start(), actor(2, 3, 90), actor(2, 20, 90), actor(2, 5.5, 180);
+    wr(0x027E0FCC, 0x02100300, 4), wr(0x027E0FD8, 0x02100100, 4), wr(0x02100104, 0x02100300, 4);
+    const uint32_t near_ = 0x02300800, far_ = near_ + 0x400, portrait = near_ + 0x800;
+    CHECK(strike_taps(near_, 176, 96) && padhooks::strike_refused() == 0);
+    CHECK(!strike_taps(near_, 176, 96, false));  // (the same strike still: no second tap)
+    CHECK(strike_taps(near_, 176, 96));
+    CHECK(!strike_taps(far_, 0, 0) && padhooks::strike_refused() == far_);
+    CHECK(!strike_taps(portrait, 0, 0) && padhooks::strike_refused() == portrait);
+    padhooks::set_strike(-1);
+    CHECK(padhooks::strike_refused() == 0);
+    wr(0x027E0FCC, 0x02100200, 4);
+    CHECK(!strike_taps(near_, 176, 96));
+    padhooks::set_strike(-1);
 
     if (failures) std::fprintf(stderr, "test_pad_interact: %d failures\n", failures);
     else std::printf("test_pad_interact: all passed\n");

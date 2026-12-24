@@ -85,6 +85,7 @@
 #include "title_words.hpp"
 #include "single_screen.hpp"
 #include "log_file.hpp"
+#include "last_input.hpp"
 #include "minimap.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
@@ -136,6 +137,7 @@
 #include "ui_text.hpp"
 #include "tr.hpp"
 #include "choice_select.hpp"
+#include "scene_skip.hpp"
 #include "menu_chord.hpp"
 #include "start_hold.hpp"
 #include "shop_select.hpp"
@@ -434,6 +436,7 @@ struct Settings {
     int master_volume = 100;   // host master audio volume percent (0..100)
     bool perf_log = false;  // developer option: the frame timing log in log.txt too (perf_log.hpp)
     bool minimap = true;      // PC: the screen not shown, small in a corner (minimap.hpp; the phone has its own)
+    bool minimap_hints = true;  // Single: the hints beside it ("Map", "Hide")
     bool one_camera = false;  // Single: two-screen scenes as one picture ("Two-screen scenes", single_screen.hpp)
     bool single_one_camera = true;  // ...and every two-screen scene in Single (on unless turned off there)
     ntr::MapPlace map_place;  // ...where, and how big (minimap_place=side,mx,my,scale; absent: the default place)
@@ -533,6 +536,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "train_map") ntr::parse_vehicle_binds(v, ntr::VehicleSet::Train, s.train_binds);
 #ifndef __ANDROID__
         else if (k == "minimap") s.minimap = v == "1";
+        else if (k == "minimap_hints") s.minimap_hints = v == "1";
         else if (k == "one_camera") s.one_camera = v == "1";
         else if (k == "single_one_camera") s.single_one_camera = v == "1";
         else if (k == "minimap_place") ntr::minimap::parse(v, s.map_place);
@@ -636,6 +640,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "mouse=" << (s.mouse == 0 ? "free" : s.mouse == 1 ? "drag" : "lock") << "\n";
 #ifndef __ANDROID__
     f << "minimap=" << (s.minimap ? 1 : 0) << "\n";
+    f << "minimap_hints=" << (s.minimap_hints ? 1 : 0) << "\n";
     f << "one_camera=" << (s.one_camera ? 1 : 0) << "\n";
     f << "single_one_camera=" << (s.single_one_camera ? 1 : 0) << "\n";
     if (s.map_place.custom) f << "minimap_place=" << ntr::minimap::format(s.map_place) << "\n";
@@ -1493,6 +1498,15 @@ public:
         float stick_x = live ? float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f : 0.0f;
         float stick_y = live ? float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f : 0.0f;
         if (phantom_out_.takes_camera) vraw_.rx = vraw_.ry = 0.0f;  // (the right stick chooses an eye)
+        // A scene's "Skip" (scene_skip.hpp): Start brings it up, Start again taps it.
+        ntr::SceneSkip::Out skip;
+        {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t skip_seq = 0;
+            if (cutscene && (pressed & ntr::KeyStart)) st::touch_objs(1, objs, skip_seq);
+            skip = scene_skip_.step(cutscene, objs, held, pressed);
+            held &= ~skip.keys, pressed &= ~skip.keys;
+        }
         // The selector for a conversation's choices (choice_select.hpp): with a controller, Up / Down (the D-pad or
         // the stick) highlight an answer and A chooses it - the game sees a tap on it. In a conversation or a
         // cutscene, the answers on the touch screen and the question shown too (another text box). Its keys are neither the
@@ -1545,7 +1559,10 @@ public:
             if (pointer_on && s_.choice_select.load() && answers.empty()) wares = shop_wares(f);
             else shop_reset();  // (not watched now: nothing seen before counts when it is again)
             if (!wares.empty()) turn_page = false;
-            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr);
+            // (erasing a file, or copying over one, starts on "No")
+            const bool last_first = !answers.empty() && st::dialogue::may_lose_a_file() &&
+                                    st::game_mode_file_select([this](uint32_t a) { return rt_->peek32(a); });
+            choice_ = choice_sel_.step(answers, held, pressed, stick_x, stick_y, turn_page ? &page : nullptr, last_first);
             held &= ~choice_.keys, pressed &= ~choice_.keys;
             // The shop's selector (shop_select.hpp, st_shop.hpp).
             shop_ = shop_sel_.step(choice_.active ? std::vector<ntr::ShopWare>{} : wares, held, pressed, stick_x, stick_y);
@@ -1654,7 +1671,7 @@ public:
             const bool look = pointer_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free));
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (pointer_on && link_free) || cutscene);
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;
@@ -1726,9 +1743,14 @@ public:
         // bar slides in or away.)
         scene_quiet_ = scene || link_free || menu_bar || bar_opening ? 0 : std::min(scene_quiet_ + 1, kSceneSettle);
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
-        // above do not know - the train pulling out of a station - is played on with no pointer in the way).
+        // above do not know - the train pulling out of a station - is played on with no pointer in the way). Not with a
+        // new message on the touch screen: that waits for a tap (an item handed over in a conversation, as Russell's
+        // sword: Link holds it up, in no talk state), and A must close it with no stick pushed first, as after a chest.
+        // (the conversation's own last box still fading is not a new one: it has to have gone first)
+        if (scene) scene_box_ = true;
+        else if (!message_box) scene_box_ = false;
         if (scene && s_.choice_select.load()) scene_wait_ = true;
-        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
+        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || (message_box && !scene_box_))
             scene_wait_ = false;
         else if ((pressed & ntr::KeyB) && st::menus::ui_back_arrow(touch_mode))
             scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
@@ -1838,6 +1860,7 @@ public:
         s_.pointer_shown = pointer_.visible(pointer_on) || aiming;
         if (ft.on && !touching) touching = true, tx = ft.x, ty = ft.y;
         if (choice_.touch && !touching) touching = true, tx = choice_.x, ty = choice_.y;  // (DS pixels already)
+        if (skip.touch && !touching) touching = true, tx = skip.x, ty = skip.y;           // (a scene's "Skip")
         if (shop_.touch && !touching) touching = true, tx = shop_.x, ty = shop_.y;        // (the game's own pixels)
         if (menu_.touch && !touching) touching = true, tx = menu_.x, ty = menu_.y;        // (DS pixels already)
         bool aim_touch = false;  // (the touch is the aiming's: Link may still walk, if the item lets him)
@@ -3041,6 +3064,8 @@ private:
         const int set_extra = vs.wide_extra;
         if ((boss_cam_extra_ > 0 || single_width_) && view.gpu) vs.wide_extra = boss_cam_extra_;
         if (joined_wide_ && view.gpu) vs.hud_edges = vs.hud_sides = true;
+        // (Single's file select draws the list's own 256 pixels: its back arrow, moved to a wide edge, would be cut off)
+        if (file_select_) vs.hud_edges = vs.hud_sides = false;
         st::set_wide_extra(joined_wide_ ? vs.wide_extra : set_extra);
         rt_->set_video(vs);
     }
@@ -3197,8 +3222,12 @@ private:
                                        : single_width ? scene_width_.frame(single_scene_, w, h, view.wide)
                                                       : 0;
             const bool want_joined = joined && want_cam_extra > 0;
-            if (want_cam_extra != boss_cam_extra_ || want_joined != joined_wide_ || single_width != single_width_) {
+            const bool file_select = view.layout == Layout::Single &&
+                                     st::game_mode_file_select([this](uint32_t a) { return rt_->peek32(a); });
+            if (want_cam_extra != boss_cam_extra_ || want_joined != joined_wide_ || single_width != single_width_ ||
+                file_select != file_select_) {
                 boss_cam_extra_ = want_cam_extra, joined_wide_ = want_joined, single_width_ = single_width;
+                file_select_ = file_select;
                 set_scene_video(view);
                 video_asked_ = frames_;
             }
@@ -3276,7 +3305,9 @@ private:
                 ntr::SingleFrame sf;
                 sf.train = train;
                 sf.dual_3d = dual_3d_;
-                sf.playing = st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); });
+                // (any mode but the adventure is not play: the start-up's logos and Battle's menus are their own modes, and
+                // as a field their top screen would be a minimap or a message box over the buttons)
+                sf.playing = st::game_mode_playing([this](uint32_t a) { return rt_->peek32(a); }) == 1 ? 1 : 0;
                 sf.wide_layer = frame.wide_layer;
                 // A two-screen menu in play (engine A's 2D over the top screen, both screens' backdrops whole) and the
                 // file select (its triangle board whole): one board each (single_draw.hpp, his single.c).
@@ -3331,7 +3362,7 @@ private:
                     map_message_.reset();
                 }
                 const bool hud_ok = !(frame.hud_absent >= 30 && map_input_quiet_ >= 60) &&
-                                    (train || ui == 1 || ui == -2) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
+                                    (train || ((ui == 1 || ui == -2) && !last_cutscene_)) && ui != st::menus::kUiRabbit && !message_.shown && !map_message_.on();
                 const bool map_ok = hud_ok && view.minimap;  // (the minimap setting: F6, the "Hide" key hint)
                 single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
                 single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer,
@@ -3455,7 +3486,11 @@ private:
                 gl_->draw_hd_text(1, whole, layer_wide(1) ? extra : 0, hud_bot ? frame_hud.data() : nullptr,
                                   hud_bot ? frame_hud_count : 0, &v.bottom);
             }
-            if (!v.top_shown && (view.subtitles || (single && map_message_.on())) && !(single && message_.shown)) {
+            // (Single's file select: the top screen's words in the part of it drawn beside the list, not over the list)
+            ntr::Rect fs_top, fs_shown;
+            const bool fs_words = single && single_.scene == ntr::SingleScene::FileSelect && boards_.top_screen(fs_top, fs_shown);
+            if (fs_words) gl_->draw_hd_text(0, fs_top, 0, nullptr, 0, &fs_shown);
+            if (!v.top_shown && !fs_words && (view.subtitles || (single && map_message_.on())) && !(single && message_.shown)) {
                 // (Single: a remark over the scene - Zelda's on the train - in a box of its own, at the top)
                 gl_->draw_top_subtitles_on_bottom(v.bottom, layer_wide(1) ? extra : 0, ui,
                                                   single && single_.scene == ntr::SingleScene::Field ? -0.035f : 0.0f);
@@ -3466,7 +3501,8 @@ private:
         }
         if (!flute_single) draw_vehicle_zones();  // (Top and peek too: controls without a touch picture)
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
-            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f);
+            ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f,
+                                  view.minimap_hints);
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
@@ -3554,7 +3590,7 @@ private:
             else r.h = bw / aspect, r.y = by + bh - r.h;
             // A text box under it (dialogue, a choice): the minimap goes up, just above the highest such box.
             // (Not in the PC's edit mode: it stays where it is being put.)
-            if (map_editing) ntr::pad::map_dy.store(0);
+            if (map_editing) map_lift_ = {}, ntr::pad::map_dy.store(0);
             else {
                 const ntr::Rect& main_r = v.top_shown ? v.top : v.bottom;
                 const int main_layer = v.top_shown ? 0 : 1;
@@ -3568,7 +3604,7 @@ private:
                     const float y0 = main_r.y + b.y0 * my, y1 = main_r.y + b.y1 * my;
                     if (x0 < r.x + r.w && x1 > r.x && y0 < bottom && y1 > r.y) bottom = std::min(bottom, y0 - 6.0f);
                 }
-                const float dy = std::min(0.0f, std::max(bottom - r.h, 0.0f) - r.y);
+                const float dy = map_lift_.frame(std::min(0.0f, std::max(bottom - r.h, 0.0f) - r.y), count_game_frame);
                 r.y += dy;
                 ntr::pad::map_dy.store(int(std::lround(dy)));
             }
@@ -3721,7 +3757,7 @@ private:
             ms.action_prompt = view.action_prompt;
             ms.prompt_style = view.prompt_style;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
-            ms.minimap = view.minimap;
+            ms.minimap = view.minimap, ms.minimap_hints = view.minimap_hints;
             ms.one_camera = view.one_camera, ms.single_one_camera = view.single_one_camera;
             ms.buttons = view.buttons;
             ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
@@ -3989,6 +4025,7 @@ private:
     bool train_readback_ = false;   // ...with the game's train read back
     st::actions::Pointer pointer_;   // Button actions' pointer on the game's screens (st_actions.hpp)
     ntr::ChoiceSelect choice_sel_;   // the selector for a conversation's choices (choice_select.hpp)
+    ntr::SceneSkip scene_skip_;      // a scene's "Skip", by Start (scene_skip.hpp)
     ntr::ChoiceSelect::Out choice_;  // ... this frame
     ntr::ShopSelect shop_sel_;       // the selector for a shop's wares (shop_select.hpp)
     ntr::ShopSelect::Out shop_;      // ... this frame
@@ -4256,6 +4293,7 @@ private:
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
+    bool scene_box_ = false;                 // ... and its last message box has not gone yet
     ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
     // The debug log (pad-debug.txt): the touch screen's text boxes in a conversation and the answers found among
     // them, each time either changes - to check find_choices against the game's choices.
@@ -4301,6 +4339,7 @@ private:
     bool union_off_ = false;         // its halves were not one camera: the two halves for now (ntr::UnionLatch)
     ntr::UnionLatch union_latch_;
     int boss_cam_extra_ = 0;         // (exact wide_extra requested for OneCamera's or a joined mini-game's window aspect ratio)
+    ntr::TextLift map_lift_;         // the minimap held up over a text box
     ntr::MiniMapFade mini_fade_;     // Single: how strongly its minimap shows
     ntr::MiniMapFade hint_fade_;     // ... and its key hints
     bool single_far_ = false;        // ... the opening or the title, one camera from further off
@@ -4310,6 +4349,7 @@ private:
     ntr::SeamFit seam_fit_;          // ...its framing, fitted to the scene
     ntr::SceneWidth scene_width_;    // Single: the width its scene is drawn at
     bool single_width_ = false;      // (boss_cam_extra_ is Single's, 0 too)
+    bool file_select_ = false;       // (Single's file select: its sprites stay on the list)
     static bool seam_set_by_test() {
         static const bool set = std::getenv("PT_SEAM") != nullptr;
         return set;
@@ -4474,6 +4514,25 @@ std::string key_text_name(int sc, bool icons) {
 // The Start control's name, for the Single title's "Press <name> to start": the controller's button when one is in use
 // (Controls not Touch), else the keyboard's key; "" with touch alone (a phone without a controller, or Controls: Touch on
 // a phone): "Tap to start".
+// What the player uses, of this event (last_input.hpp). A finger's own mouse click is no mouse's, and the volume keys (a
+// handheld's side buttons) are no keyboard's.
+void note_input(ntr::LastInput& last, const SDL_Event& e) {
+    switch (e.type) {
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: last.pad_button(); break;
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: last.pad_axis(e.gaxis.which, e.gaxis.axis, e.gaxis.value); break;
+        case SDL_EVENT_GAMEPAD_REMOVED: last.pad_removed(e.gdevice.which); break;
+        case SDL_EVENT_KEY_DOWN:
+            if (!e.key.repeat && e.key.scancode != SDL_SCANCODE_VOLUMEUP && e.key.scancode != SDL_SCANCODE_VOLUMEDOWN &&
+                e.key.scancode != SDL_SCANCODE_MUTE)
+                last.keyboard();
+            break;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (e.button.which != SDL_TOUCH_MOUSEID) last.keyboard();
+            break;
+        default: break;
+    }
+}
+
 std::string start_control_name(const ntr::ButtonMap& m, int pad_mode, SDL_Gamepad* pad, bool icons) {
     if (pad && pad_mode != 2) return pad_text_name(pad, m.pad[size_t(ntr::kDsStart)], icons);
 #ifdef __ANDROID__
@@ -5568,6 +5627,7 @@ int main(int argc, char** argv) {
 
     // ---- main loop: events, input, the menu, saving (and on Android, drawing) ----
     std::vector<SDL_Gamepad*> pads;
+    ntr::LastInput last_input;  // whose buttons the hints name
     TextControls text_shown = {ntr::bmg::kPad, {{"", ""}}};  // (none yet: the first frame sets them)
     std::string title_key_shown = "Start";
     ntr::HintKeys hint_keys_shown = {"?", "?", "?", "?", "?", "?"};
@@ -5700,7 +5760,7 @@ int main(int argc, char** argv) {
         ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.action_prompt = settings.action_prompt;
         ms.prompt_style = settings.prompt_style;
-        ms.minimap = settings.minimap;
+        ms.minimap = settings.minimap, ms.minimap_hints = settings.minimap_hints;
         ms.one_camera = settings.one_camera, ms.single_one_camera = settings.single_one_camera;
         ms.buttons = settings.buttons;
         ms.pad_face = menu.pad_face, ms.pad_family = menu.pad_family;
@@ -5841,7 +5901,7 @@ int main(int argc, char** argv) {
             ntr::game::dev_tools()->set_on(dev);
         }
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
-        settings.minimap = ms.minimap;
+        settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints;
         settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
@@ -6177,6 +6237,7 @@ int main(int argc, char** argv) {
                                                 shared.adventure_open.load() || shared.save_dialog.load() || shared.menu_bar_open.load(),
                                                 shared.held_buttons.load());
         while (SDL_PollEvent(&e)) {
+            note_input(last_input, e);
             switch (e.type) {
                 case SDL_EVENT_QUIT: request_quit(); break;
                 case SDL_EVENT_TERMINATING: shared.quit = true; break;  // (no time left for anything)
@@ -6457,6 +6518,11 @@ int main(int argc, char** argv) {
                         menu_done(ms, menu.key(k, ms));
                         break;
                     }
+                    // (Esc over the port's own menu: back, as B, the game thread's to take; F1 still opens this one)
+                    if (k == SDL_SCANCODE_ESCAPE && (shared.adventure_open.load() || shared.save_dialog.load())) {
+                        ntr::pad::overlay_back = true;
+                        break;
+                    }
                     if (k == SDL_SCANCODE_F1 || k == SDL_SCANCODE_ESCAPE) {
                         menu.open = true;
                         menu.reset();
@@ -6707,12 +6773,18 @@ int main(int argc, char** argv) {
         shared.prompt_style = settings.prompt_style;
         {  // "Button names in text": the controls the game's text names (st_dialogue.hpp)
             st::dialogue::set_enabled(settings.button_text && !rom_patched);
+#ifdef __ANDROID__
+            SDL_Gamepad* hint_pad = pads.empty() ? nullptr : pads.front();
+#else
+            // (the hints name the keyboard's keys, a controller plugged in or not, until the player uses it: last_input.hpp)
+            SDL_Gamepad* hint_pad = pads.empty() || !last_input.pad() ? nullptr : pads.front();
+#endif
             TextControls tc = text_controls(settings.buttons, settings.pad_play && !rom_patched, settings.stick,
-                                            settings.pad_mode, pads.empty() ? nullptr : pads.front(), settings.button_icons);
+                                            settings.pad_mode, hint_pad, settings.button_icons);
             if (!(tc == text_shown)) text_shown = tc, st::dialogue::set_controls(tc.scheme, tc.names);
             {  // (the Single layout's key hints: the controls they name)
                 ntr::HintKeys hk;
-                SDL_Gamepad* pad = pads.empty() ? nullptr : pads.front();
+                SDL_Gamepad* pad = hint_pad;
 #ifdef __ANDROID__
                 hk.map = hk.hide = "";  // (touch: the hints are tapped; L3 and F6 are the PC's)
                 // (Direct's badge names a connected controller's Zelda button; the on-screen ZELDA button says its own)
@@ -6746,7 +6818,7 @@ int main(int argc, char** argv) {
             }
             // (the Single title's prompt: the Start control's name)
             if (std::string k = start_control_name(settings.buttons, settings.pad_mode,
-                                                   pads.empty() ? nullptr : pads.front(), settings.button_icons);
+                                                   hint_pad, settings.button_icons);
                 k != title_key_shown) {
                 title_key_shown = k;
                 std::lock_guard<std::mutex> lock(shared.title_mutex);
@@ -6874,6 +6946,7 @@ int main(int argc, char** argv) {
             st::set_hd_text_enabled(settings.hd_text, settings.subtitles);
             changed = true;
         }
+        if (const int want = ntr::pad::minimap_hints.exchange(-1); want >= 0) settings.minimap_hints = want != 0, changed = true;
         if (const int want = ntr::pad::one_camera.exchange(-1); want >= 0) settings.one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::single_one_camera.exchange(-1); want >= 0) settings.single_one_camera = want != 0, changed = true;
         if (const int want = ntr::pad::subtitles.exchange(-1); want >= 0) {

@@ -229,6 +229,7 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmooth(prefs.getBoolean("smooth", false));
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
+        NativeInput.nativeSetMinimapHints(prefs.getBoolean("minimap_hints", true));
         NativeInput.nativeSetOneCamera(false, prefs.getBoolean("one_camera", false));
         NativeInput.nativeSetOneCamera(true, prefs.getBoolean("single_one_camera", true));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
@@ -282,6 +283,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
             NativeInput.nativeSetFishingAssist(prefs.getBoolean("fishing_assist", false));
+            NativeInput.nativeSetGoronDirect(prefs.getBoolean("goron_direct", false));
             NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }

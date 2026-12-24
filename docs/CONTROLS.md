@@ -59,7 +59,7 @@ Fixed gamepad inputs, never remapped:
 | M (hold) | Blow |
 | N (hold) | Shout |
 | C | DS lid: tap to close and open, hold to keep it shut |
-| R | Phantom Zelda (Spirit Tracks) |
+| R | Phantom Zelda (Spirit Tracks); Link and Gongoron (Phantom Hourglass) |
 | V | The Adventure menu, open and close |
 | F | The quick wheel, on foot |
 
@@ -76,6 +76,7 @@ keys.
 | A | What the action prompt says: talk, look, pick up, throw, climb, or attack in front. Also the next page of dialogue |
 | A + direction | The same when there is something to act on that way; else, or with an enemy near, roll that way |
 | A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B drops it at his feet (a pot breaks, as it does with the stylus) |
+| A, carrying a Force Gem or the Boss Key (Phantom Hourglass) | Near a free pedestal, or the lock, it goes in, whichever side Link is on. The action prompt says Place there. With two in reach, the one he faces or the stick points at. With the pointer or a finger, tap the pedestal |
 | B | Sword swing (wide slash in Phantom Hourglass) |
 | B + direction | The other swing (long slash in Phantom Hourglass) |
 | X, or Y + B | Spin attack |
@@ -125,16 +126,20 @@ the stylus.
 Where the touch screen has to be played, a pointer appears: sticks or D-pad move it, A touches
 or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
 
-- **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title and
-  file select, maps and charts, notes and puzzles, the Spirit Flute. On foot and in the menu bars
-  the right stick summons it only with Button actions off (or a patched ROM, which turns them off) or
-  Choices with D-pad off.
+- **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title
+  and file select, Phantom Hourglass's pause and Game Over screens, maps and charts, notes and
+  puzzles, the Spirit Flute. On foot and in the menu bars the right stick summons it only with
+  Button actions off (or a patched ROM, which turns them off) or Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and
   while aiming an item; B or a short idle dismisses it.
 - **Off:** never, but on the two Phantom Hourglass pages with no way back but the pen (below). Other screens without a
   button scheme then need touch or the mouse, but B still taps the back arrow.
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
+
+To skip a scene in either game, press Start: "Skip" comes up in the corner for a moment. Press Start again
+while it is there (a second press within half a second does not count). In Spirit Tracks' file select, the
+questions about erasing a file or copying over one start on "No".
 
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
@@ -151,7 +156,8 @@ The optional action prompt (off by default) only labels what A will do. It chang
 
 Hold L or R with an item ready. Item hold can be set to Toggle if you would rather tap once. The Shooting Range in
 Phantom Hourglass, and the Whip Race and the Pirate Hideout in Spirit Tracks, put the item in your hands: there you aim
-and use it straight away, without L or R. Those three fill the window whatever the Screen setting but Both, and
+and use it straight away, without L or R. (In the Whip Race the game puts the whip away on each ledge: hold L or R
+there, or tap its button, to take it out again.) Those three fill the window whatever the Screen setting but Both, and
 with the mouse you can click a target anywhere in the picture.
 
 - **Use:** RT, A, or left mouse button
@@ -216,6 +222,26 @@ D-pad, the stick or a tap, and press A (or tap it again). The others show as ???
 
 It is the game's own warp, and your buttons and touches wait until you arrive.
 When it cannot be used, the tab says why.
+
+## Phantom Hourglass: Gongoron
+
+In the Goron Temple and against Dongorongo, with **Gongoron on buttons** switched on (off by default). Everywhere
+else, and with it off, these buttons do what they always do.
+
+| Action | Gamepad | Keyboard |
+|---|---|---|
+| Swap Link and Gongoron | Tap LT | R |
+| Walk or roll the one you have | Left stick | Move keys |
+| Gongoron: roll at the nearest enemy that way, and jump at them | B | The B key |
+
+With no enemy in reach B rolls him straight on, for as long as it is held; pressing it in a roll does not stop the roll.
+Dongorongo is hurt only from the side: his head bounces Gongoron off. While Gongoron rolls the right stick rests. A tap
+on his portrait still swaps.
+
+LT does this only if it is not mapped to a DS button, and R only if it is not mapped to something else. The
+swap works while the game shows its own portrait for it: not before Gongoron has joined, and not once the bridge is down
+in the boss fight, where Link goes on alone. There LT is still Lock-on's and the item's.
+With Lock-on on as well, a tap of LT swaps and holding it locks Link on; Gongoron himself does not lock on.
 
 ## Phantom Hourglass: the ship
 
@@ -401,7 +427,7 @@ Fixed keys, both games, while the program menu is closed:
 
 | Key | Does |
 |---|---|
-| Esc or F1 | Program menu |
+| Esc or F1 | Program menu. Over the Adventure menu, the quick wheel or the Save question, Esc goes back instead, as B does; F1 still opens the program menu |
 | F11 or Alt + Enter | Fullscreen |
 | Tab | Swap screens (map peek in Single layout) |
 | F2 | Both screens stacked, or bottom |
@@ -422,6 +448,11 @@ reset. The mouse hovers, clicks and scrolls there too. On a gamepad the menu fol
 A chooses, B goes back, Start closes, L and R change tab, X and Y save and load a state.
 
 The minimap can be dragged, resized by its corner or the wheel, and clicked to swap screens.
+
+The hints on the screen (Map and Hide beside the Single minimap, Button names in text, the title's Start) name the
+controller's buttons only while a controller is what you last used, and the keyboard's keys after a key or a mouse
+click. In Single, Minimap hints (Display, on PC and phone) turns off the Map and Hide buttons; their keys, L3 and the
+minimap itself still work.
 
 ## The launcher
 

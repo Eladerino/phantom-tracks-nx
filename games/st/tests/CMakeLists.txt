@@ -132,6 +132,10 @@ add_test(NAME pointer COMMAND test_pointer)
 add_executable(test_choice_select ${NTR_ENGINE_DIR}/tests/test_choice_select.cpp)
 target_include_directories(test_choice_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME choice_select COMMAND test_choice_select)
+# Start on a scene's "Skip" (frontend/src/scene_skip.hpp, header only).
+add_executable(test_scene_skip ${NTR_ENGINE_DIR}/tests/test_scene_skip.cpp)
+target_include_directories(test_scene_skip PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME scene_skip COMMAND test_scene_skip)
 add_executable(test_shop_select ${NTR_ENGINE_DIR}/tests/test_shop_select.cpp)
 target_include_directories(test_shop_select PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME shop_select COMMAND test_shop_select)
@@ -299,11 +303,13 @@ add_test(NAME st_zelda COMMAND test_st_zelda)
 
 # Direct control of her Phantom: the controller (engine/remaster) against a made-up game, and Spirit Tracks' side of it
 # (backends/melonds/src/phantom_zelda_st.cpp) on a made-up memory (no game needed).
-add_executable(test_phantom_control ${NTR_ENGINE_DIR}/tests/test_phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp)
+add_executable(test_phantom_control ${NTR_ENGINE_DIR}/tests/test_phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
 target_include_directories(test_phantom_control PRIVATE ${NTR_ENGINE_DIR}/remaster/src)
 add_test(NAME phantom_control COMMAND test_phantom_control)
 add_executable(test_phantom_zelda test_phantom_zelda.cpp ${NTR_ENGINE_DIR}/../backends/melonds/src/phantom_zelda_st.cpp
-               ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp
+               ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
                ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_phantom_zelda PRIVATE ${NTR_ENGINE_DIR}/../backends/melonds/src ${NTR_ENGINE_DIR}/remaster/src
                            ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
@@ -371,3 +377,7 @@ add_test(NAME screen_filter COMMAND test_screen_filter)
 add_executable(test_input_mode ${NTR_ENGINE_DIR}/tests/test_input_mode.cpp)
 target_include_directories(test_input_mode PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME input_mode COMMAND test_input_mode)
+
+add_executable(test_last_input ${NTR_ENGINE_DIR}/tests/test_last_input.cpp)
+target_include_directories(test_last_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME last_input COMMAND test_last_input)
