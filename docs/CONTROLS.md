@@ -135,6 +135,15 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
+**Input mode**, also under Controls:
+
+- **Auto** (the default) is right for keyboard, controller and touch. On a PC the keys alone play conversation choices,
+  shops, the menu bars and Spirit Tracks' held blocks, as a controller does. The pointer comes only with a controller
+  connected. A phone with no controller is played by touch.
+- **Controller:** the same, and the pointer is there with no controller connected too.
+- **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
+  Hourglass's fishing: those are touched or clicked.
+
 Conversation choices in both games: D-pad or left stick highlights, A chooses. Phantom
 Hourglass also has a shop selector (D-pad, A to pick, B for Quit; on the Single layout's shop page with no controller too) and a menu and items bar selector (D-pad, A to tap, B to
 close the bar). Spirit Tracks has the same shop selector at a shop's counter (the USA release: D-pad, A to pick and
