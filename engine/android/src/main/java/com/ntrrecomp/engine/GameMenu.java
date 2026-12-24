@@ -1092,6 +1092,10 @@ final class GameMenu {
                 prefs.edit().putBoolean("fishing_assist", on).apply();
                 NativeInput.nativeSetFishingAssist(on);
             });
+            toggleRow(list, "goron.direct", null, prefs.getBoolean("goron_direct", false), on -> {
+                prefs.edit().putBoolean("goron_direct", on).apply();
+                NativeInput.nativeSetGoronDirect(on);
+            });
             final Item freeSailRow = toggleRow(list, "ship.free_sailing", null,
                     !eur && prefs.getBoolean("free_sailing", true), on -> {
                         prefs.edit().putBoolean("free_sailing", on).apply();

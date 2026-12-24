@@ -64,6 +64,7 @@ std::atomic<int> quick_cycle{-1};
 std::atomic<int> sail_speed{-1};
 std::atomic<int> sea_cam_invert{-1};
 std::atomic<int> fishing_assist{-1};
+std::atomic<int> goron_direct{-1};
 std::atomic<int> free_sailing{-1};
 std::atomic<int> free_cam{-1};
 std::atomic<int> adventure_menu{-1};

@@ -283,6 +283,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
             NativeInput.nativeSetFishingAssist(prefs.getBoolean("fishing_assist", false));
+            NativeInput.nativeSetGoronDirect(prefs.getBoolean("goron_direct", false));
             NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }

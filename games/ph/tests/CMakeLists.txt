@@ -336,6 +336,16 @@ target_include_directories(test_pad_interact PRIVATE ${NTR_GAME_DIR}/frontend/sr
                            ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME pad_interact COMMAND test_pad_interact)
 
+# The companion controls: the controller (engine/remaster) against a made-up game, and Gongoron's side of it
+# (backends/melonds/src/gongoron_ph.cpp) on a made-up memory (no game needed).
+add_executable(test_companion_control ${NTR_ENGINE_DIR}/tests/test_companion_control.cpp ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
+target_include_directories(test_companion_control PRIVATE ${NTR_ENGINE_DIR}/remaster/src)
+add_test(NAME companion_control COMMAND test_companion_control)
+add_executable(test_gongoron test_gongoron.cpp ${NTR_ENGINE_DIR}/../backends/melonds/src/gongoron_ph.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
+target_include_directories(test_gongoron PRIVATE ${NTR_ENGINE_DIR}/../backends/melonds/src ${NTR_ENGINE_DIR}/remaster/src)
+add_test(NAME gongoron COMMAND test_gongoron)
+
 # The RUB! prompt of a sword clash (frontend/src/ph_rub.hpp): the buttons' rub, through the game's own count.
 add_executable(test_rub test_rub.cpp)
 target_include_directories(test_rub PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)

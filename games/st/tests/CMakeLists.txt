@@ -303,11 +303,13 @@ add_test(NAME st_zelda COMMAND test_st_zelda)
 
 # Direct control of her Phantom: the controller (engine/remaster) against a made-up game, and Spirit Tracks' side of it
 # (backends/melonds/src/phantom_zelda_st.cpp) on a made-up memory (no game needed).
-add_executable(test_phantom_control ${NTR_ENGINE_DIR}/tests/test_phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp)
+add_executable(test_phantom_control ${NTR_ENGINE_DIR}/tests/test_phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp)
 target_include_directories(test_phantom_control PRIVATE ${NTR_ENGINE_DIR}/remaster/src)
 add_test(NAME phantom_control COMMAND test_phantom_control)
 add_executable(test_phantom_zelda test_phantom_zelda.cpp ${NTR_ENGINE_DIR}/../backends/melonds/src/phantom_zelda_st.cpp
-               ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
+               ${NTR_ENGINE_DIR}/remaster/src/phantom_control.cpp ${NTR_ENGINE_DIR}/remaster/src/companion_control.cpp
+               ${NTR_GAME_DIR}/frontend/src/st_zelda.cpp
                ${NTR_GAME_DIR}/frontend/src/st_prompt.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_phantom_zelda PRIVATE ${NTR_ENGINE_DIR}/../backends/melonds/src ${NTR_ENGINE_DIR}/remaster/src
                            ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
