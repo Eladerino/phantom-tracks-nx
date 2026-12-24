@@ -1972,9 +1972,10 @@ public:
                              !seq_busy && !shop_.active && !ph::padhooks::holding_block() && !ph::padhooks::holding_lever() &&
                              rt_->peek32(adv::kGameModeId) == 2 && ph::warp::current_course() >= 0;
             s_.adventure_ready = can;
+            static const int kShipBattle = ph::warp::parse_course("boss_last2");
             travel_.set_now({boat_on && at_sea,
                              (link_free || boat_on) && !cutscene && !message && !item && !aiming && !shop_.active && !save_flow_.active(),
-                             false});
+                             false, ph::warp::current_course() == kShipBattle});
             ph::padhooks::set_adventure_select(can && (pad_play || !s_.rom_patched));
             if (ph::padhooks::take_adventure_select() && can) adv_open = int(adv::Tab::Collection);
             // (the phone's buttons come as held only: a press is a button going down)

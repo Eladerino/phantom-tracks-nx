@@ -47,6 +47,7 @@ public:
         bool sailing = false;  // on the S.S. Linebeck, at sea
         bool free = false;     // the game's own Menu bar is the player's (no scene, message, shop, cannon, touch)
         bool bar_up = false;   // (the Menu bar is open already: StartWarp only)
+        bool battle = false;   // the ship's fight with Bellum's Ghost Ship, not at sea (for WhyNot's words only)
     };
     explicit FrogTravel(Peek peek) : peek_(std::move(peek)) {}
     void set_now(const Now& n) { now_ = n; }
