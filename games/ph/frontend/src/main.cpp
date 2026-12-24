@@ -1614,6 +1614,9 @@ public:
         }
         const float stick_x = live ? float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f : 0.0f;
         const float stick_y = live ? float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f : 0.0f;
+        // The postman's slip (ph_assist.hpp): no page to turn there, a tap would be a dot on it.
+        const bool slip = !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && message &&
+                          ph::assist::letter_slip([this](uint32_t a) { return rt_->peek32(a); });
         {
             std::vector<ntr::ChoiceBox> answers;
             std::vector<ntr::ShopWare> wares;
@@ -1631,7 +1634,7 @@ public:
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
                 // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
                 // it is - a shop's wares, a map - and its A is its own)
-                if ((cutscene || dialogue) && !pointer_.shown()) page = ntr::message_box(boxes), turn_page = true;
+                if ((cutscene || dialogue) && !pointer_.shown() && !slip) page = ntr::message_box(boxes), turn_page = true;
                 if (ph::padhooks::debug()) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
@@ -1678,7 +1681,7 @@ public:
         const ph::assist::Sphere sphere_state =
             !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && link_free
                 ? ph::assist::phantom_sphere([this](uint32_t a) { return rt_->peek32(a); }) : ph::assist::Sphere::None;
-        const bool sphere = sphere_state != ph::assist::Sphere::None;
+        const bool sphere = sphere_state != ph::assist::Sphere::None && sphere_.by_hand(s_.auto_hourglass.load());
         const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load()) || sphere;
         const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
@@ -1866,8 +1869,6 @@ public:
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && ph::assist::back_arrow(touch_mode));  // (no pointer: keys alone)
         // The postman's slip (ph_assist.hpp): the pointer is the pen, up at once whatever Virtual stylus says - there is
         // no other way to sign with a controller, and none on without signing.
-        const bool slip = !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && message &&
-                          ph::assist::letter_slip([this](uint32_t a) { return rt_->peek32(a); });
         if (slip) {
             pin.needed = pointer_on, pin.can_summon = pin.back_only = false;
             pin.draw = pin.no_back = true, pin.draw_ready = slip_frames_ >= ph::assist::kSlipOpens, draw_panel_ = 1;
@@ -1883,7 +1884,7 @@ public:
             pin.draw = true;
         }
         // (a Phantom Sphere: its guide too, before the pointer is up as well, where the right stick would bring it)
-        const bool sphere_icon = sphere_state == ph::assist::Sphere::Ready;
+        const bool sphere_icon = sphere && sphere_state == ph::assist::Sphere::Ready;
         if (sphere) draw_panel_ = pointer_.shown() ? (sphere_icon ? 5 : 3) : want.can_summon && !free_cam_steer ? 4 : 0;
         if (sphere_icon && !pointer_.shown())  // (on the sphere's icon as it comes up)
             pointer_.place(float(ph::assist::kSphereX), float(ph::assist::kSphereY));

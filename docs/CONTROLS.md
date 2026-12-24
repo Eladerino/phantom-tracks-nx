@@ -312,7 +312,7 @@ with Virtual stylus Off (USA release).
 
 In the battles with Bellum a Phantom Sphere stops time when an hourglass is drawn over the battle. While one is ready
 the right stick brings the pointer up on the sphere's icon (not with Virtual stylus Off, or while the free camera has the right stick): A opens
-the drawing, then draw as above. The pointer goes away once time stops, or with B.
+the drawing, then draw as above. With Auto hourglass on it stays away, unless that gave up. The pointer goes away once time stops, or with B.
 
 A picture on a wall (Phantom Hourglass: the numbered map in the Temple of Fire, the smith's Triforce, the sun crest's
 tablet) and the Cyclone Slate fill the touch screen: B goes back to play, and the map button (Select + Down, or L3 or

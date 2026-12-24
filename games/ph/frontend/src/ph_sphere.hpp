@@ -156,6 +156,9 @@ public:
     }
     bool busy() const { return step_ != Step::Idle; }
     bool drawing() const { return step_ == Step::Draw; }
+    // Whether the hourglass is the player's to draw, so the controller's pointer may come up for it: with the setting off,
+    // or once the tries are used up.
+    bool by_hand(bool on) const { return !on || (!busy() && gave_up_); }
     void reset() { go(Step::Idle), gave_up_ = false, tries_ = 0; }
 
 private:
