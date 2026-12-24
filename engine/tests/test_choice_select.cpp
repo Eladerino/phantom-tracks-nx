@@ -259,9 +259,22 @@ void pointer_in_conversation() {
     o = e.step(answers(), ntr::KeyA, ntr::KeyA, 0, 0, nullptr);
     CHECK(o.active && (o.keys & ntr::KeyA));
 }
+// A question that may erase a file: it starts on the last answer ("No"), and Up still reaches the first.
+void starts_on_the_last() {
+    ChoiceSelect c;
+    const int last = int(answers().size()) - 1;
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);
+    CHECK(last > 0 && c.index() == last);
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);  // (still up: it stays where the player has it)
+    c.step(answers(), ntr::KeyUp, ntr::KeyUp, 0, 0, nullptr, true);
+    CHECK(c.index() == last - 1);
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);
+    CHECK(c.index() == last - 1);
+}
 }  // namespace
 
 int main() {
+    starts_on_the_last();
     message();
     item_message();
     pointer_in_conversation();

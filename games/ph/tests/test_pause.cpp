@@ -59,6 +59,53 @@ void test_paused() {
     CHECK(!ph::pause::paused(2, false, 0, {}));           // no stripes
 }
 
+void test_needs_pointer() {
+    const auto s = stripes();
+    CHECK(ph::pause::needs_pointer(2, false, false, s));
+    CHECK(!ph::pause::needs_pointer(2, false, true, s));   // "Save your progress?": the choice selector's
+    CHECK(!ph::pause::needs_pointer(2, true, false, s));   // the title
+    CHECK(!ph::pause::needs_pointer(3, false, false, s));  // the file select (its own pointer)
+    CHECK(!ph::pause::needs_pointer(2, false, false, {}));
+}
+
+// Game Over's plates, as the game draws them (from the pad log): the ends of each, tile 0x30, and other pieces.
+std::vector<ntr::ObjRect> plates() {
+    return {obj(48, 47, 16, 32, 0x30), obj(192, 47, 16, 32, 0x30), obj(128, 47, 64, 32, 0x3c),
+            obj(48, 102, 16, 32, 0x30), obj(192, 102, 16, 32, 0x30), obj(128, 102, 64, 32, 0x3c),
+            obj(64, 114, 32, 16, 0x6c)};
+}
+
+void test_game_over() {
+    CHECK(ph::pause::game_over(plates()));
+    CHECK(!ph::pause::game_over({}));
+    CHECK(!ph::pause::game_over(stripes()));  // (the pause screen)
+    for (int gone : {0, 1, 3, 4}) {  // (an end missing: something else)
+        auto v = plates();
+        v.erase(v.begin() + gone);
+        CHECK(!ph::pause::game_over(v));
+    }
+    auto close = plates();  // (one plate only, or two right together)
+    for (int i : {3, 4}) close[size_t(i)] = obj(close[size_t(i)].x0, 60, 16, 32, 0x30);
+    CHECK(!ph::pause::game_over(close));
+}
+
+// (its questions have no plates: the pointer stays until Link has hearts again, or the scene is over)
+void test_game_over_questions() {
+    ph::pause::GameOver g;
+    CHECK(!g.step(true, 0, {}));         // Link falling: a scene like any other
+    CHECK(!g.step(false, 0, plates()));  // not in a scene
+    CHECK(g.step(true, 0, plates()));
+    CHECK(g.step(true, 0, {}));          // "Save your progress?"
+    CHECK(!g.step(true, 12, {}));        // Continue
+    CHECK(!g.step(true, 0, {}));
+    CHECK(g.step(true, 0, plates()));
+    CHECK(!g.step(false, 0, {}));        // the title
+    CHECK(!g.step(true, 0, {}));
+    CHECK(!g.step(true, 12, plates()));  // alive: not Game Over
+    CHECK(g.step(true, -1, plates()));   // hearts not known: the plates only
+    CHECK(!g.step(true, -1, {}));
+}
+
 void test_buttons() {
     // (PH-PC-Recomp's: the gold plates, 160 x 40, one above the other in the middle of the touch screen)
     const auto& b = ph::pause::kButtons;
@@ -72,6 +119,9 @@ void test_buttons() {
 int main() {
     test_stripes();
     test_paused();
+    test_needs_pointer();
+    test_game_over();
+    test_game_over_questions();
     test_buttons();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("pause: all checks passed\n");

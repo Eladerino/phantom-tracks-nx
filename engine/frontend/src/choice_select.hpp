@@ -237,12 +237,13 @@ public:
     // One frame. `answers`: find_choices' result now (empty: none, or the selector not wanted); the player's DS
     // buttons; the stick (-1..1, y down). `message`: a message to turn the page of with A when there are no answers
     // (in a cutscene, where there is no pointer: A taps it, and the game does not also see that A), or none.
+    // `last_first`: new answers start on the last one ("No": a question that may erase a file).
     Out step(const std::vector<ChoiceBox>& answers, uint32_t held, uint32_t pressed, float stick_x = 0,
-             float stick_y = 0, const ChoiceBox* message = nullptr) {
+             float stick_y = 0, const ChoiceBox* message = nullptr, bool last_first = false) {
         Out o;
         if (!answers.empty()) {
             if (answers.size() != answers_.size()) {  // (new answers: the first one, A not yet)
-                index_ = 0, arm_ = kArmFrames;
+                index_ = last_first ? int(answers.size()) - 1 : 0, arm_ = kArmFrames;
                 swallow_ |= held & kKeys;  // (a key already held is not a press here)
             }
             answers_ = answers, lost_ = 0;
