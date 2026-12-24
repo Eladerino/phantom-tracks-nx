@@ -96,6 +96,7 @@ something stuck to him (Gels); in Phantom Hourglass also a sandworm and the RUB!
 Phantom Hourglass only: in the Temple of the Ocean King lobby, L goes to the next checkpoint floor and R back.
 Free camera (off by default, USA only, both games) puts the camera on the right stick on land: all the way round
 outdoors, 45 degrees either way in temples and other rooms built for the DS's own view. It needs a controller.
+In Spirit Tracks a scene or a conversation shows the game's own view, and the train's camera is not touched.
 The Adventure menu (on by default, USA only; Controls > Adventure menu) replaces the game's Menu: Start (Enter), a
 click or tap on the Menu button, V, or D-pad Up on a gamepad opens one menu with Items, Collection,
 Map, Sea Chart (Rail Map in Spirit Tracks), Fast Travel and Save tabs, and Select or the Menu bar's Collection opens it on Collection. L and R change tabs, the D-pad or the stick moves, A puts an item in hand or
