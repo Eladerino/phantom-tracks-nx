@@ -8,6 +8,8 @@
 //   half. So the controls read which way it is before tapping (Readback).
 // - Its state is in the game's sprite buffer in main RAM (where it builds the OAM): the lit half is a sprite at x 222,
 //   palette 8 (Go, y 87 and 103) or palette 9 (Stop, y 111 and 127). No other sprite matches, at sea or elsewhere.
+// - With the game's own Hand Setting (Options, on the title's file screen) on Left-handed the lever is at the left edge,
+//   mirrored: its lit half at x 2, the same rows and palettes (2026-12-24). Menu, Jump, Route and GO! stay where they are.
 // - The jump button (bottom centre, 128,183): a tap jumps (Link's height -180 -> 1057 -> 2437 over 16 frames).
 // - The cannon fires toward a tapped point of the view; taps 15 frames apart each fire.
 // - Held at (4,150), (252,150), (128,4), (128,150) the view turns left, right, up, down; none of them touches the
@@ -30,6 +32,7 @@ namespace ph::boat {
 
 // Where the ship's screen takes its touches (DS pixels).
 constexpr int kLeverX = 237, kLeverGoY = 97, kLeverStopY = 120;  // the lever's two halves (either flips it)
+constexpr int kLeverLeftX = 255 - kLeverX;                       // ...left-handed
 constexpr int kJumpX = 128, kJumpY = 183;                        // the jump button
 constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the sea chart
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
@@ -53,13 +56,15 @@ struct Readback {
     bool valid = false;  // the release's addresses are known (else nothing below is)
     bool lever = false;  // the Go / Stop lever is on the touch screen (sailing, not the chart or a scene)
     bool going = false;  // ...on Go
+    bool left = false;   // ...at the left edge (the game's Hand Setting: Left-handed)
 };
 // Reads it through `peek` (a 32-bit read of the game's memory).
 Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 // Whether (x, y) (DS pixels) is on one of the deck's own touch controls: Menu, Jump and Route along the bottom, and the
-// lever while it is shown. The mouse works those as the stylus does; anywhere else it is the cannon's (cannon_aim.hpp).
-bool control_at(int x, int y, bool lever);
+// lever while it is shown (`left`: at the left edge). The mouse works those as the stylus does; anywhere else it is the
+// cannon's (cannon_aim.hpp).
+bool control_at(int x, int y, bool lever, bool left = false);
 // The ship has its cannon (bought from Eddo): the item flag, where the release's memory is read. True if not known.
 bool has_cannon(const std::function<uint32_t(uint32_t)>& peek);
 
@@ -115,8 +120,8 @@ private:
 
 // The deck's own touch screen, from the sprites shown on it (`objs`: ph_text.hpp touch_objs, the touch screen's OAM as
 // shown): its Menu button bottom left (a 32x16 sprite at y 168, tile 0x013; slid a little left while the Menu bar opens
-// over it) or the lever's lit half (x 222, palette 8 or 9). The chart, the slate and salvage show neither (USA: 23 save
-// states and the debug log's sprite lists). 1 the deck, 0 not. The game slides the Menu button away while the view is
+// over it) or the lever's lit half (x 222, or 2 left-handed, palette 8 or 9). The chart, the slate and salvage show neither
+// (USA: 23 save states and the debug log's sprite lists). 1 the deck, 0 not. The game slides the Menu button away while the view is
 // dragged, so the caller keeps the deck while the ship's own touches are down and a moment after. (A byte in main RAM,
 // 0x02060D78 on USA, looked like the deck's flag but stayed 0 on the deck after the slate was opened and closed, and
 // read 1 on a slate with a line drawn.)

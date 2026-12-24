@@ -1866,7 +1866,7 @@ public:
                 }
             }
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
-            s_.cannon_controls = boat_rb.lever ? 1 : 0;
+            s_.cannon_controls = boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0;
             s_.cannon_active = cout.active || wheel_on;  // (at the wheel too the mouse's press on the view is not the stylus)
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
             if (ph::padhooks::debug() && cout.fire_pressed)
@@ -2760,6 +2760,10 @@ private:
         if (was && !launch_.busy() && ph::padhooks::debug())
             std::fprintf(stderr, "sail: set off %s (lever %d chart %d deck %d, frame %llu)\n", lever ? "yes" : "no",
                          int(lever), int(chart), int(deck), (unsigned long long)f);
+        // (always in the log: the ship was sent off - or not - and the helm never got it, so it stops where its line ends)
+        if (was && !launch_.busy() && !lever)
+            std::fprintf(stderr, "sail: setting off failed: route %d %d/%d, lever read %d, deck %d, chart %d, touched %d, sea %d\n",
+                         int(route.ok), route.next, route.last, int(rb.lever), int(deck), int(chart), int(player), sea);
         if (launch_.started()) {
             if (way_.empty()) helm_.engage();
             else free_auto_ = ph::sailing::write_route(route, way_.data(), int(way_.size()), poke);
@@ -7407,7 +7411,7 @@ int main(int argc, char** argv) {
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
             const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0);
+            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
             if (single_now && !control) {
                 int x = 0, y = 0;
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);
