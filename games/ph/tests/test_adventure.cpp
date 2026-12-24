@@ -249,6 +249,13 @@ void test_actions() {
     CHECK(menu.cursor() == 1 && menu.step(press(ntr::KeyA), inv, false).action == Action::AskQuit);
     menu.step(press(ntr::KeyUp), inv, false);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    // No way round: Down again and again stays on Quit, Up on Save.
+    for (int i = 0; i < 3; i++) menu.step(press(ntr::KeyDown), inv, false), CHECK(menu.cursor() == 1);
+    for (int i = 0; i < 3; i++) menu.step(press(ntr::KeyUp), inv, false), CHECK(menu.cursor() == 0);
+    // The stick held down: Quit, and it stays there.
+    Menu::In held;
+    held.stick_y = 1.0f;
+    for (int i = 0; i < 90; i++) menu.step(held, inv, false), CHECK(menu.cursor() == 1);
     CHECK(menu.step(tap(button_box(Tab::Saves, 1)), inv, false).action == Action::AskQuit);
     menu.open(Tab::Saves);
     CHECK(menu.cursor() == 0);
