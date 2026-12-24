@@ -1776,8 +1776,9 @@ public:
         gate.pointer_on = pointer_on, gate.scene = scene, gate.settled = settled, gate.live = live;
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
-        const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
-        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && st::menus::ui_back_arrow(touch_mode));  // (no pointer: keys alone)
+        const ntr::PointerWant want = ntr::keyboard_want(ntr::pointer_want(msig, gate, vstylus), pointer_on, mode, vstylus,
+                                                         st::menus::ui_back_arrow(touch_mode), st::menus::ui_collection(touch_mode));
+        pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -1787,6 +1788,7 @@ public:
         last_input_mode_ = input_mode;
         if (menu_put_away) pin.can_summon = false;  // (the menu selector took the bar: the pointer goes)
         pin.held = flute ? held & ~kLeftRight : held, pin.pressed = pressed;
+        if (!pointer_on && pin.needed && !pointer_.visible(false)) pin.held &= ~ntr::KeyA, pin.pressed &= ~ntr::KeyA;  // (no touch before it is seen)
         // (driving, B and the right stick are the train's; on its rail map B is the back arrow and the stick the pointer's)
         pin.item = item || (pad_play && train_driving), pin.wide_extra = bot_extra;
         if (!flute) pin.stick_x = stick_x, pin.stick_y = stick_y;

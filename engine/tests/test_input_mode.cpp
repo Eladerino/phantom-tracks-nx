@@ -85,6 +85,24 @@ void test_screens() {
               !back(&InputModeSignals::main_menu, kOff),
           "Off: no arrow in play, in a bar or on the title");
 
+    // The keyboard alone (no controller): the Collection's pages get the pointer, other screens B's back arrow.
+    PointerGate kg = playing();
+    kg.pointer_on = false;
+    const PointerWant none = pointer_want({}, kg, kFallback);
+    check(!none.needed, "no controller: no pointer by itself");
+    check(keyboard_want(none, false, 0, kFallback, true, true).needed && !keyboard_want(none, false, 0, kFallback, true, true).back_only,
+          "the keyboard on the Collection: the pointer");
+    check(!keyboard_want(none, false, 0, kFallback, true, false).needed && keyboard_want(none, false, 0, kFallback, true, false).back_only,
+          "the keyboard on a map: B only");
+    check(!keyboard_want(none, false, 0, kFallback, false, false).back_only, "the keyboard elsewhere: neither");
+    check(!keyboard_want(none, false, 2, kFallback, true, true).needed && keyboard_want(none, false, 2, kFallback, true, true).back_only,
+          "Controls on Touch: B only");
+    check(!keyboard_want(none, false, 0, kOff, true, true).needed && keyboard_want(none, false, 0, kOff, true, true).back_only,
+          "Virtual stylus Off: B only");
+    check(keyboard_want(pointer_want({}, g, kFallback), true, 0, kFallback, true, true).needed &&
+              keyboard_want(pointer_want({}, g, kOff), true, 0, kOff, true, true).back_only,
+          "a controller: as it was");
+
     // The title and the file select: at once, whatever scene the game's memory still shows.
     InputModeSignals title;
     title.main_menu = title.cutscene = title.dialogue = true;

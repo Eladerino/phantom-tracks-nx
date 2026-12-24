@@ -136,6 +136,9 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
 
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
+With the keyboard alone (Controls on Auto, no gamepad) the same pointer comes up on the Collection's pages - the letters,
+the stamp book, the treasure, the spirits - once a direction key is pressed: A opens, B goes back.
+
 To skip a scene in either game, press Start: "Skip" comes up in the corner for a moment. Press Start again
 while it is there (a second press within half a second does not count). In Spirit Tracks' file select, the
 questions about erasing a file or copying over one start on "No".

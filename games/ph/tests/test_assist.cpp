@@ -207,6 +207,8 @@ static void test_map_in_talk() {
 static void test_back_arrow() {
     for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 44u}) CHECK(back_arrow(mode));
     for (const uint32_t mode : {0u, 1u, 2u, 6u, 18u, 25u, 34u, 40u, 54u, 55u, 59u}) CHECK(!back_arrow(mode));
+    for (const uint32_t mode : {19u, 20u, 21u}) CHECK(collection_screen(mode));
+    for (const uint32_t mode : {0u, 1u, 4u, 17u, 18u, 22u, 44u}) CHECK(!collection_screen(mode));
 }
 
 static void test_wall_picture() {

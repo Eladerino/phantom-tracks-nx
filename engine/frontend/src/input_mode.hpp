@@ -153,6 +153,19 @@ inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g,
     return w;
 }
 
+// The same with no controller (the pointer not in use): the keyboard alone. On the Collection's pages, which only a touch
+// works, the pointer waits for the keyboard too - it is drawn once a direction is pressed (Pointer::visible), so a mouse
+// player never sees it - unless Controls or Virtual stylus says no pointer. Elsewhere B alone taps the back arrow.
+// `controls`: the setting (0 Auto, 1 Controller, 2 Touch); `arrow`: the screen has a back arrow; `collection`: it is one of
+// the Collection's.
+inline PointerWant keyboard_want(PointerWant w, bool pointer_on, int controls, VirtualStylusMode setting, bool arrow,
+                                 bool collection) {
+    if (pointer_on) return w;
+    if (collection && controls == 0 && setting != VirtualStylusMode::Off) w.needed = true, w.back_only = false;
+    else w.back_only = w.back_only || arrow;
+    return w;
+}
+
 // The log's line for a B or map press while one of the game's own screens fills the touch screen: what it was taken for,
 // so that a player's log.txt shows why a controller is stuck there. One line a press, always on.
 struct ScreenPress {

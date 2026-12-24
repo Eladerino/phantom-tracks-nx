@@ -55,6 +55,7 @@ constexpr int kUiRabbit = 17;  // catching a rabbit from the train: it hops abou
 // letters and treasure (5), the stamp book (12) and the train's parts (13). B taps it at once there, even just after a
 // conversation, when the pointer still waits for the stick; and opened from the train they are not driving.
 constexpr bool ui_back_arrow(int ui) { return ui == 2 || ui == 5 || ui == 12 || ui == 13; }
+constexpr bool ui_collection(int ui) { return ui == 5 || ui == 12 || ui == 13; }  // (of those: all but the maps)
 constexpr int kUiMenuBar = 6;  // the touch-screen UI (st::ui_mode) while a bar is open and at rest (-1: it slides)
 
 // A bar is on its way in: no UI is shown, and the next one is the bar (+ 8 of the UI's state; `state` is where the
