@@ -1264,6 +1264,8 @@ public:
         // (a conversation's answers up: the buttons are the choice selector's, the game's)
         if (boat_mode == ntr::VehicleMode::Boat && boat_answers_) boat_mode = ntr::VehicleMode::Map;
         ntr::pad::vehicle_mode.store(int(boat_mode));
+        const bool left_handed = ph::boat::left_handed(ph::boat::release_addresses(), [this](uint32_t a) { return rt_->peek32(a); });
+        ntr::pad::ship_left.store(left_handed);
         const bool boat_on = boat_mode == ntr::VehicleMode::Boat;
         // (the fog before the Ghost Ship, the ship steered by hand - ph_minigames.hpp: the stick, the keys and the mouse
         // turn the wheel, not the cannon's sight nor the view; the lever is as ever)
@@ -1297,8 +1299,10 @@ public:
             std::fprintf(stderr, "pad: salvage arm %s (frame %llu)\n", crane_in.active ? "on" : "off", (unsigned long long)f);
         salvage_on_ = crane_in.active;
         // (widescreen: the lever goes to the edge with the HUD; so do fishing's gauge and back arrow, not a message's box)
-        ntr::set_hud_edge_controls(boat_on, ph::warp::current_course() == ph::minigames::kCourseFishing &&
-                                                (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0, gauge_in_);
+        // (Left-handed the gauge is at the right: to that edge, but not under the phone's buttons there.)
+        const bool gauge = ph::warp::current_course() == ph::minigames::kCourseFishing && (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) == 0;
+        const bool phone_buttons = ntr::pad::left_clear.load() > 0 || ntr::pad::top_clear.load() > 0;
+        ntr::set_hud_edge_controls(boat_on, !gauge ? 0 : left_handed && !phone_buttons ? 2 : 1, gauge_in_);
         ntr::set_no_letterbox(fishing_wide_ || one_cam_up_ || single_far_);  // (the catch fills the window; so does the one camera, whose two screens have a bar each)
         // Button actions (ph_actions.hpp): the game's own code reads the player's buttons where it reads the stylus
         // (ph_pad_hooks.cpp); the game itself no longer sees them as buttons, but for Select's screens.
@@ -3373,8 +3377,10 @@ private:
             const bool sea_talk = at_sea && (single_message_ || map_message_.on()) && field_ui && !hud_missing(frame) && !message_.shown;
             const bool map_ok = (hud_ok || sea_talk) && view.minimap && !message_.empty;  // (the minimap setting: F6, the "Hide" key hint)
             single_hints_ = hud_ok && scene == ntr::SingleScene::Field;
+            // (Left-handed, the hearts are in that corner at sea: the minimap stays under them, as on land.)
+            const bool corner_free = at_sea && !ntr::pad::ship_left.load();
             single_ = ntr::compute_single_views(float(w), float(h), scene, extra, dual_3d_ ? 2 : frame.wide_layer, map_ok,
-                                                at_sea);
+                                                corner_free);
             // Dragged before: where the player put it, not the scene corner (minimap.hpp, PlacedMap).
             single_.mini = ntr::PlacedMap::rect(view.single_map_place, single_.mini, float(w), float(h),
                                                 ntr::kSingleMapAspect);
