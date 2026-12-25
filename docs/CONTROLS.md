@@ -522,7 +522,8 @@ mouse, without the suite letter shortcuts.
 
 - **On foot:** the 12 DS buttons, on the gamepad and the keyboard, plus the blow, lid and
   Zelda keys. In game under Controls, or in the suite launcher's Controller mapping. Guide,
-  L3 and R3 stay reserved, and sticks and triggers are not DS-bindable.
+  L3 and R3 stay reserved, and the sticks are not DS-bindable. LT and RT can be DS buttons on a PC, not on a phone;
+  one that is no longer uses or cancels an item, and stays the lever on the ship and the train.
 - **Train and Boat:** their actions (seven for each; Go, Stop and the lever are always on the
   triggers too), gamepad and keyboard in the suite launcher's Controller mapping, the gamepad's on the phone under
   Controls, Gamepad buttons. Sticks, triggers and the mouse camera stay fixed. While you are

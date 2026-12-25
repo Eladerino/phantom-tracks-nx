@@ -1867,7 +1867,7 @@ int main(int argc, char* argv[]) {
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "textures");
                     erase_scoped_key(shared_ini_path, game_inis, settings_scope, "interpolate");
                 }
-                toast_msg = "Defaults restored";
+                toast_msg = target > 0 ? "Back to the All games settings" : "Defaults restored";
             }
             continue;
         }

@@ -2226,9 +2226,11 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
             round_rect(s.at, 6, listening ? accent : (hot ? kCardHover : kBg), listening ? 40 : 255);
             round_border(s.at, 6, listening ? accent : kBorder, 255);
             const std::string lbl = listening
-                                        ? "Press button or key..."
+                                        ? (listen_note_.empty() ? std::string("Press button or key...") : listen_note_)
                                         : (std::string(ntr::pad_short(view.buttons.pad[size_t(ds)])) + "  /  " +
-                                           key_label(view.buttons.key[size_t(ds)]));
+                                           key_label(view.buttons.key[size_t(ds)]) +
+                                           (ds == ntr::kDsSelect && view.buttons.select_key2 > 0
+                                                ? ", " + key_label(view.buttons.select_key2) : std::string()));
             const std::string flbl = fit(lbl, kNote, s.at.w - 12.0f);
             const float tw = text_width(flbl, kNote);
             text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + (s.at.h - 14.0f) * 0.5f, flbl, kNote,
@@ -2948,7 +2950,7 @@ bool Window::bind_action_pad(View& view, int pad) {
     if (controls_mode_ <= 0) return false;
     const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
     if (ntr::bind_vehicle_pad(view.vehicle_binds[size_t(set)], set, listening_action_, pad)) return true;
-    listen_note_ = "L3, R3 and Home keep their own uses";
+    listen_note_ = ntr::pad_is_trigger(pad) ? "LT and RT stay the lever" : "L3, R3 and Home keep their own uses";
     return false;
 }
 
@@ -3088,6 +3090,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
     }
     if (s.control_ds >= 0) {
         listening_ds_ = s.control_ds;
+        listen_note_.clear();
         listening_extra_ = -1;
         listening_action_ = -1;
         return Action::None;
@@ -3276,7 +3279,8 @@ Action Window::run(View& view) {
                 for(int i=0;i<nk;i++) held=held||ks[i];
                 for(SDL_Gamepad* pad:pads_) for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++) held=held||SDL_GetGamepadButton(pad,SDL_GamepadButton(i));
                 if(!held) splash_swallow_=false; }
-            SDL_Event e; while(SDL_PollEvent(&e)){ if(e.type==SDL_EVENT_QUIT) return Action::Quit; if(e.type==SDL_EVENT_WINDOW_RESIZED) fit_window(); }
+            SDL_Event e; while(SDL_PollEvent(&e)){ if(e.type==SDL_EVENT_QUIT) return Action::Quit; if(e.type==SDL_EVENT_WINDOW_RESIZED) fit_window();
+                if(e.type==SDL_EVENT_GAMEPAD_ADDED) open_pad(e.gdevice.which); }  // (one connected meanwhile)
             if(splash_active_||splash_swallow_){ SDL_Delay(8); continue; } }
 
         if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5) && SDL_GetTicks() >= stick_ready_) {
@@ -3502,7 +3506,7 @@ Action Window::run(View& view) {
                         listening_ds_ = -1;
                         return Action::ControlsChanged;
                     }
-                    listening_ds_ = -1;
+                    listen_note_ = "L3, R3 and Home keep their own uses";  // (still waiting)
                     continue;
                 }
                 // A keyboard-only row waiting (Mic blow, Lid close, Phantom Zelda): a controller press never navigates
@@ -3569,7 +3573,9 @@ Action Window::run(View& view) {
             }
         } while (SDL_PollEvent(&e));
         // Left-stick navigation (with repeat) when not listening for a button bind.
-        if (edit_option_ < 0 && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 && !pads_.empty()) {
+        // (not on Home, a game's page and Launcher options: those read it at the top of the loop, and one push moved two steps)
+        if (edit_option_ < 0 && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 && !pads_.empty() &&
+            !(suite(view) && (page_ == 0 || page_ == 4 || page_ == 5))) {
             int dx = 0, dy = 0;
             constexpr int kDead = 16000;
             for (SDL_Gamepad* pad : pads_) {
@@ -3590,14 +3596,8 @@ Action Window::run(View& view) {
                 stick_dx_ = dx, stick_dy_ = dy;
                 stick_next_ms_ = now_ms + (first ? 300u : 130u);
                 keys_ = true;
-                if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5)) {
-                    const int code = dx < 0 ? kInLeft : dx > 0 ? kInRight : dy < 0 ? kInUp : kInDown;
-                    const Action a = suite_key(view, code);
-                    if (a != Action::None) return a;
-                } else {
-                    const Action a = move(view, stops, dy, dx);
-                    if (a != Action::None) return a;
-                }
+                const Action a = move(view, stops, dy, dx);
+                if (a != Action::None) return a;
             }
         }
     }

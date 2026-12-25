@@ -1,4 +1,5 @@
 // Unit tests for ntr::QuickWheel (engine/frontend/src/quick_wheel.hpp).
+#include "hold_back.hpp"
 #include "menu_keys.hpp"
 #include "quick_wheel.hpp"
 
@@ -237,9 +238,42 @@ void test_menu_keys() {
     CHECK(keys.text("Bombs") == "Bombs" && keys.text("") == "" && part.text("A") == "Return" && part.text("B") == "B");
 }
 
+void test_hold_back() {
+    using ntr::HoldBack;
+    HoldBack h;
+    uint32_t held = 8, pressed = 0;
+    h.set(8);  // (held as the menu closed: the game's again once let go and pressed anew)
+    h.step(held, pressed);
+    CHECK(held == 0 && pressed == 0);
+    held = 0, pressed = 8;  // (let go, and its press only arriving now: the menu's still)
+    h.step(held, pressed);
+    CHECK(pressed == 0);
+    held = 8, pressed = 8;
+    h.step(held, pressed);
+    CHECK(held == 8 && pressed == 8);
+
+    h.set(8);  // (the menu closed on the press, before the button read as held)
+    held = 0, pressed = 0;
+    h.step(held, pressed);
+    held = 8, pressed = 8;
+    h.step(held, pressed);
+    CHECK(held == 0 && pressed == 0);
+    held = 8 | 1, pressed = 1;  // (another button is the game's)
+    h.step(held, pressed);
+    CHECK(held == 1 && pressed == 1);
+    held = 0, pressed = 0;
+    h.step(held, pressed);
+    CHECK(h.mask() == 0);
+
+    h.set(8);  // (never held at all: forgotten after the wait)
+    for (int i = 0; i < HoldBack::kWait; i++) held = 0, pressed = 0, h.step(held, pressed);
+    CHECK(h.mask() == 0);
+}
+
 }  // namespace
 
 int main() {
+    test_hold_back();
     test_menu_keys();
     test_pick_wedge();
     test_hold();
