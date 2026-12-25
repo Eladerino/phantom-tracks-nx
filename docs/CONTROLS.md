@@ -361,7 +361,7 @@ In the fog before the Ghost Ship, and nowhere else, the ship has a wheel to stee
 | Speed up | RT, one notch a press | Up |
 | Slow down, reverse | LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
-| Whistle | Hold the left face button | Hold Space |
+| Whistle | Left face button; hold to keep it sounding | Space; hold to keep it sounding |
 | Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the view; hold to keep firing |
 | Move the crosshair | Left stick | Move the mouse |
 | Camera | Right stick | Hold the right mouse button and move |
