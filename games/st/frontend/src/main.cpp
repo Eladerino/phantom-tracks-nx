@@ -1403,6 +1403,7 @@ public:
         if (dialogue != last_dialogue_ && st::pad_debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
+        const bool words_up = st::menus::words_up(dialogue, touch_mode);
         // The game's own menu bar, open and at rest (st_menus.hpp): the game waits under it, on land and on the train.
         ntr::MenuMatch bar;
         bool bar_opening = false;
@@ -2144,7 +2145,7 @@ public:
             const bool key = live && s_.wheel_key.load(), key_down = key && !wheel_last_key_;
             wheel_last_key_ = key;
             wheel_free_ = pad_play && gl_ && !s_.europe && !save_flow_.active() && !errand_.active() &&
-                          !(overlay_held & ntr::KeySelect) && ((walking && !talking) || listening) && !minigame && !pointing && !seq_busy && !dialogue &&
+                          !(overlay_held & ntr::KeySelect) && ((walking && !talking) || listening) && !minigame && !pointing && !seq_busy && !words_up &&
                           !question_ && !zelda_stands && !choice_.active && !menu_.active && !shop_.active && !last_block_;
             const uint32_t sides = s_.quick_cycle.load() ? dpad_down & (ntr::KeyLeft | ntr::KeyRight) : 0u;
             if (wheel_free_ && ((dpad_down & ntr::KeyDown) || key_down)) wheel_open = true;
@@ -2210,9 +2211,9 @@ public:
         s_.adventure_usable = s_.adventure_menu.load() && !s_.europe && gl_;  // (no gl_: it would open unseen)
         const bool showcase_asked = s_.adventure_usable.load() && !menu_open_now && open_key != 0 &&
                                     !s_.adventure_open.load();
-        const bool showcase_quiet = !cutscene && !dialogue && (!talking || listening) && !flute_active && !item && !seq_busy &&
+        const bool showcase_quiet = !cutscene && !words_up && (!talking || listening) && !flute_active && !item && !seq_busy &&
                                     !shop_.active && !question_ && !map_open() && !minigame;
-        travel_.set_now({train, !cutscene && !dialogue && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
+        travel_.set_now({train, !cutscene && !words_up && !talking && !flute_active && !item && !shop_.active && !question_ && !map_open() &&
                                     !save_flow_.active() && !menu_open_now,
                          st::warp::current_course(), have_last_ && game_white(last_)});
         const bool showcase_bar = showcase_asked && showcase_quiet && !train && !link_free && bar.panel == &st::menus::land_panel();
@@ -2284,7 +2285,7 @@ public:
             const bool begun = touching && !showcase_last_touch_;
             showcase_last_touch_ = touching;
             if (begun && !seq_busy && s_.adventure_usable.load() && !menu_open_now && !cutscene &&
-                !dialogue && !flute_active && !train && !s_.adventure_open.load() &&
+                !words_up && !flute_active && !train && !s_.adventure_open.load() &&
                 st::menus::on_collection(bar, tx, ty)) {
                 bar_open = true;
                 showcase_from_bar_ = true;
