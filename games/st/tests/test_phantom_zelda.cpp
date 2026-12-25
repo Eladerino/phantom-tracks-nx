@@ -197,6 +197,23 @@ void acts() {
     CHECK(b.writes == 0);
 }
 
+void big_key() {  // the Tower's: she lifts it, and then its closed door is what she is sent to
+    Game g;
+    const uint32_t key = actor(g, 1, fcc('K', 'E', 'Y', 'T'), 3, 0, 3), door = 0x02130000;
+    g.pos(door + 4, -4, 0, 0), g.set(door + 0x1C, 1), g.set(door + 0x3C, door + 0x300), g.set(door + 0x310, fcc('D', 'R', 'T', 'K'));
+    g.set(kOT, door), g.set(kOM + 4, kOT + 4);
+    std::vector<PhantomTarget> t;
+    g.begin(), g.a.targets(g.a.context(), t);
+    CHECK(t.size() == 1 && t[0].kind == K::Key && t[0].id == g.get(key + 0x8C));
+    actor(g, 3, fcc('N', 'Z', 'M', 'I'), -1, 0, 0x43);
+    g.set(key + 0x58, 0x103), t.clear(), g.a.targets(g.a.context(), t);
+    CHECK(t.size() == 1 && t[0].kind == K::Enemy);  // (a hand has it)
+    g.pos(key + 4, 0.1f, 1.3f, 0), t.clear(), g.a.targets(g.a.context(), t);
+    CHECK(t.size() == 1 && t[0].kind == K::Lock && std::fabs(t[0].pos.x + 4) < 0.01f);
+    g.set(door + 0x14, 5u << 16), t.clear(), g.a.targets(g.a.context(), t);
+    CHECK(t.empty());
+}
+
 void uses() {
     Game g;
     const uint32_t eye = actor(g, 1, fcc('P', 'H', 'E', 'Y'), 5, 0, 3);
@@ -303,6 +320,7 @@ int main() {
     walks();
     acts();
     uses();
+    big_key();
     ground();
     rides();
     together();

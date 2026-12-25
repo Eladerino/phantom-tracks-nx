@@ -71,8 +71,11 @@ public:
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
     // The same picture as a framed panel (LinkFarore's single.c, framed): rounded corners, a dark rim, a soft shadow, at
     // `alpha`; `unit` the window's height, which the rim and the corners are sized by. No screen filter on it.
+    // `inside`: a part of the window (whole pixels) shown from the layer picture `inside_layer` of that screen instead,
+    // drawn in place of the screen's and not over it, so that both are as see-through (null: none).
     void framed_screen(const ntr::Frame& frame, int layer, const Rect& where, float unit, float alpha, bool wide = false,
-                       bool held = false, float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+                       bool held = false, float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f,
+                       const Rect* inside = nullptr, int inside_layer = -1);
     // The same picture's middle in a round glass of `where`'s height (his single.c: Crayk's eye), rim and shadow with it.
     void round_glass(const ntr::Frame& frame, int layer, const Rect& where, float unit, bool wide, bool held);
     // The same picture out of focus and darkened to `light` (0..1), over all of `where`, behind a panel (his

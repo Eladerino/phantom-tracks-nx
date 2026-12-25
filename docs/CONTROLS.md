@@ -77,6 +77,7 @@ keys.
 | A + direction | The same when there is something to act on that way; else, or with an enemy near, roll that way |
 | A or B, carrying something | A throws it far (at an enemy in the way, in Phantom Hourglass), B drops it at his feet (a pot breaks, as it does with the stylus) |
 | A, carrying a Force Gem or the Boss Key (Phantom Hourglass) | Near a free pedestal, or the lock, it goes in, whichever side Link is on. The action prompt says Place there. With two in reach, the one he faces or the stick points at. With the pointer or a finger, tap the pedestal |
+| A, carrying a temple's Boss Key (Spirit Tracks) | Near its closed door, Link puts it in the lock, whichever side of it he is on. The action prompt says Place there |
 | B | Sword swing (wide slash in Phantom Hourglass) |
 | B + direction | The other swing (long slash in Phantom Hourglass) |
 | X, or Y + B | Spin attack |
@@ -434,6 +435,7 @@ Direct, while Zelda is in a Phantom:
 | Walk the one you have | Left stick | Move keys |
 | Zelda: attack, light a torch, strike a switch, roll (hold) | B | The B key |
 | Zelda: raise the shield | Hold LT | Hold Left Shift |
+| Zelda: lift the Tower's big key, then put it in its door (close by, when the label shows) | A | The A key, or right-click it |
 | Warp Phantom: pick an eye and go | Y, right stick, A | Right-click the eye |
 | Link: call her | Hold LT, D-pad Down | G |
 | Link: tell her to stay | Hold LT, D-pad Up | Shift + G |

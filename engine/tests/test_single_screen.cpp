@@ -491,6 +491,20 @@ static void test_dialogue_boxes() {
     CHECK(dialogue_boxes({{100, 10, 164, 26}}).empty());
 }
 
+// What a talk covers: the bubble itself, not the larger guess round its canvas.
+static void test_covered_boxes() {
+    const std::vector<TextBox> talk = {{24, 144, 232, 184}};
+    CHECK(covered_boxes(talk, nullptr) == dialogue_boxes(talk));
+    CHECK(dialogue_boxes(talk).size() == 1 && dialogue_boxes(talk)[0].y0 == 124);
+    const TextBox bubble{16, 136, 240, 192}, none{0, 0, 0, 0};
+    const std::vector<DialogueBox> only = {{16, 136, 240, 192}};
+    CHECK(covered_boxes(talk, &bubble) == only);
+    CHECK(covered_boxes({}, &bubble) == only);  // (it fades in before its canvas is there)
+    CHECK(covered_boxes(talk, &none) == dialogue_boxes(talk));
+    CHECK(covered_boxes({{24, 4, 232, 44}, {24, 144, 232, 184}}, &bubble).size() == 2);  // (another box stays)
+    CHECK(covered_boxes({}, nullptr).empty());
+}
+
 static void test_speech_bubble() {
     // The bubble's sprites as Phantom Hourglass shows them at sea ("Direct hit!"), four frames before its text canvas:
     // eight 64 x 32 see-through ones, overlapping; with the ship's view (one see-through sprite) and a map marker.
@@ -527,6 +541,7 @@ void test_cut_screen() {
 
 int main() {
     test_dialogue_boxes();
+    test_covered_boxes();
     test_speech_bubble();
     test_title();
     test_shop();

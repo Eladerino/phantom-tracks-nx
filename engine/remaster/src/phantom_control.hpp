@@ -49,7 +49,7 @@ enum class PhantomGate : uint8_t { Open, Build, Scene, Interface, Cutscene, Load
 PhantomGate phantom_gate(const PhantomContext& c);
 inline bool can_control_phantom_now(const PhantomContext& c) { return phantom_gate(c) == PhantomGate::Open; }
 
-enum class PhantomTargetKind : uint8_t { Switch, Torch, Door, Phantom, Enemy, Wall, Eye };
+enum class PhantomTargetKind : uint8_t { Switch, Torch, Door, Phantom, Enemy, Wall, Eye, Key, Lock };
 struct PhantomTarget {
     uint32_t id = 0;  // (the same from frame to frame)
     PhantomTargetKind kind = PhantomTargetKind::Switch;
