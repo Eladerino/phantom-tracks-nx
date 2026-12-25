@@ -1480,6 +1480,8 @@ public:
         // the choice selector has its messages and choices.
         const bool message = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;
         const bool dialogue = message;
+        // A page of things to tap that a conversation holds up (ph_assist.hpp): the shipyard's, the Treasure Teller's.
+        const bool talk_page = dialogue && !cutscene && rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::talk_page(touch_mode);
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
@@ -1633,7 +1635,7 @@ public:
             std::vector<ntr::ShopWare> wares;
             ntr::ChoiceBox page;
             bool turn_page = false;
-            if (buttons_on && s_.choice_select.load() && message) {
+            if (buttons_on && s_.choice_select.load() && message && !talk_page) {
                 // (the answers: their own boxes, or lines of one box beside the question's - Yes / No)
                 std::vector<ph::TextBox> top, bottom, bottom_lines;
                 ph::text_boxes(0, top);
@@ -1701,7 +1703,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene);
+            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page);
             sea_objs_ = at_sea || ship_battle || cannon_game;
             {
                 bool paused = false;
@@ -1829,7 +1831,8 @@ public:
         // the moments around them where Link still cannot move (between two pages, a conversation's last words, the
         // frames before he is free again). It comes up by itself only once Link has been held a moment with no
         // scene (a game screen: the menu, the map, the Collection), or at once with an item out, or the right stick.
-        const bool scene = cutscene || (dialogue && s_.choice_select.load());
+        // (but a page of things to tap in a conversation - the shipyard's parts, the Treasure Teller's - is such a screen)
+        const bool scene = cutscene || (dialogue && !talk_page && s_.choice_select.load());
         // (a block or a pull lever held with the buttons: Link cannot walk, but the D-pad and the stick work it - no
         // pointer, which coming up would take the direction from the hook that pulls it)
         const bool at_block = ph::padhooks::holding_block() || ph::padhooks::holding_lever();
@@ -1837,7 +1840,7 @@ public:
         // After a scene it waits for the player: hidden until the D-pad or the stick is pushed (a scene the checks
         // above do not know - the train pulling out of a station - is played on with no pointer in the way).
         if (scene && s_.choice_select.load()) scene_wait_ = true;
-        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item)
+        else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || talk_page)
             scene_wait_ = false;
         else if ((pressed & ntr::KeyB) && rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::back_arrow(touch_mode))
             scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
@@ -1877,8 +1880,8 @@ public:
         gate.right_stick_taken = aiming || boat_on;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::keyboard_want(ntr::pointer_want(msig, gate, vstylus), pointer_on, buttons_on, vstylus,
-                                                         ph::assist::back_arrow(touch_mode),
-                                                         rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::collection_screen(touch_mode));
+                                                         talk_page || ph::assist::back_arrow(touch_mode),
+                                                         talk_page || (rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::collection_screen(touch_mode)));
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         // The postman's slip (ph_assist.hpp): the pointer is the pen, up at once whatever Virtual stylus says - there is
         // no other way to sign with a controller, and none on without signing.
@@ -1895,6 +1898,11 @@ public:
                 pointer_.place(float(ph::assist::kDrawX), float(ph::assist::kDrawY));
         } else if (ph::assist::draw_page(touch_mode)) {
             pin.draw = true;
+        } else if (talk_page || (rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::collection_screen(touch_mode))) {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t objs_seq = 0;
+            ph::touch_objs(1, objs, objs_seq);
+            ph::assist::page_exit(touch_mode, objs, pin.back_x, pin.back_y);  // (else the back arrow)
         }
         // (a Phantom Sphere: its guide too, before the pointer is up as well, where the right stick would bring it)
         const bool sphere_icon = sphere && sphere_state == ph::assist::Sphere::Ready;

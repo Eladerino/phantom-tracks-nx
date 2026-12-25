@@ -24,6 +24,7 @@ public:
         bool is_ds = false;  // coordinates are already DS pixels (else wide-view pixels: -wide_extra..255+wide_extra)
         int x = 0, y = 0;
     };
+    static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, in the bottom left corner of the game's screens
     // One frame's input.
     struct Input {
         bool needed = false;        // the touch screen must be played now (Link cannot move, or an item is held)
@@ -39,12 +40,12 @@ public:
                                     // the page took the pen (the A that opened the page would leave a dot there)
         bool draw_ready = true;     // ... it takes the pen now (false: still coming up)
         bool no_back = false;       // the page has no back arrow: B touches nothing
+        int back_x = kBackX, back_y = kBackY;  // where B touches, if not on that arrow
         int wide_extra = 0;         // widescreen pixels each side of the touch screen (the pointer may go there)
     };
 
     static constexpr uint32_t kDpad = KeyUp | KeyDown | KeyLeft | KeyRight;
     static constexpr uint32_t kKeys = kDpad | KeyA | KeyB;  // the pointer's buttons: the game must not see them too
-    static constexpr int kBackX = 16, kBackY = 180;  // the back arrow, in the bottom left corner of the game's screens
     static constexpr int kBackFrames = 4;            // how long B touches it
     static constexpr int kSummonIdleFrames = 150;    // brought up by the right stick: gone after 2.5 s unused
     static constexpr float kDead = 0.2f;              // a stick pushed less than this is at rest
@@ -65,8 +66,8 @@ public:
         if (!in.needed && !summoned_) {
             shown_ = false, used_ = false, dpad_frames_ = 0;
             if (!in.back_only) back_frames_ = 0;
-            else if ((in.pressed & KeyB) && !in.item) back_frames_ = kBackFrames;
-            if (back_frames_ > 0) back_frames_--, t.on = true, t.is_ds = true, t.x = kBackX, t.y = kBackY;
+            else if ((in.pressed & KeyB) && !in.item) back(in);
+            if (back_frames_ > 0) back_frames_--, t.on = true, t.is_ds = true, t.x = back_x_, t.y = back_y_;
             return t;
         }
         shown_ = true;
@@ -105,12 +106,12 @@ public:
         }
         const float margin = float(std::max(0, in.wide_extra));
         x_ = std::clamp(x_ + dx, -margin, 255.0f + margin), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
-        if ((in.pressed & KeyB) && !in.item && in.needed && !in.no_back) back_frames_ = kBackFrames;
+        if ((in.pressed & KeyB) && !in.item && in.needed && !in.no_back) back(in);
         if ((in.held & KeyA) && pen_free_) {
             t.on = true, t.is_ds = false, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
         } else if (back_frames_ > 0) {
             back_frames_--;
-            t.on = true, t.is_ds = true, t.x = kBackX, t.y = kBackY;
+            t.on = true, t.is_ds = true, t.x = back_x_, t.y = back_y_;
         }
         return t;
     }
@@ -136,6 +137,8 @@ public:
     float y() const { return y_; }
 
 private:
+    void back(const Input& in) { back_frames_ = kBackFrames, back_x_ = in.back_x, back_y_ = in.back_y; }
+
     bool shown_ = false;
     bool used_ = false;      // moved, touched or B since it came up
     bool summoned_ = false;  // brought up by the right stick
@@ -146,6 +149,7 @@ private:
     bool draw_was_ = false;  // a page to draw on last frame
     bool pen_free_ = true;   // A may touch (always, but on such a page: see Input::draw)
     int back_frames_ = 0;  // frames left of B's touch on the back arrow
+    int back_x_ = kBackX, back_y_ = kBackY;  // ... and where it is (as B went down: the button may go with the touch)
 };
 
 }  // namespace ntr

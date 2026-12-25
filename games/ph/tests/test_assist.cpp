@@ -205,10 +205,32 @@ static void test_map_in_talk() {
 
 // A picture on a wall up close (WallPicture). The sprites are the smith's Triforce's, as the game drew them.
 static void test_back_arrow() {
-    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 44u}) CHECK(back_arrow(mode));
+    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 31u, 44u}) CHECK(back_arrow(mode));
     for (const uint32_t mode : {0u, 1u, 2u, 6u, 18u, 25u, 34u, 40u, 54u, 55u, 59u}) CHECK(!back_arrow(mode));
-    for (const uint32_t mode : {19u, 20u, 21u}) CHECK(collection_screen(mode));
+    for (const uint32_t mode : {19u, 20u, 21u, 31u}) CHECK(collection_screen(mode));
     for (const uint32_t mode : {0u, 1u, 4u, 17u, 18u, 22u, 44u}) CHECK(!collection_screen(mode));
+}
+
+// The shipyard's and the Treasure Teller's pages, and B's way out of them. The sprites are the game's, as it drew them (USA).
+static void test_talk_page() {
+    for (const uint32_t mode : {19u, 20u, 21u, 26u, 31u}) CHECK(talk_page(mode));
+    for (const uint32_t mode : {0u, 1u, 4u, 24u, 25u, 27u, 28u, 29u, 33u, 55u}) CHECK(!talk_page(mode));
+    const auto sprite = [](float x, float y, float w, float h, int palette) {
+        ntr::ObjRect o;
+        o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = palette;
+        return o;
+    };
+    int x = 16, y = 180;
+    // The shipyard's first page and the parts: the red arrow, where B taps anyway.
+    CHECK(!page_exit(26, {sprite(-1, 159, 32, 32, 8), sprite(63, 124, 64, 32, 6), sprite(127, 124, 64, 32, 6)}, x, y));
+    CHECK(!page_exit(21, {sprite(-2, 160, 32, 32, 2)}, x, y));
+    CHECK(x == 16 && y == 180);
+    // One kind of part: the blue arrow, not Attach or Explanation.
+    CHECK(page_exit(21, {sprite(139, 160, 64, 32, 2), sprite(37, 160, 64, 32, 2), sprite(1, 135, 32, 32, 12), sprite(216, 140, 32, 16, 12)}, x, y));
+    CHECK(x == 17 && y == 151);
+    // The Teller: Quit, and beside Sell the one on the right.
+    CHECK(page_exit(26, {sprite(88, 160, 64, 32, 2), sprite(152, 160, 16, 32, 2)}, x, y) && x == 120 && y == 176);
+    CHECK(page_exit(26, {sprite(146, 160, 64, 32, 2), sprite(210, 160, 16, 32, 2), sprite(30, 160, 64, 32, 2)}, x, y) && x == 178 && y == 176);
 }
 
 // The postman's slip, found in the game's memory (as it was on Zauz's Island, USA).
@@ -379,6 +401,7 @@ int main() {
     test_hurt();
     test_map_in_talk();
     test_back_arrow();
+    test_talk_page();
     test_letter_slip();
     test_draw_spot();
     test_phantom_sphere();

@@ -461,10 +461,24 @@ void shop_selector_wiring() {
 }  // namespace
 
 static void back_arrow_screens() {
-    for (const int ui : {2, 5, 12, 13}) CHECK(ui_back_arrow(ui));
+    for (const int ui : {2, 5, 12, 13, 14, 19, 20}) CHECK(ui_back_arrow(ui));
     for (const int ui : {-2, -1, 0, 1, 3, kUiMenuBar, kUiRabbit}) CHECK(!ui_back_arrow(ui));
-    for (const int ui : {5, 12, 13}) CHECK(ui_collection(ui));  // (the letters, the stamp book, the train's parts)
+    for (const int ui : {5, 12, 13, 14, 19, 20}) CHECK(ui_collection(ui));  // (the letters, the stamp book, the train's parts, the shops')
+    for (const int ui : {14, 19, 20}) CHECK(ui_shop_page(ui));  // (Alfonzo's cars, Linebeck's, the treasure he buys)
+    for (const int ui : {-1, 1, 2, 5, 12, 13, kUiMenuBar, kUiRabbit}) CHECK(!ui_shop_page(ui));
     for (const int ui : {-1, 0, 1, 2, kUiMenuBar, kUiRabbit}) CHECK(!ui_collection(ui));
+    // The shops' questions, as the game drew them: Quit and Buy, then how many to sell. B is the purple button's.
+    const auto sprite = [](float px, float py, int palette, int tile) {
+        ntr::ObjRect o;
+        o.x0 = px, o.y0 = py, o.x1 = px + 64, o.y1 = py + 32, o.palette = palette, o.a2 = uint16_t(tile);
+        return o;
+    };
+    int x = 16, y = 180;
+    const std::vector<ntr::ObjRect> list = {sprite(65, 157, 13, 0), sprite(129, 157, 13, 8)}, how_many = {sprite(131, 122, 5, 0x56), sprite(28, 122, 6, 0x56)};
+    CHECK(!shop_page_exit(19, list, x, y) && x == 16 && y == 180);  // (OK alone: the arrow)
+    CHECK(shop_page_exit(19, {sprite(130, 156, 13, 0), sprite(65, 156, 14, 8), sprite(1, 156, 14, 0)}, x, y) && x == 45 && y == 172);
+    CHECK(shop_page_exit(20, how_many, x, y) && x == 72 && y == 138);
+    CHECK(!shop_page_exit(19, how_many, x, y));
 }
 
 int main() {

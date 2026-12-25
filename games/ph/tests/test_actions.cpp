@@ -114,6 +114,27 @@ static void test_pointer() {
     CHECK(p.x() == 0.0f && p.y() == 0.0f);  // (kept on the screen)
 }
 
+// A page left by another button than the back arrow (a Quit, the arrow of a page under another).
+static void test_pointer_exit() {
+    // B's touch stays where it began, though the button goes at once.
+    Pointer p;
+    Pointer::Input in;
+    in.needed = true, in.pressed = in.held = ntr::KeyB, in.back_x = 178, in.back_y = 176;
+    Pointer::Touch t = p.step(in);
+    CHECK(t.on && t.is_ds && t.x == 178 && t.y == 176);
+    in = {}, in.needed = true;
+    t = p.step(in);
+    CHECK(t.on && t.x == 178 && t.y == 176);
+    for (int i = 0; i < 4; i++) t = p.step(in);
+    CHECK(!t.on);
+    in.pressed = ntr::KeyB, t = p.step(in);
+    CHECK(t.on && t.x == Pointer::kBackX && t.y == Pointer::kBackY);
+    in = {}, in.back_only = true, in.pressed = ntr::KeyB, in.back_x = 178, in.back_y = 176;  // (Virtual stylus Off)
+    Pointer off;
+    t = off.step(in);
+    CHECK(t.on && t.x == 178 && t.y == 176 && !off.shown());
+}
+
 // Select + Start (the program's menu): the game gets neither, and no Collection after; reset() forgets a Select.
 static void test_select_start() {
     Layout l;
@@ -321,6 +342,7 @@ int main() {
     test_select_start();
     test_pointer_item();
     test_pointer();
+    test_pointer_exit();
     test_pointer_widescreen();
     test_unmove_hud_and_touch();
     test_select_quick_tap();
