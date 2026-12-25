@@ -1689,7 +1689,7 @@ public:
             const bool look = buttons_on && s_.choice_select.load();
             // (Zelda's icons; the train lever's side; a block's arrows)
             const bool debug = st::pad_debug();
-            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free) || cutscene);
+            st::set_touch_objs((look && debug) || s_.zelda_ok.load() || train_on || (buttons_on && link_free) || cutscene || st::menus::ui_shop_page(touch_mode));
             const bool lr_ready = link_free && !train && (held & (ntr::KeyL | ntr::KeyR));
             const bool can = look && (link_free || game_bar) && !cutscene && !dialogue && !item && !lr_ready && !aiming &&
                              !seq_busy && !shop_.active && !flute_active;
@@ -1799,6 +1799,12 @@ public:
         const ntr::PointerWant want = ntr::keyboard_want(ntr::pointer_want(msig, gate, vstylus), pointer_on, buttons_on, vstylus,
                                                          st::menus::ui_back_arrow(touch_mode), st::menus::ui_collection(touch_mode));
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
+        if (st::menus::ui_shop_page(touch_mode)) {
+            std::vector<ntr::ObjRect> objs;
+            uint32_t oseq = 0;
+            st::touch_objs(1, objs, oseq);
+            st::menus::shop_page_exit(touch_mode, objs, pin.back_x, pin.back_y);  // (else the back arrow)
+        }
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && st::pad_debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",

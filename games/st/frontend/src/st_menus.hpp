@@ -15,9 +15,11 @@
 //   train: Save, Collection, Map, Rail Map, the close arrow, and the Menu button. (Route is not on the bar.)
 #pragma once
 
+#include <algorithm>
 #include <cstdint>
 #include <cstdlib>
 #include <string>
+#include <vector>
 
 #include "menu_select.hpp"
 #include "touch_seq.hpp"
@@ -58,6 +60,17 @@ constexpr int kUiRabbit = 17;  // catching a rabbit from the train: it hops abou
 constexpr bool ui_shop_page(int ui) { return ui == 14 || ui == 19 || ui == 20; }
 constexpr bool ui_collection(int ui) { return ui == 5 || ui == 12 || ui == 13 || ui_shop_page(ui); }  // (all but the maps)
 constexpr bool ui_back_arrow(int ui) { return ui == 2 || ui_collection(ui); }
+// A shop page's question - Quit or Buy, Later or Yes, how many to sell - has no arrow: B is its purple button, the left of
+// the two (the first, 64x32 piece of it; the green one is the same picture in another palette). False: none is up.
+inline bool shop_page_exit(int ui, const std::vector<ntr::ObjRect>& objs, int& x, int& y) {
+    const int tile = ui == 20 ? 0x56 : 0x00, purple = ui == 20 ? 6 : 14;
+    for (const ntr::ObjRect& o : objs) {
+        if (o.affine || o.w() != 64 || o.h() != 32 || o.palette != purple || (o.a2 & 0x3FF) != tile) continue;
+        x = std::clamp(int(o.x0) + 44, 0, 255), y = std::clamp(int(o.y0) + 16, 0, 191);
+        return true;
+    }
+    return false;
+}
 constexpr int kUiMenuBar = 6;  // the touch-screen UI (st::ui_mode) while a bar is open and at rest (-1: it slides)
 
 // A bar is on its way in: no UI is shown, and the next one is the bar (+ 8 of the UI's state; `state` is where the
