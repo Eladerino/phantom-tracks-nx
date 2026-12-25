@@ -1514,6 +1514,10 @@ public:
             held &= ~skip.keys, pressed &= ~skip.keys;
         }
         bool screen_b = false, screen_map = false;  // (B or the map key went down: the log's line, below)
+        // The number sign or a symbol door taking the pen (ph_assist.hpp; both only up in a scene the game plays).
+        const ph::assist::DrawSpot draw_spot =
+            !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && cutscene && !message
+                ? ph::assist::draw_spot([this](uint32_t a) { return rt_->peek32(a); }) : ph::assist::DrawSpot::None;
         // A picture on a wall, or the slate (ph_assist.hpp, WallPicture): B taps its back arrow, the map key its Map button.
         {
             std::vector<ntr::ObjRect> objs;
@@ -1526,6 +1530,7 @@ public:
             wi.map_key = (pressed & ntr::KeyDown) && ((held & ntr::KeySelect) || (!pad_play && picture));
             if ((picture || wall_picture_.active()) && s_.single_peek.exchange(false)) wi.map_key = true;
             wi.busy = message || touching;
+            wi.no_map = draw_spot == ph::assist::DrawSpot::Sign;
             wi.held = held, wi.pressed = pressed;
             screen_b = (pressed & ntr::KeyB) != 0, screen_map = wi.map_key;
             picture_out_ = wall_picture_.step(wi);
@@ -1585,10 +1590,10 @@ public:
             ph::padhooks::set_lock(lock_.on() ? &to : nullptr);
         }
         // The action prompt and the Mercay number sign's "Read" (ph_prompt.hpp, ph_mapobj.hpp): the USA release's
-        // addresses, so nothing on the Europe one. The number sign is read whatever the setting; its drawing panel
-        // (touch-screen mode 54) gets a guide while the controller's pointer is up.
+        // addresses, so nothing on the Europe one. The number sign is read whatever the setting; its drawing panel,
+        // a symbol door and the postman's slip get a guide while the controller's pointer is up.
         prompt_ = {};
-        draw_panel_ = false;
+        draw_panel_ = draw_spot == ph::assist::DrawSpot::Sign ? 2 : draw_spot == ph::assist::DrawSpot::Door ? 1 : 0;
         link_seen_ = false;
         if (!s_.europe) {
             const auto peek = [this](uint32_t a) { return rt_->peek32(a); };
@@ -1607,10 +1612,12 @@ public:
             } else {
                 chooser_.reset();
             }
-            draw_panel_ = rt_->peek32(ph::freecam::kGameMode) == 2 && rt_->peek32(ph::freecam::kUiMode) == 54;
         }
         const float stick_x = live ? float((overlay_input ? 0 : s_.pointer_stick_x.load())) / 1000.0f : 0.0f;
         const float stick_y = live ? float((overlay_input ? 0 : s_.pointer_stick_y.load())) / 1000.0f : 0.0f;
+        // The postman's slip (ph_assist.hpp): no page to turn there, a tap would be a dot on it.
+        const bool slip = !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && message &&
+                          ph::assist::letter_slip([this](uint32_t a) { return rt_->peek32(a); });
         {
             std::vector<ntr::ChoiceBox> answers;
             std::vector<ntr::ShopWare> wares;
@@ -1628,7 +1635,7 @@ public:
                 answers = ntr::find_answers(boxes, lines, int(top.size()), true);
                 // (A turns the page only with no pointer up: the pointer brought up by the right stick taps where
                 // it is - a shop's wares, a map - and its A is its own)
-                if ((cutscene || dialogue) && !pointer_.shown()) page = ntr::message_box(boxes), turn_page = true;
+                if ((cutscene || dialogue) && !pointer_.shown() && !slip) page = ntr::message_box(boxes), turn_page = true;
                 if (ph::padhooks::debug()) log_choices(boxes, lines, answers, f);
             } else {
                 last_choice_boxes_ = last_choice_lines_ = last_choice_answers_ = 0;
@@ -1672,7 +1679,11 @@ public:
         // ready or a block held, and during a touch sequence; nothing but a measured bar turns it on.
         // (the Virtual stylus setting, input_mode.hpp: may the right stick bring the pointer up on foot?)
         const ntr::VirtualStylusMode vstylus = ntr::virtual_stylus_mode(s_.virtual_stylus.load());
-        const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load());
+        const ph::assist::Sphere sphere_state =
+            !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2 && link_free
+                ? ph::assist::phantom_sphere([this](uint32_t a) { return rt_->peek32(a); }) : ph::assist::Sphere::None;
+        const bool sphere = sphere_state != ph::assist::Sphere::None && sphere_.by_hand(s_.auto_hourglass.load());
+        const bool field_stylus = ntr::field_needs_stylus(pad_play, s_.choice_select.load()) || sphere;
         const bool field_summon = ntr::pointer_policy(ntr::InputMode::Field, vstylus, field_stylus).allow_summon;
         bool menu_put_away = false;  // (the pointer goes this frame: the selector has the bar)
         {
@@ -1857,6 +1868,32 @@ public:
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::pointer_want(msig, gate, vstylus);
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only || (!pointer_on && ph::assist::back_arrow(touch_mode));  // (no pointer: keys alone)
+        // The postman's slip (ph_assist.hpp): the pointer is the pen, up at once whatever Virtual stylus says - there is
+        // no other way to sign with a controller, and none on without signing.
+        if (slip) {
+            pin.needed = pointer_on, pin.can_summon = pin.back_only = false;
+            pin.draw = pin.no_back = true, pin.draw_ready = slip_frames_ >= ph::assist::kSlipOpens, draw_panel_ = 1;
+            if (slip_frames_ == 0) pointer_.place(float(ph::assist::kSlipX), float(ph::assist::kSlipY));
+        } else if (draw_spot != ph::assist::DrawSpot::None) {
+            // A symbol door: the same. The number sign can be left (B, WallPicture's), so there the setting's Off holds.
+            pin.needed = pointer_on && (draw_spot == ph::assist::DrawSpot::Door || vstylus != ntr::VirtualStylusMode::Off);
+            pin.can_summon = pin.back_only = false;
+            pin.draw = pin.no_back = true;
+            if (draw_spot_was_ == ph::assist::DrawSpot::None)
+                pointer_.place(float(ph::assist::kDrawX), float(ph::assist::kDrawY));
+        } else if (ph::assist::draw_page(touch_mode)) {
+            pin.draw = true;
+        }
+        // (a Phantom Sphere: its guide too, before the pointer is up as well, where the right stick would bring it)
+        const bool sphere_icon = sphere && sphere_state == ph::assist::Sphere::Ready;
+        if (sphere) draw_panel_ = pointer_.shown() ? (sphere_icon ? 5 : 3) : want.can_summon && !free_cam_steer ? 4 : 0;
+        if (sphere_icon && !pointer_.shown())  // (on the sphere's icon as it comes up)
+            pointer_.place(float(ph::assist::kSphereX), float(ph::assist::kSphereY));
+        if (slip != (slip_frames_ > 0) && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: signature slip %s (frame %llu)\n", slip ? "up" : "gone", (unsigned long long)f);
+        if (draw_spot != draw_spot_was_ && ph::padhooks::debug())
+            std::fprintf(stderr, "pad: drawing spot %d (frame %llu)\n", int(draw_spot), (unsigned long long)f);
+        slip_frames_ = slip ? slip_frames_ + 1 : 0, draw_spot_was_ = draw_spot;
         const ntr::InputMode input_mode = ntr::classify_input_mode(msig);
         if (input_mode != last_input_mode_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: mode %s -> %s (virtual stylus %s, needed %d, summon %d, frame %llu)\n",
@@ -3748,16 +3785,25 @@ private:
                                         ph::prompt::verb_name(prompt_.verb),
                                         s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
             }
-            // The drawing panel (the Mercay number sign's; touch-screen mode 54) with the controller's pointer up:
+            // A page drawn on in a scene (the number sign, a symbol door, the postman's slip) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
-            if (draw_panel_ && s_.pointer_shown.load()) {
+            // (a Phantom Sphere: over the battle, and how to bring the pointer there)
+            if (draw_panel_ != 0 && (draw_panel_ == 4 || s_.pointer_shown.load())) {
                 const auto named = [](const std::string& key, const char* name) {  // (its icon, with Button icons)
                     return ntr::icons::starts_with_icon(key) ? key : std::string(name);
                 };
-                const std::string guide = "D-pad / stick: pen   " + named(hint_keys.act, "A") + " (hold): draw   " +
-                                          named(hint_keys.back, "B") + ": back";
-                const float size = 9 * ui, bw = size * ntr::icons::cells(guide) + 12 * ui, bh = size + 8 * ui;
-                const float x = v.bottom.x + std::max(0.0f, (v.bottom.w - bw) / 2), y = v.bottom.y + 4 * ui;
+                const std::string guide =
+                    draw_panel_ == 4   ? std::string("Right stick: pen, to draw an hourglass")
+                    : draw_panel_ == 5 ? named(hint_keys.act, "A") + ": tap the hourglass, to draw one"
+                                     : "D-pad / stick: pen   " + named(hint_keys.act, "A") + " (hold): draw" +
+                                           (draw_panel_ >= 2 ? "   " + named(hint_keys.back, "B") + ": back" : std::string());
+                // (readable on a handheld, and no wider than the touch screen - which a battle may show small, inside the picture)
+                const bool battle = draw_panel_ >= 3;
+                const float room = battle ? float(w) : v.bottom.w, tall = battle ? float(h) : v.bottom.h;
+                const float cells = ntr::icons::cells(guide);
+                const float size = std::min(std::max(9 * ui, tall * 0.027f), (room - 12 * ui) / cells);
+                const float bw = size * cells + 12 * ui, bh = size + 8 * ui;
+                const float x = v.bottom.x + (v.bottom.w - bw) / 2, y = v.bottom.y + 4 * ui;
                 gl_->fill({x, y, bw, bh}, 0xC0000000u);
                 gl_->text(x + 6 * ui, y + 4 * ui, size, guide, 0xFFFFFFFFu);
             }
@@ -4442,7 +4488,7 @@ private:
     bool lock_lt_ = false, lock_lt_was_ = false;  // LT is held for it; ... is down
     ph::prompt::Shown prompt_;      // ... shown this frame
     ntr::prompt::Bubble prompt_bubble_;
-    bool draw_panel_ = false;       // the drawing panel is up (the Mercay number sign's): its guide is shown
+    int draw_panel_ = 0;            // a page drawn on is up, its guide shown: 1, 2 with a way back; 3 to 5 a Phantom Sphere
     ph::assist::MapInTalk map_talk_;           // the map opened in a conversation: B or A closes it
     ph::assist::WallPicture wall_picture_;       // a picture on a wall, up close
     ph::assist::WallPicture::Out picture_out_;
@@ -4566,6 +4612,8 @@ private:
     bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)
     static constexpr int kSceneSettle = 20;  // frames Link is held with no scene before the pointer comes up by itself
     int scene_quiet_ = 0;                    // ... so far
+    int slip_frames_ = 0;                    // frames the postman's slip has been up (ph_assist.hpp, letter_slip)
+    ph::assist::DrawSpot draw_spot_was_ = ph::assist::DrawSpot::None;  // the number sign or a symbol door, last frame
     ph::pause::GameOver game_over_;          // Game Over is up: its buttons and questions are the pointer's
     bool scene_wait_ = false;                // a scene ended: the pointer waits for the D-pad or the stick
     ntr::InputMode last_input_mode_ = ntr::InputMode::Unmapped;
