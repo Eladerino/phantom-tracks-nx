@@ -1449,7 +1449,7 @@ void Window::draw_game_page(const View& view, const std::vector<Stop>& stops) {
         {"X / Y", keys({kDsX, kDsY})},
         {"L / R", keys({kDsL, kDsR}) + "  (shoulders on a pad)"},
         {"Start / Select", keys({kDsStart, kDsSelect})},
-        {"Touch screen", "Mouse; the right stick brings up a pointer"},
+        {"Touch screen", "Mouse; a controller gets a pointer where needed"},
         {sel == 0 ? "Blow, swap screen" : "Blow, Zelda, swap",
          key_label(b.blow_key) + (sel == 0 ? " key / R3; L3 swaps screens"
                                            : " / " + key_label(b.zelda_key) + " keys; R3 blows, L3 swaps")},
@@ -1959,7 +1959,7 @@ void Window::draw_controls_extra(const View& view, const std::vector<Stop>& stop
     const char* p_str = pl == ntr::PadLayout::Nintendo ? "Nintendo Pad" : (pl == ntr::PadLayout::Xbox ? "Xbox Pad" : "Custom Pad");
     const char* k_str = kl == ntr::KeyLayout::Default ? "Default Keys" : (kl == ntr::KeyLayout::Wasd ? "WASD Keys" : "Custom Keys");
     text(lx, y + 5.0f, "Controller mapping", kBody, kText);
-    text(lx, y + 24.0f, std::string(p_str) + "  ·  " + k_str + "  ·  Visual pad & key mapper", kSmall, kMuted);
+    text(lx, y + 24.0f, std::string(p_str) + "  ·  " + k_str + (view.vehicle_pages ? "  ·  On foot, train and boat (cannon)" : "  ·  Visual pad & key mapper"), kSmall, kMuted);
     for (size_t i = 0; i < stops.size(); i++) {
         if (stops[i].action != Action::OpenControllerMap) continue;
         const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
@@ -1984,6 +1984,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
     text(px, 62.0f,
          scope_name + "  ·  Click a button or binding, then press any gamepad button or key (Esc to cancel)",
          kNote, kMuted);
+    if (view.vehicle_pages && !vehicle)
+        text(px, 80.0f, "The cannon's Fire, the whistle and the rest: the Train and Boat pages, top right", kNote, kMuted);
 
     const ntr::VehicleSet vset = ntr::VehicleSet(std::max(0, controls_mode_ - 1));
     const ntr::VehicleBinds& vbinds = view.vehicle_binds[size_t(vset)];
@@ -2153,7 +2155,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         if (s.control_preset < 0) continue;
         const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
         if (s.control_preset == 4) {  // (a vehicle's page: its defaults)
-            const char* rl = vset == ntr::VehicleSet::Train ? "Reset train buttons" : "Reset ship buttons";
+            const char* rl = "Reset buttons and keys";
             round_rect(s.at, 6, hot ? kCardHover : kBg, 255);
             round_border(s.at, 6, hot ? accent : kBorder, 255);
             text(s.at.x + (s.at.w - text_width(rl, kSmall)) * 0.5f, s.at.y + 8.0f, rl, kSmall, hot ? kText : kMuted);

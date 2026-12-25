@@ -3773,7 +3773,7 @@ private:
         if (const float white = travel_.white(); white > 0)  // (fast travel: until the game's own white)
             gl_->fill({0, 0, float(w), float(h)}, uint32_t(white * 255.0f) << 24 | 0xFCFCFCu);  // (as white as the DS gets)
         if (quick_wheel_.is_open()) {
-            st::showcase::draw_wheel(*gl_, s_.adventure_art, showcase_uploaded_, quick_wheel_, quick_wheel_slots_, w, h);
+            st::showcase::draw_wheel(*gl_, s_.adventure_art, showcase_uploaded_, quick_wheel_, quick_wheel_slots_, w, h, hint_keys.menu);
             if (!wheel_shot_.empty()) {  // (a scripted run's picture of it: the window)
                 std::vector<uint32_t> px;
                 int sw = 0, sh = 0;
@@ -3784,7 +3784,7 @@ private:
         }
         if (s_.adventure_open.load())
             st::showcase::draw(*gl_, s_.adventure_art, showcase_uploaded_, showcase_, showcase_inv_, showcase_scene_, w,
-                               h);
+                               h, hint_keys.menu);
 #ifndef __ANDROID__
         if (menu_open) {
             // The slots' pictures, read again when a slot changed. (On a thread of its own, as the trophy icons below: this
@@ -4588,7 +4588,7 @@ std::string pad_text_name(SDL_Gamepad* pad, int button, bool icons) {
             case SDL_GAMEPAD_BUTTON_LABEL_TRIANGLE: return "Triangle";
             default: break;
         }
-    return ntr::pad_short(button);
+    return ntr::icons::shoulder_name(ntr::icons::pad_family(pad), button);
 }
 
 // A key's name, or its icon.
@@ -6886,13 +6886,13 @@ int main(int argc, char** argv) {
 #else
                 const bool pad_used = pad && settings.pad_mode != 2;
                 const bool icons = settings.button_icons;
-                hk.map = pad_used ? pad_text_name(pad, ntr::kPadLeftStick, icons) : key_text_name(SDL_SCANCODE_TAB, icons);
-                hk.hide = pad_used ? hk.map : key_text_name(SDL_SCANCODE_F6, icons);
-                hk.hide_hold = pad_used;  // (with a controller: "Hold: Show", L3 held)
+                hk.map = pad ? pad_text_name(pad, ntr::kPadLeftStick, icons) : key_text_name(SDL_SCANCODE_TAB, icons);
+                hk.hide = pad ? hk.map : key_text_name(SDL_SCANCODE_F6, icons);
+                hk.hide_hold = pad;  // (with a controller: "Hold: Show", L3 held)
                 ntr::icons::PlaceIcons pi;
-                if (pad_used && icons) {
-                    const auto of = [&](int ds) { return ntr::icons::button_icon(pad, settings.buttons.pad[size_t(ds)]); };
-                    pi = {ntr::icons::pad_icon(ntr::icons::pad_family(pad), ntr::icons::kStick), of(ntr::kDsL), of(ntr::kDsR),
+                if (pad_used) {
+                    const auto of = [&](int ds) { return pad_text_name(pad, settings.buttons.pad[size_t(ds)], icons); };
+                    pi = {icons ? ntr::icons::pad_icon(ntr::icons::pad_family(pad), ntr::icons::kStick) : "", of(ntr::kDsL), of(ntr::kDsR),
                           of(ntr::kDsA), of(ntr::kDsB), of(ntr::kDsY)};
                 }
                 hk.place = ntr::icons::place_hint(pad_used, icons, pi);
@@ -6900,6 +6900,20 @@ int main(int argc, char** argv) {
                 hk.zelda = key_text_name(settings.buttons.zelda_key, icons);
                 if (pad) hk.zelda += (hk.zelda.empty() ? "" : "/") + pad_text_name(pad, shared.zelda_lt.load() && has_stick(pad) ? ntr::kPadLeftTrigger : ntr::kPadUp, icons);
 #endif
+#ifdef __ANDROID__
+                const bool pad_names = pad, key_names = false;
+#else
+                const bool pad_names = pad, key_names = !pad;
+#endif
+                {  // (the Adventure menu's and the quick wheel's buttons, in Input mode Touch too: they work
+                   // there; a phone without a controller: the DS's letters)
+                    const auto set = [&](std::string& s, int ds) {
+                        std::string n = pad_names ? pad_text_name(pad, settings.buttons.pad[size_t(ds)], false)
+                                        : key_names ? key_text_name(settings.buttons.key[size_t(ds)], false) : "";
+                        if (!n.empty()) s = std::move(n);
+                    };
+                    set(hk.menu.a, ntr::kDsA), set(hk.menu.b, ntr::kDsB), set(hk.menu.l, ntr::kDsL), set(hk.menu.r, ntr::kDsR);
+                }
                 hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
                 hk.back = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["B"];
                 if (!(hk == hint_keys_shown)) {

@@ -1,4 +1,5 @@
 // Unit tests for ntr::QuickWheel (engine/frontend/src/quick_wheel.hpp).
+#include "menu_keys.hpp"
 #include "quick_wheel.hpp"
 
 #include <cmath>
@@ -227,9 +228,19 @@ void test_layout() {
         }
 }
 
+// The buttons' names in the wheel and the Adventure menu: the DS's letters, or the player's own controls.
+void test_menu_keys() {
+    const ntr::MenuKeys ds, keys{"X", "Z", "Q", "W"}, part{"Return", "", "LB", "RB"};
+    CHECK(ds.text("A") == "A" && ds.text("L R") == "L R" && ds.text("A: put in hand") == "A: put in hand");
+    CHECK(keys.text("A") == "X" && keys.text("B") == "Z" && keys.text("L R") == "Q W" && keys.text("R") == "W");
+    CHECK(keys.text("A: take it out,") == "X: take it out," && keys.text("and play this song.") == "and play this song.");
+    CHECK(keys.text("Bombs") == "Bombs" && keys.text("") == "" && part.text("A") == "Return" && part.text("B") == "B");
+}
+
 }  // namespace
 
 int main() {
+    test_menu_keys();
     test_pick_wedge();
     test_hold();
     test_tap_then_dpad();
