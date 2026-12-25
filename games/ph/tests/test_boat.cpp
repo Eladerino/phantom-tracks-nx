@@ -427,7 +427,57 @@ static void test_has_cannon() {
     }
 }
 
+// The view's stick held on while a button is pressed: the tap is one of its own, on a button that is there. The stylus is
+// up long enough before it (Route: until it has slid back) and two frames after it, as the game looks every other frame.
+static void test_tap_while_looking() {
+    for (int what = 0; what < 3; what++) {  // (Go, Jump, Route)
+        Boat b;
+        ntr::TouchSeq seq;
+        ntr::TouchPoint look;
+        ntr::VehicleIntent in;
+        in.cam_dx = 5;
+        int before = 0, after = 0, taps = 0, up = 0;
+        bool tapped = false, was_tap = false;
+        for (int i = 0; i < 60; i++) {
+            int x = 0, y = 0;
+            const bool tap = seq.step(x, y);
+            in.gear_step = what == 0 && i == 20 ? 1 : 0;
+            in.jump_pressed = what == 1 && i == 20, in.map_pressed = what == 2 && i == 20;
+            b.step(in, lever(tapped && what == 0), seq, look);
+            if (tap) {
+                if (!was_tap) taps++, before = up;
+                tapped = true, up = 0;
+            } else if (look.on) {
+                if (tapped && !after) after = up;
+                up = 0;
+            } else {
+                up++;
+            }
+            was_tap = tap;
+        }
+        CHECK(taps == 1 && before >= (what == 2 ? kRouteGap : kLookGap) && after >= 2);
+        CHECK(look.on);  // (and the view goes on)
+    }
+    // Route right after the view was let go: still not before the button is back.
+    Boat b;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    ntr::VehicleIntent in;
+    in.cam_dx = 5;
+    for (int i = 0; i < 20; i++) b.step(in, lever(true), seq, look);
+    in.cam_dx = 0;
+    int up = 0, x, y;
+    while (up < 30 && !seq.step(x, y)) {
+        in.map_pressed = up == 2;
+        b.step(in, lever(true), seq, look);
+        CHECK(!look.on);
+        up++;
+    }
+    CHECK(up >= kRouteGap && up < 14);
+}
+
 int main() {
+    test_tap_while_looking();
     test_control_at();
     test_left_handed();
     test_has_cannon();

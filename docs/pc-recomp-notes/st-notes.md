@@ -639,6 +639,8 @@ her picture: a tap 11 px below her feet still went to her.
   - The pull strength is `*(*(0x027E0478 + 0x58) + 0x33C)`, 0-8. Pulling to y 90 or lower gives 8 of 8; our old y 66
     gave 5, half a whistle.
 - **Route:** tap (15, 181). **Menu:** tap (225, 181).
+  - On the first ride, Alfonzo's lesson (scene t_tutorial), the game shows no Route button and a tap there does nothing.
+    While he talks the game stands: the stylus moves neither the switch nor the lever.
 - **Looking around:** a drag that starts at (128, 96). We move it by the right stick, 3 px a frame in x and 2 in y,
   clamped to x 40-210, y 30-150.
 
