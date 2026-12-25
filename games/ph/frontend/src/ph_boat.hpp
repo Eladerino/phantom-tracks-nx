@@ -90,6 +90,33 @@ bool has_cannon(const std::function<uint32_t(uint32_t)>& peek);
 constexpr int kSightEdge = ntr::kSafeEdge, kSightTop = ntr::kSafeTop;  // the safe box: x 16..239, y 12..191 (vehicle_input.hpp)
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
 
+// The newest ball from the ship's cannon among the game's actors (its id: they only grow), 0 with none, -1 not known (not
+// the USA release).
+int64_t newest_ball(const std::function<uint32_t(uint32_t)>& peek);
+
+// The crosshair can rest where the game takes no shot: on the water beside the ship itself (sailing, all of the screen's
+// lower part; how much depends on the view, 2026-12-24). A ball is there within 5 frames of a tap that was taken. With none, the
+// shot is tapped again higher up, straight above the crosshair, until the game takes it. Not while the cannon is
+// loading (a tap is lost for some 40 frames after a ball), and only for the crosshair of a stick or the keys: a finger
+// or the mouse shows the place itself.
+class ShotAgain {
+public:
+    static constexpr int kWait = 5;     // frames after the tap's end without a ball: not taken
+    static constexpr int kReload = 45;  // frames after a ball in which a tap may be lost to loading
+    static constexpr int kRows[3] = {122, 100, 80};  // where it is tried again (DS pixels; the last always fires)
+    // One frame. `shot`: tapped at (x, y) in this frame; `ball`: newest_ball; `tapping`: the tap is still to be made or
+    // down. True: tap (x, y) now.
+    bool step(bool shot, int& x, int& y, int64_t ball, bool tapping);
+    bool busy() const { return on_; }  // a shot is not answered yet: a new press is this one's
+    void cancel() { on_ = false; }
+
+private:
+    bool on_ = false;
+    int x_ = 0, y_ = 0, quiet_ = 0;
+    int64_t ball_ = 0;           // the newest ball when the shot was made
+    int since_ball_ = kReload;
+};
+
 constexpr int kCannonGame = 1;   // the Cannon Game's own sea (sea_minigame): the ship sails itself, no lever, no Route
 constexpr int kShipBattle = 50;  // the course of the fight with Bellum's Ghost Ship (boss_last2)
 // What the ship's controls are for this frame, from the course (ph_warp.hpp: 0 the sea) and the lever: the ship

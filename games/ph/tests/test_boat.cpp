@@ -433,6 +433,43 @@ static void test_shot_off_controls() {
         }
 }
 
+// A shot the game does not take (no ball after the tap) is tapped again higher, until a ball is there.
+static void test_shot_again() {
+    const auto play = [](ShotAgain& a, int y0, int takes_above, std::vector<int>& rows, int frames = 60) {
+        int64_t ball = 7;  // (an older ball still flying)
+        int x = 239, y = y0, due = y0 <= takes_above ? 5 : -1, down = 3;
+        a.step(true, x, y, ball, true);
+        rows = {y0};
+        for (int i = 1; i < frames; i++) {
+            if (down > 0) down--;
+            if (due > 0 && --due == 0) ball = 8;
+            x = y = -1;
+            if (a.step(false, x, y, ball, down > 0)) {
+                CHECK(x == 239 && down == 0);
+                rows.push_back(y), down = 3, due = y <= takes_above ? 5 : -1;
+            }
+        }
+        CHECK(!a.busy());
+    };
+    std::vector<int> rows;
+    { ShotAgain a; play(a, 164, 170, rows); CHECK(rows == std::vector<int>{164}); }  // (taken where it was)
+    { ShotAgain a; play(a, 164, 110, rows); CHECK((rows == std::vector<int>{164, 122, 100})); }
+    { ShotAgain a; play(a, 164, 0, rows); CHECK((rows == std::vector<int>{164, 122, 100, 80})); }  // (then left alone)
+    { ShotAgain a; play(a, 60, 0, rows); CHECK(rows == std::vector<int>{60}); }
+    ShotAgain a;
+    play(a, 164, 170, rows, 20);
+    int x = 239, y = 164;
+    a.step(true, x, y, 8, true);  // (loading: the tap may be lost, the place is not to blame)
+    CHECK(!a.busy());
+    for (int i = 0; i < ShotAgain::kReload; i++) CHECK(!a.step(false, x, y, 8, false));
+    a.step(true, x, y, -1, true);  // (not readable: never again)
+    CHECK(!a.busy());
+    a.step(true, x, y, 0, true);
+    CHECK(a.busy());
+    a.cancel();
+    CHECK(!a.busy());
+}
+
 static void test_control_at() {
     CHECK(control_at(kLeverX, kLeverGoY, true) && control_at(kLeverX, kLeverStopY, true));
     CHECK(!control_at(kLeverX, kLeverGoY, false));
@@ -515,6 +552,7 @@ int main() {
     test_tap_while_looking();
     test_control_at();
     test_shot_off_controls();
+    test_shot_again();
     test_left_handed();
     test_has_cannon();
     test_lever();

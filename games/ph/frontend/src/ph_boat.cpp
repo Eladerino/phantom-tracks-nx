@@ -1,4 +1,5 @@
 #include "ph_boat.hpp"
+#include "ph_prompt.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -147,6 +148,41 @@ ntr::VehicleMode mode(int course, const Readback& rb, int deck) {
     }
     if (course == kShipBattle || course == kCannonGame) return deck == 0 ? ntr::VehicleMode::None : ntr::VehicleMode::Boat;
     return course == 0 ? ntr::VehicleMode::Boat : ntr::VehicleMode::None;  // (not read: the sea is the ship's)
+}
+
+int64_t newest_ball(const std::function<uint32_t(uint32_t)>& peek) {
+    if (!release_addresses().usa) return -1;
+    const auto in_ram = [](uint32_t a) { return a >= 0x02000000 && a < 0x02400000; };
+    const uint32_t manager = peek(prompt::kActorManager);
+    if (!in_ram(manager)) return -1;
+    const uint32_t table = peek(manager + 0x10), count = std::min(peek(manager) & 0xFFFF, 512u);
+    if (!in_ram(table)) return -1;
+    int64_t newest = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint32_t actor = peek(table + 4 * i);
+        if (in_ram(actor) && peek(actor + 4) == 0x434E424Cu) newest = std::max(newest, int64_t(peek(actor + 8)));  // CNBL
+    }
+    return newest;
+}
+
+bool ShotAgain::step(bool shot, int& x, int& y, int64_t ball, bool tapping) {
+    since_ball_ = std::min(since_ball_ + 1, kReload);
+    if (shot) {
+        // (still loading: the tap may be lost for that, and says nothing of the place)
+        on_ = ball >= 0 && since_ball_ >= kReload;
+        x_ = x, y_ = y, quiet_ = 0, ball_ = ball;
+        return false;
+    }
+    if (!on_) return false;
+    if (ball != ball_ && ball > 0) return on_ = false, since_ball_ = 0, false;  // (taken)
+    if (tapping) return quiet_ = 0, false;
+    if (++quiet_ < kWait) return false;
+    for (const int row : kRows)
+        if (row < y_) {
+            x = x_, y = y_ = row, quiet_ = 0;
+            return true;
+        }
+    return on_ = false;
 }
 
 void Boat::reset() {
