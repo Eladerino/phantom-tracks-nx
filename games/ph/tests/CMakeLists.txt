@@ -64,6 +64,11 @@ add_executable(test_crest test_crest.cpp)
 target_include_directories(test_crest PRIVATE ${NTR_GAME_DIR}/frontend/src)
 add_test(NAME crest COMMAND test_crest)
 
+# The DS clock setting in the game's own time (frontend/src/ph_clock.hpp).
+add_executable(test_clock test_clock.cpp)
+target_include_directories(test_clock PRIVATE ${NTR_GAME_DIR}/frontend/src)
+add_test(NAME clock COMMAND test_clock)
+
 # A purchase the shopkeeper turned down: A taps the button that goes on (frontend/src/ph_shop.hpp).
 add_executable(test_shop test_shop.cpp)
 target_include_directories(test_shop PRIVATE ${NTR_GAME_DIR}/frontend/src)
