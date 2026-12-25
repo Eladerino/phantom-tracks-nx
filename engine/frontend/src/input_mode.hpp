@@ -161,10 +161,10 @@ inline PointerWant pointer_want(const InputModeSignals& s, const PointerGate& g,
 }
 
 // The same with no controller (the pointer not in use): the keyboard alone. On the Collection's pages, which only a touch
-// works, the pointer waits for the keyboard too - it is drawn once a direction is pressed (Pointer::visible), so a mouse
+// works, and at Game Over, the pointer waits for the keyboard too - it is drawn once a direction is pressed (Pointer::visible), so a mouse
 // player never sees it - unless Virtual stylus is Off. Elsewhere B alone taps the back arrow.
 // `buttons`: they play here (buttons_play: not on a phone, nor with Input mode Touch); `arrow`: the screen has a back arrow; `collection`: it is one of
-// the Collection's.
+// the Collection's, or Game Over.
 inline PointerWant keyboard_want(PointerWant w, bool pointer_on, bool buttons, VirtualStylusMode setting, bool arrow,
                                  bool collection) {
     if (pointer_on) return w;

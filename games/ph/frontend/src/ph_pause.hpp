@@ -62,14 +62,27 @@ inline bool game_over(const std::vector<ntr::ObjRect>& objs) {
 }
 
 // Game Over from its plates to its end: Save and Quit's questions after them ("Save your progress?", "End the game?")
-// come without the game's message flag, so nothing else brings up a way to answer them. Over once Link has hearts again
-// (Continue) or the scene is (the title). `hearts`: the quarter hearts he has now, negative when they cannot be read.
+// come without the game's message flag, so nothing else brings up a way to answer them. Not by Link's hearts: a sunk ship
+// ends the game with all of them left. All of it is one scene, over as an answer is taken (Continue, or the title), which
+// ends this too; so does another `course`. The plates are still drawn for some frames after: they count again only once
+// they have gone, or the scene Link comes back with would be taken for Game Over.
 struct GameOver {
     bool up = false;
-    bool step(bool cutscene, int hearts, const std::vector<ntr::ObjRect>& objs) {
-        up = cutscene && hearts <= 0 && ((up && hearts == 0) || game_over(objs));
+    bool step(bool cutscene, int course, const std::vector<ntr::ObjRect>& objs) {
+        const bool plates = game_over(objs);
+        if (!plates) seen_ = false;
+        if (up) {
+            up = cutscene && course == course_;
+        } else if (cutscene && plates && !seen_) {
+            up = seen_ = true, course_ = course;
+        }
         return up;
     }
+    bool ended() const { return !up && !seen_; }  // nothing to follow any more
+
+private:
+    bool seen_ = false;  // these plates have had their Game Over
+    int course_ = -1;
 };
 
 struct Button {

@@ -137,7 +137,8 @@ Where the touch screen has to be played, a pointer appears: sticks or D-pad move
 or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Controls, says when:
 
 - **Fallback** (the default): by itself, and only where the buttons cannot do the job: the title
-  and file select, Phantom Hourglass's pause and Game Over screens, maps and charts, notes and
+  and file select, Phantom Hourglass's pause screen, Game Over (with a keyboard alone too: the arrow keys, then
+  X), maps and charts, notes and
   puzzles, the Spirit Flute. On foot and in the menu bars the right stick summons it only with
   Button actions off (or a patched ROM, which turns them off) or Choices with D-pad off.
 - **Always:** the same, and pushing the right stick summons it anywhere but on the ship or train and

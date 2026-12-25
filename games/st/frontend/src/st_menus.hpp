@@ -71,6 +71,9 @@ inline bool shop_page_exit(int ui, const std::vector<ntr::ObjRect>& objs, int& x
     }
     return false;
 }
+// Game Over, its two plates and the questions after them, on foot and with the train destroyed: no conversation, though
+// the plates' words read as one on the train, and the train is not driven under it.
+constexpr int kUiGameOver = 4;
 constexpr int kUiMenuBar = 6;  // the touch-screen UI (st::ui_mode) while a bar is open and at rest (-1: it slides)
 
 // A bar is on its way in: no UI is shown, and the next one is the bar (+ 8 of the UI's state; `state` is where the

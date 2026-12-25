@@ -1377,21 +1377,25 @@ public:
         // in a cutscene; the choice selector has its messages and choices.
         // (on the train only a message's box counts, as wide as the screen nearly: not the train's own labels - and
         // only the touch screen's box: Zelda's banners on the top screen are warnings he drives under)
+        const bool game_over = touch_mode == st::menus::kUiGameOver;
+        bool plates = false;                     // (its two plates: the words on each are as wide as a message's)
         bool dialogue = false, talking = false;  // (talking: Link in his talk states, words shown or not)
         bool message_box = false;                // (a message's box on the touch screen, whatever Link's state)
         bool wordless = false;                   // (PlayerDemo 3 with no words up)
         if (!link_free) {
             bool text = false, message = false;
+            int wide = 0;
             for (int layer = 0; layer < 2; layer++) {
                 std::vector<st::TextBox> shown;
                 st::text_boxes(layer, shown);
-                for (const st::TextBox& b : shown) text = true, message |= layer == 1 && b.x1 - b.x0 >= 160.0f;
+                for (const st::TextBox& b : shown) text = true, wide += layer == 1 && b.x1 - b.x0 >= 160.0f;
             }
+            message = wide > 0, plates = game_over && wide >= 2;
             uint32_t vptr = 0;
             const int state = link_state(vptr);
             talking = (state == kDemo3 || state == kDemo4) && !map_open();
             // (the Collection's letters are text boxes too)
-            dialogue = text && (talking || (train && message)) && !map_open() && !st::menus::ui_back_arrow(touch_mode);
+            dialogue = text && (talking || (train && message)) && !map_open() && !st::menus::ui_back_arrow(touch_mode) && !game_over;
             message_box = message && !map_open();
             wordless = state == kDemo3 && !text && !train && !map_open();
         }
@@ -1421,7 +1425,7 @@ public:
         // Real states, as Phantom Hourglass's boat answers: driving, or map/conversation/cutscene/menu bar where the
         // picture is the stylus alone and no lever or cord gesture can be queued into the wrong screen.
         // (the Collection and its pages, no overlay of their own: kept while one slides to the next, -1)
-        if (touch_mode != -1) train_screen_ = train_on && st::menus::ui_back_arrow(touch_mode);
+        if (touch_mode != -1) train_screen_ = train_on && (st::menus::ui_back_arrow(touch_mode) || game_over);
         const bool train_driving = train_on && !train_map && !train_screen_ && !dialogue && !cutscene && !game_bar;
         const ntr::VehicleMode train_mode = !train_on ? ntr::VehicleMode::None
                                             : train_driving ? ntr::VehicleMode::Train : ntr::VehicleMode::Map;
@@ -1541,7 +1545,7 @@ public:
             hm.other_screen = game_bar || bar_opening || flute_active || item || st::menus::ui_back_arrow(touch_mode);
             const bool got_item = ntr::held_message(hm);
             if (buttons_on && s_.choice_select.load() && !flute_active &&
-                (conversation || (!train && !item && !map_open()))) {
+                (conversation || game_over || (!train && !item && !map_open()))) {
                 // (the answers: their own boxes - bubbles - or lines of one box beside the question's)
                 std::vector<st::TextBox> top, bottom, bottom_lines;
                 st::text_boxes(0, top);
@@ -1781,6 +1785,7 @@ public:
         const auto mode_peek = [this](uint32_t a) { return rt_->peek32(a); };
         ntr::InputModeSignals msig;
         msig.main_menu = st::game_mode_title(mode_peek) || st::game_mode_file_select(mode_peek);
+        msig.main_menu |= game_over && !choice_.active;  // (its questions are the choice selector's)
         msig.overlay_menu = s_.adventure_open.load();  // (the quick wheel too)
         msig.save_screen = save_flow_.active();
         msig.cutscene = cutscene;
@@ -1799,7 +1804,8 @@ public:
         gate.right_stick_taken = aiming || train;
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::keyboard_want(ntr::pointer_want(msig, gate, vstylus), pointer_on, buttons_on, vstylus,
-                                                         st::menus::ui_back_arrow(touch_mode), st::menus::ui_collection(touch_mode));
+                                                         st::menus::ui_back_arrow(touch_mode),
+                                                         st::menus::ui_collection(touch_mode) || plates);
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         if (st::menus::ui_shop_page(touch_mode)) {
             std::vector<ntr::ObjRect> objs;

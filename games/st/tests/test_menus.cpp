@@ -462,11 +462,11 @@ void shop_selector_wiring() {
 
 static void back_arrow_screens() {
     for (const int ui : {2, 5, 12, 13, 14, 19, 20}) CHECK(ui_back_arrow(ui));
-    for (const int ui : {-2, -1, 0, 1, 3, kUiMenuBar, kUiRabbit}) CHECK(!ui_back_arrow(ui));
+    for (const int ui : {-2, -1, 0, 1, 3, kUiGameOver, kUiMenuBar, kUiRabbit}) CHECK(!ui_back_arrow(ui));
     for (const int ui : {5, 12, 13, 14, 19, 20}) CHECK(ui_collection(ui));  // (the letters, the stamp book, the train's parts, the shops')
     for (const int ui : {14, 19, 20}) CHECK(ui_shop_page(ui));  // (Alfonzo's cars, Linebeck's, the treasure he buys)
     for (const int ui : {-1, 1, 2, 5, 12, 13, kUiMenuBar, kUiRabbit}) CHECK(!ui_shop_page(ui));
-    for (const int ui : {-1, 0, 1, 2, kUiMenuBar, kUiRabbit}) CHECK(!ui_collection(ui));
+    for (const int ui : {-1, 0, 1, 2, kUiGameOver, kUiMenuBar, kUiRabbit}) CHECK(!ui_collection(ui));
     // The shops' questions, as the game drew them: Quit and Buy, then how many to sell. B is the purple button's.
     const auto sprite = [](float px, float py, int palette, int tile) {
         ntr::ObjRect o;
