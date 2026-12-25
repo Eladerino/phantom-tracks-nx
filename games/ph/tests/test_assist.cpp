@@ -237,7 +237,7 @@ static void test_talk_page() {
         TalkPage p;
         CHECK(!p.step(true, 26, none, false) && p.step(true, 26, yard, false) && p.step(true, 26, none, false));
         CHECK(p.step(true, 21, none, false) && p.step(true, 26, none, false));
-        CHECK(!p.step(true, 27, none, false) && !p.step(true, 26, shop, false));
+        CHECK(p.step(true, 27, none, false) && p.step(true, 28, none, false) && !p.step(true, 1, none, false) && !p.step(true, 26, shop, false));  // (fading out, still the page)
         CHECK(p.step(true, 26, yard, false) && !p.step(true, 26, shop, true) && !p.step(true, 26, shop, false));
     }
     int x = 16, y = 180;

@@ -162,7 +162,8 @@ constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || mod
 // pointer, though the talk goes on all the while; what looks like answers there (the Teller's two tabs) is tapped, too.
 // A shop holds the same touch screen up (26) while its wares are chosen from and one is held up, and there the choice and
 // shop selectors have the buttons. So 26 is a page only by what is on it: the shipyard's red back arrow in the corner,
-// or the Teller's two tabs at the top (there before his buttons) or buttons at the bottom, and no ware in the room (`wares`: ph::padhooks::shop_wares).
+// or the Teller's two tabs at the top (there before his buttons) or buttons at the bottom, and no ware in the room
+// (`wares`: ph::padhooks::shop_wares).
 constexpr uint32_t kTalkScreen = 26;
 inline bool talk_screen_page(const std::vector<ntr::ObjRect>& objs) {
     constexpr int kRedArrow = 8, kButtons = 2, kTab = 3;  // (the palettes; the tab in front has the buttons')
@@ -181,6 +182,7 @@ public:
     bool step(bool talk, uint32_t mode, const std::vector<ntr::ObjRect>& objs, bool wares) {
         if (!talk || wares) on_ = false;
         else if (collection_screen(mode)) on_ = true;
+        else if (mode == kTalkScreen + 1 || mode == kTalkScreen + 2) return on_;  // (fading out: a page to its end)
         else if (mode != kTalkScreen) on_ = false;
         else on_ = on_ || talk_screen_page(objs);
         return on_;
