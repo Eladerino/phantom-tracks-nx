@@ -1000,6 +1000,33 @@ struct MenuLayoutTest {
                          m.pad_hints ? "gamepad" : "keyboard");
     }
 
+    // The mouse on Continue: a click on it asks, and Cancel or a click beside the question loads nothing.
+    static void continue_by_mouse() {
+        for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+            MenuState s = full_state(game);
+            s.resume_time = "12-11 18:00";
+            Menu m;
+            m.open = true;
+            m.tab = int(MenuTab::Game);
+            m.reset();
+            const int w = 1280, h = 720;
+            const auto click = [&](const Rect& r) { return m.click(r.x + r.w / 2, r.y + r.h / 2, w, h, 1, s); };
+            const auto load = [&] {
+                const Menu::Geometry g = m.geometry(s, w, h);
+                for (size_t i = 0; i < g.rows_data.size(); i++)
+                    if (g.rows_data[i].id == kRowContinue) return click(g.boxes[i].band);
+                return MenuResult::Quit;
+            };
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[0]) == MenuResult::None && m.modal == -1 && m.open);
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(m.click(2, 2, w, h, 1, s) == MenuResult::None && m.modal == -1);
+            m.open = true;
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::Continue);
+        }
+    }
+
     // A stepper with a mouse, both games: only the large arrows pick and only the verb acts; the label, value,
     // gaps and the rest of the band are inert, and a story save's Load asks first with Cancel chosen.
     static void stepper_clicks() {
@@ -1261,6 +1288,7 @@ int main(int argc, char** argv) {
     repeat();
     mouse();
     MenuLayoutTest::run();
+    MenuLayoutTest::continue_by_mouse();
     fuzz();
     button_words();
     crisp_letters();

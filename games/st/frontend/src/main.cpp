@@ -6448,7 +6448,9 @@ int main(int argc, char** argv) {
                         if (k != SDL_SCANCODE_UNKNOWN) {
                             ntr::MenuState ms = menu_state();
                             menu_done(ms, menu.key(k, ms));
-                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), menu_hold_back |= ntr::KeyStart;
+                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks();
+                            // (the button that closed it is not also the game's, until it is let go)
+                            if (!menu.open) menu_hold_back |= pad_button_bit(settings.buttons, b);
                         }
                         break;
                     }
@@ -6585,6 +6587,8 @@ int main(int argc, char** argv) {
                     if (menu.open) {  // the menu has the keyboard
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.key(k, ms));
+                        // (the key that closed it is not also the game's: Enter on Load is Start, the Adventure menu)
+                        if (!menu.open) map_hold_back |= key_bit(settings.buttons, k);
                         break;
                     }
                     // (Esc over the port's own menu: back, as B, the game thread's to take; F1 still opens this one)

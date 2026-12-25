@@ -124,10 +124,11 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     // (the DS lid's action: some puzzles need it and no controller button does it, so it is here, where it is found)
     out.push_back(action(kRowLid, "game.lid", tr("Close the DS", "Cerrar la DS"), tr("Close", "Cerrar"),
                          ph ? tr("Back to the game with the DS shut for a moment and opened again. Some puzzles need "
-                                 "it: the Temple of the Ocean King's sun crest, with the Southwestern Sea Chart open.",
+                                 "it. The Temple of the Ocean King's sun crest: check the crest, open the Southwestern "
+                                 "Sea Chart from there, then close the DS.",
                                  "Vuelve al juego con la DS cerrada un instante y abierta de nuevo. Algunos acertijos "
-                                 "lo necesitan: el emblema del sol del Templo del Rey del Mar, con la carta náutica del "
-                                 "suroeste abierta.")
+                                 "lo necesitan. El emblema del sol del Templo del Rey del Mar: examina el emblema, abre "
+                                 "desde ahí la carta náutica del suroeste y cierra la DS.")
                             : tr("Back to the game with the DS shut for a moment and opened again, which puts it to "
                                  "sleep and wakes it.",
                                  "Vuelve al juego con la DS cerrada un instante y abierta de nuevo, lo que la suspende "
