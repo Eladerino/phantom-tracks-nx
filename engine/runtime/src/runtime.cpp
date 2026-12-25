@@ -1513,6 +1513,12 @@ void RuntimeImpl::release_touch() { touch_x_ = touch_y_ = -1; }
 // that keeps the screens of the moment before until the game writes POWCNT1 again)
 bool RuntimeImpl::screen_swap() const { return nds && (nds->PowerControl9 & 0x8000) != 0; }
 
+uint16_t RuntimeImpl::video16(uint32_t a) const {
+    const bool regs = (a & ~0x1000u) - 0x04000000u < 0x70u;
+    if (!nds || !(regs || (a >= 0x05000000u && a < 0x08000000u))) return 0;
+    return nds->ARM9Read16(a & ~1u);
+}
+
 uint32_t RuntimeImpl::peek32(uint32_t a) const {
     const size_t page = a >> 12;
     if (page >= read_pages_.size() || !read_pages_[page]) return 0;

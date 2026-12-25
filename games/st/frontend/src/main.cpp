@@ -1114,6 +1114,8 @@ public:
         const uint64_t f = ++frames_;
         last_ = frame;
         have_last_ = true;
+        if (rt_)  // (the software renderer does not say which screen engine A was drawn on)
+            st::hd_text_frame([this](uint32_t a) { return rt_->video16(a); }, frame, frame.top ? rt_->screen_swap() : frame.wide_layer == 0);
         if (frame.top && frame.bottom) {
             std::lock_guard<std::mutex> lock(s_.frame_mutex);
             std::memcpy(s_.frame.data(), frame.top, sizeof(uint32_t) * kW * kH);
@@ -3075,6 +3077,7 @@ private:
         const fs::path file = ntr::dev::new_dev_state(s_.dev_state_dir, std::time(nullptr), info);
         if (file.empty() || !write_file_atomic(file, state)) return s_.say("Could not write the dev state");
         if (!thumb_.empty()) ntr::write_png(fs::path(file).replace_extension(".png").string(), thumb_.data(), kW, kH * 2);
+        write_file_atomic(fs::path(file).replace_extension(".hdtext"), st::hd_text_save());  // (as beside a slot)
         ntr::dev::write_dev_state_info(file, info);
         ntr::dev::prune_quick_states(s_.dev_state_dir);
         s_.dev_states = int(ntr::dev::list_dev_states(s_.dev_state_dir).size());

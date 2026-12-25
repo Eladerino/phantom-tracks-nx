@@ -76,6 +76,11 @@ add_executable(test_hd_layout ${NTR_ENGINE_DIR}/tests/test_hd_layout.cpp)
 target_include_directories(test_hd_layout PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME hd_layout COMMAND test_hd_layout)
 
+# HD letters behind the game's sprites (frontend/src/hd_cover.hpp, header only): a list's rows past its edge.
+add_executable(test_hd_cover ${NTR_ENGINE_DIR}/tests/test_hd_cover.cpp)
+target_include_directories(test_hd_cover PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME hd_cover COMMAND test_hd_cover)
+
 # The fast cores the game thread keeps to on a phone (frontend/src/fast_cores.hpp).
 add_executable(test_fast_cores ${NTR_ENGINE_DIR}/tests/test_fast_cores.cpp)
 target_include_directories(test_fast_cores PRIVATE ${NTR_ENGINE_DIR}/frontend/src)

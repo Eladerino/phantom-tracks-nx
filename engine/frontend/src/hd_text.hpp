@@ -28,6 +28,8 @@ struct HdGlyph {
     // The DS drew this letter itself (HD text off when it was written), recorded only so Top text on touch can show
     // it as a subtitle: never lettered over the screen it is already in.
     bool ds_drawn = false;
+    // The rows of the screen (DS pixels) it is drawn in: less than all where a sprite covers it (hd_cover.hpp).
+    float clip_y0 = -1000.0f, clip_y1 = 1000.0f;
 };
 
 // A text canvas shown on a DS screen (DS pixels, x1/y1 past it), whether or not any letters are in it yet:

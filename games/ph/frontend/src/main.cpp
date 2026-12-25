@@ -1132,6 +1132,8 @@ public:
         if (rt_ && !s_.sandboxed.load()) s_.achievements.tick(*rt_, SDL_GetTicks());  // (not on the dev save)
         last_ = frame;
         have_last_ = true;
+        if (rt_)  // (the software renderer does not say which screen engine A was drawn on)
+            ph::hd_text_frame([this](uint32_t a) { return rt_->video16(a); }, frame, frame.top ? rt_->screen_swap() : frame.wide_layer == 0);
         if (frame.top && frame.bottom) {
             std::lock_guard<std::mutex> lock(s_.frame_mutex);
             std::memcpy(s_.frame.data(), frame.top, sizeof(uint32_t) * kW * kH);
@@ -2744,7 +2746,7 @@ public:
         if (frames_ > kResumeStaleFrames && !resume_cleared_ && !s_.sandboxed.load()) {  // (the player's saves only)
             resume_cleared_ = true;
             std::error_code ec;
-            for (const char* ext : {"state", "png", "txt"}) fs::remove(slot_file(s_.state_dir, kResumeSlot, ext), ec);
+            for (const char* ext : {"state", "png", "txt", "hdtext"}) fs::remove(slot_file(s_.state_dir, kResumeSlot, ext), ec);
             ntr::continue_capture::clear(s_.state_dir);  // (its continue picture with it)
             s_.states_version++;
         }
@@ -2777,6 +2779,8 @@ public:
         if (!write_file_atomic(slot_file(s_.state_dir, slot, "state"), state))
             return s_.say("Could not write slot " + std::to_string(slot));
         if (!thumb_.empty()) ntr::write_png(slot_file(s_.state_dir, slot, "png").string(), thumb_.data(), kW, kH * 2);
+        // The HD text shown in its boxes (never drawn into the DS's memory: ph_text.hpp), beside the state.
+        write_file_atomic(slot_file(s_.state_dir, slot, "hdtext"), ph::hd_text_save());
         const std::time_t now = std::time(nullptr);
         char when[32] = "saved";
         if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof when, "%m-%d %H:%M", t);
@@ -2810,8 +2814,10 @@ public:
             sphere_.reset();
             cannon_shown_ = false, s_.cannon_active = false;
             on_boat_ = boat_going_ = sea_a_held_ = false;
+            if (!load_hd_text_.empty()) ph::hd_text_restore(load_hd_text_);
         }
         if (ok && clock_live_) set_game_clock();  // (the state's own time is that of when it was taken)
+        load_hd_text_.clear();
         if (ok) s_.achievements.on_state_loaded();
         std::string why = error;
 #ifdef PH_PC_SETUP
@@ -2861,7 +2867,8 @@ private:
     void write_autosave(int slot, std::function<std::vector<uint8_t>()> pack) {
         if (autosave_writer_.joinable()) autosave_writer_.join();  // (the last one's, done: autosave_writing_)
         autosave_writing_ = true;
-        autosave_writer_ = std::thread([this, slot, dir = s_.state_dir, pack = std::move(pack), thumb = thumb_] {
+        autosave_writer_ = std::thread([this, slot, dir = s_.state_dir, pack = std::move(pack), thumb = thumb_,
+                                        hd = ph::hd_text_save()] {
             struct Done {
                 std::atomic<bool>& writing;
                 ~Done() { writing = false; }
@@ -2869,6 +2876,7 @@ private:
             const std::vector<uint8_t> state = pack();
             if (!write_file_atomic(slot_file(dir, slot, "state"), state)) return s_.say("Could not write the autosave");
             if (!thumb.empty()) ntr::write_png(slot_file(dir, slot, "png").string(), thumb.data(), kW, kH * 2);
+            write_file_atomic(slot_file(dir, slot, "hdtext"), hd);
             const std::time_t now = std::time(nullptr);
             char when[32] = "saved";
             if (const std::tm* t = std::localtime(&now)) std::strftime(when, sizeof when, "%m-%d %H:%M", t);
@@ -3088,6 +3096,7 @@ private:
                                               : "Slot " + std::to_string(slot) + " is empty");
         if (!state_fits(data)) return;
         load_slot_ = slot;
+        load_hd_text_ = read_file(slot_file(s_.state_dir, slot, "hdtext"));  // (none for a state from before this)
         std::fprintf(stderr, "state: loading slot %d (%zu KB)\n", slot, data.size() / 1024);
         auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
@@ -3103,6 +3112,7 @@ private:
         const fs::path file = ntr::dev::new_dev_state(s_.dev_state_dir, std::time(nullptr), info);
         if (file.empty() || !write_file_atomic(file, state)) return s_.say("Could not write the dev state");
         if (!thumb_.empty()) ntr::write_png(fs::path(file).replace_extension(".png").string(), thumb_.data(), kW, kH * 2);
+        write_file_atomic(fs::path(file).replace_extension(".hdtext"), ph::hd_text_save());  // (as beside a slot)
         ntr::dev::write_dev_state_info(file, info);
         ntr::dev::prune_quick_states(s_.dev_state_dir);
         s_.dev_states = int(ntr::dev::list_dev_states(s_.dev_state_dir).size());
@@ -3119,7 +3129,7 @@ private:
         s_.say(boxed ? "No dev state taken in the dev sandbox yet" : "No dev state taken on your own save yet", 4000);
     }
 
-    // A developer test state (teststates/, or --load-state): any file, not a slot.
+    // A developer test state (teststates/, or --load-state): any file, not a slot (with its HD text, if beside it).
     void start_load_test(const fs::path& file) {
         std::vector<uint8_t> data = read_file(file);
         // (a dev state from the menu's list or a quick load comes this way too: said as a dev state, not a test state)
@@ -3130,6 +3140,8 @@ private:
         load_slot_ = kTestSlot;
         test_name_ = file.stem().string();
         test_is_dev_ = dev_file;
+        fs::path hd = file;
+        load_hd_text_ = read_file(hd.replace_extension(".hdtext"));
         std::fprintf(stderr, "state: loading test state %s (%zu KB)\n", file.string().c_str(), data.size() / 1024);
         auto_settle_.loaded();
         rt_->request_load_state(std::move(data));
@@ -4488,6 +4500,7 @@ private:
     int save_slot_ = 0, load_slot_ = 0;  // a save or load under way
     bool continue_ = false, resume_ = false;  // (set_resume)
     int start_slot_ = 0;                     // (set_start_slot)
+    std::vector<uint8_t> load_hd_text_;  // the HD text saved beside the state being loaded (ph_text.hpp)
     bool resume_cleared_ = false;  // the resume state was deleted as older than a cartridge save
     bool resume_pending_ = false;  // the resume state was asked for while another state was being saved
     std::vector<uint32_t> thumb_;        // the picture of the state being saved
