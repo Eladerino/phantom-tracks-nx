@@ -104,16 +104,18 @@ public:
     static constexpr int kWait = 5;     // frames after the tap's end without a ball: not taken
     static constexpr int kReload = 45;  // frames after a ball in which a tap may be lost to loading
     static constexpr int kRows[3] = {122, 100, 80};  // where it is tried again (DS pixels; the last always fires)
-    // One frame. `shot`: tapped at (x, y) in this frame; `ball`: newest_ball; `tapping`: the tap is still to be made or
-    // down. True: tap (x, y) now.
+    // One frame. `shot`: tapped at (x, y) in this frame; `ball`: newest_ball (looked at only on a shot and while
+    // watching); `tapping`: the tap is still to be made or down. True: tap (x, y) now.
     bool step(bool shot, int& x, int& y, int64_t ball, bool tapping);
+    bool watching() const { return watch_ > 0; }  // a while after every shot: also one made while loading may fire
     bool busy() const { return on_; }  // a shot is not answered yet: a new press is this one's
     void cancel() { on_ = false; }
 
 private:
     bool on_ = false;
     int x_ = 0, y_ = 0, quiet_ = 0;
-    int64_t ball_ = 0;           // the newest ball when the shot was made
+    int64_t ball_ = 0;           // the newest ball so far
+    int watch_ = 0;
     int since_ball_ = kReload;
 };
 

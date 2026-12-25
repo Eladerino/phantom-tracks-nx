@@ -2104,7 +2104,7 @@ public:
                                   cout.source != ntr::CannonSource::Touch;
                 if (in.jump_pressed || in.map_pressed || in.throttle >= 0 || in.gear_step || (boat_.fired() && !shot)) again_.cancel();
                 int sx = int(in.aim_x), sy = int(in.aim_y);
-                const int64_t ball = shot || again_.busy() ? ph::boat::newest_ball([this](uint32_t a) { return rt_->peek32(a); }) : 0;
+                const int64_t ball = shot || again_.watching() ? ph::boat::newest_ball([this](uint32_t a) { return rt_->peek32(a); }) : 0;
                 if (again_.step(shot, sx, sy, ball, seq_.busy())) {
                     ntr::shot_clear_of(float(lx), float(ly), [&](int x, int y) {
                         return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);

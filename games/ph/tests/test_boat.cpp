@@ -462,6 +462,19 @@ static void test_shot_again() {
     a.step(true, x, y, 8, true);  // (loading: the tap may be lost, the place is not to blame)
     CHECK(!a.busy());
     for (int i = 0; i < ShotAgain::kReload; i++) CHECK(!a.step(false, x, y, 8, false));
+    a.step(true, x, y, 8, true);  // (A mashed: the ball of a press made while loading counts too)
+    for (int i = 1; i < 6; i++) a.step(false, x, y, i < 5 ? 8 : 9, false);
+    CHECK(!a.busy() && a.watching());
+    a.step(true, x, y, 9, true);
+    for (int i = 0; i < 4; i++) a.step(false, x, y, 9, false);
+    CHECK(!a.busy());
+    for (int i = 0; i < 38; i++) a.step(false, x, y, 9, false);
+    a.step(true, x, y, 9, true);  // (still loading)
+    a.step(false, x, y, 10, false);
+    a.step(true, x, y, 10, true);
+    CHECK(!a.busy());
+    for (int i = 0; i < 2 * ShotAgain::kReload; i++) CHECK(!a.step(false, x, y, 0, false));
+    CHECK(!a.watching());
     a.step(true, x, y, -1, true);  // (not readable: never again)
     CHECK(!a.busy());
     a.step(true, x, y, 0, true);

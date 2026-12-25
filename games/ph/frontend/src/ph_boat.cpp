@@ -167,14 +167,19 @@ int64_t newest_ball(const std::function<uint32_t(uint32_t)>& peek) {
 
 bool ShotAgain::step(bool shot, int& x, int& y, int64_t ball, bool tapping) {
     since_ball_ = std::min(since_ball_ + 1, kReload);
+    if (watch_ > 0) {
+        watch_--;
+        if (ball_ >= 0 && ball > ball_) on_ = false, since_ball_ = 0, ball_ = ball;  // (taken)
+    }
     if (shot) {
+        if (watch_ == 0 || ball_ < 0) ball_ = ball;
+        watch_ = kReload;
         // (still loading: the tap may be lost for that, and says nothing of the place)
         on_ = ball >= 0 && since_ball_ >= kReload;
-        x_ = x, y_ = y, quiet_ = 0, ball_ = ball;
+        x_ = x, y_ = y, quiet_ = 0;
         return false;
     }
     if (!on_) return false;
-    if (ball != ball_ && ball > 0) return on_ = false, since_ball_ = 0, false;  // (taken)
     if (tapping) return quiet_ = 0, false;
     if (++quiet_ < kWait) return false;
     for (const int row : kRows)
