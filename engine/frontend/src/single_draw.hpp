@@ -240,6 +240,7 @@ public:
                 mc_[k] = LayerJob{e, content, false, false, true};
             }
             mobj_ = LayerJob{engine_of_screen(1, f.wide_layer), LayerJob::OBJ, false, false, true};
+            photo_ = !ph && menu_ok_ && lone_picture(f, mb_[0].engine);
             if (menu_ok_)
                 for (const LayerJob& j : {a2d_, mb_[0], mb_[1], mc_[0], mc_[1], mobj_}) wants.add(j);
         }
@@ -281,8 +282,11 @@ public:
                                   coverage_pct(px[2], w[2], 4) >= 95;
                 board_seen_.frame(seen);
                 if (seen) {
-                    copy_ds256(px[1], w[1], mb_px_[0]), copy_ds256(px[2], w[2], mb_px_[1]);
-                    copy_ds256(px[3], w[3], mc_px_[0]), copy_ds256(px[4], w[4], mc_px_[1]);
+                    copy_ds256(px[2], w[2], mb_px_[1]), copy_ds256(px[4], w[4], mc_px_[1]);
+                    // (a letter's photo is no wallpaper: whole in the top screen's place, on the board as it was)
+                    copy_ds256(px[photo_ ? 1 : 3], w[photo_ ? 1 : 3], mc_px_[0]);
+                    if (!photo_) copy_ds256(px[1], w[1], mb_px_[0]);
+                    else if (mb_px_[0].empty()) mb_px_[0] = mb_px_[1];
                     copy_ds256(px[5], w[5], obj_px_);
                     board_dirty_ = true;
                 }
@@ -429,6 +433,7 @@ private:
     std::vector<uint8_t> mask_;
     CornerPiece corner_[2];
     bool board_dirty_ = false, logo_ok_ = false;
+    bool photo_ = false;  // the top screen is a letter's photo (lone_picture)
     int built_w_ = 0, built_h_ = 0, logo_[4] = {};
     CutScreen fs_top_;
 };

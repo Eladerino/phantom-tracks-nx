@@ -38,6 +38,14 @@ inline int backdrop_bg(const Frame& f, int engine) {
     }
     return best;
 }
+// Spirit Tracks: a screen that is one picture and no menu page (the photo that comes with a letter): a single background,
+// and not 3, where every menu page has its wallpaper.
+inline bool lone_picture(const Frame& f, int engine) {
+    int on = 0;
+    for (int bg = 0; bg < 4; bg++) on += bg_on(f, engine, bg) && !(bg == 0 && engine_has_3d(f, engine));
+    return on == 1 && backdrop_bg(f, engine) != 3;
+}
+
 // MASTER_BRIGHT as a colour factor (the layer jobs are made before the screens' fade): 1 none, 0 faded out. `white`
 // says which way (brightness up fades to white).
 inline float master_fade(const Frame& f, int engine, bool* white = nullptr) {

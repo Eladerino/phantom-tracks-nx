@@ -154,6 +154,7 @@ private:
 // Collection, the chart of the seas. B taps it at once there, even just after a conversation, when the pointer still waits
 // for the stick.
 constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || (mode >= 19 && mode <= 21) || mode == 44; }
+constexpr bool collection_screen(uint32_t mode) { return mode >= 19 && mode <= 21; }  // (of those: the Collection's pages)
 
 // The postman's delivery slip, signed by hand: a field to write in, OK and Rewrite, on the touch screen. The game holds it
 // up as a message box in the middle of the postman's talk, so the pointer stayed away as in any conversation, and A, which

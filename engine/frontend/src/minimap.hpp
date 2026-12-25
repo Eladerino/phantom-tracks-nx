@@ -281,6 +281,22 @@ private:
 };
 
 
+// The hidden screen faded out by the game for a while (Spirit Tracks with a letter open): the minimap would be a black
+// box over what is read, so it is not drawn. Not for a scene change's short fade, where it would only blink.
+class BlankScreen {
+public:
+    static constexpr int kFrames = 8;
+    // One frame drawn; `fade`: the screen's brightness (0 black); `count`: a new game frame. True: leave it out.
+    bool frame(float fade, bool count) {
+        if (fade > 0.0f) black_ = 0;
+        else if (count && black_ < kFrames) black_++;
+        return black_ >= kFrames;
+    }
+
+private:
+    int black_ = 0;
+};
+
 // How far a text box lifts the minimap (0, or up: negative), frame by frame. A box closes a few frames after its text is
 // known to be gone, so the minimap stays up a little longer and does not come down over the last words.
 class TextLift {

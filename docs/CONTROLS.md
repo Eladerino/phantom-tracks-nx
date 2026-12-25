@@ -151,7 +151,8 @@ The setting is only about the controller's pointer: a finger and the mouse are a
 
 - **Auto** (the default) is right for keyboard, controller and touch. On a PC the keys alone play conversation choices,
   shops, the menu bars and Spirit Tracks' held blocks, as a controller does. The pointer comes only with a controller
-  connected. A phone with no controller is played by touch.
+  connected, and on the Collection's pages (letters, stamps, treasure, spirits) once a direction key is pressed: A
+  opens, B goes back. A phone with no controller is played by touch.
 - **Controller:** the same, and the pointer is there with no controller connected too.
 - **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
   Hourglass's fishing: those are touched or clicked.
