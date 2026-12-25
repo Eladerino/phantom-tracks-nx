@@ -286,6 +286,7 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetAutoHourglass(prefs.getBoolean("auto_hourglass", false));
             NativeInput.nativeSetGoronDirect(prefs.getBoolean("goron_direct", false));
             NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
+            NativeInput.nativeSetSailingCalls(prefs.getBoolean("sailing_calls", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
         NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", true));  // (both games)

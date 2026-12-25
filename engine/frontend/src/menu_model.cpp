@@ -261,6 +261,15 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                  "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica; mantén Parar para retroceder (modo ruta clásica si está desactivado)."));
         if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
         out.push_back(std::move(r));
+        const bool free_sea = !s.europe && s.free_sailing;
+        r = toggle(kRowSailingCalls, "ship.sailing_calls", tr("Linebeck's sailing calls", "Avisos de Linebeck al navegar"),
+                   !free_sea || s.sailing_calls,
+                   tr("\"Hard turn to port!\" and such while you steer. The story, warnings and hits are always heard. "
+                      "Always on without Free sailing.",
+                      "«¡Todo a babor!» y similares mientras diriges el barco. La historia, las advertencias y los golpes se oyen siempre. "
+                      "Siempre activados sin Navegación libre."));
+        if (!free_sea) r.reason = tr("Always on without Free sailing.", "Siempre activados sin Navegación libre.");
+        out.push_back(std::move(r));
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
@@ -1246,6 +1255,10 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowFreeSailing:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_sailing = c == 1;
+            break;
+        case kRowSailingCalls:
+            if (s.europe || !s.free_sailing) return MenuResult::None;
+            s.sailing_calls = c == 1;
             break;
         case kRowFreeCam:
             if (c == 1 && s.europe) return MenuResult::None;

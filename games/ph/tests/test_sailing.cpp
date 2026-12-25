@@ -7,6 +7,7 @@
 
 #include "ph_fog.hpp"
 #include "ph_sailing.hpp"
+#include "ph_sea_calls.hpp"
 #include "ph_sea_chart.hpp"
 
 static int failures = 0;
@@ -372,7 +373,19 @@ static void test_fog() {
     CHECK(count() == 0);
 }
 
+// Linebeck's calls (ph_sea_calls.hpp): only the five about sailing are left out, and only with Free sailing.
+static void test_calls() {
+    using namespace ph::seacalls;
+    int n = 0;
+    for (uint32_t call = 0; call < 40; call++) n += routine(call);
+    CHECK(n == 5 && routine(24) && routine(28) && routine(29) && routine(30) && routine(31));
+    CHECK(!routine(25) && !routine(26) && !routine(23) && !routine(0));  // (a hazard, an enemy, a hit)
+    CHECK(left_out(true, false, false));
+    CHECK(!left_out(false, false, false) && !left_out(true, true, false) && !left_out(true, false, true));
+}
+
 int main() {
+    test_calls();
     test_route();
     test_camera();
     test_helm();

@@ -545,11 +545,21 @@ void carried_rows() {
         for (int id : {int(kRowSeaCam), int(kRowRumble), int(kRowButtonText)}) CHECK(find(s, id)->usable());
     }
     CHECK(choose_row(kRowSailSpeed, 1, s) == MenuResult::None && s.sail_speed == 2);
+    CHECK(!find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 1);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::None);
     CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::None);
     CHECK(choose_row(kRowSailSpeed, 0, s) == MenuResult::Changed && s.sail_speed == 0);
     CHECK(choose_row(kRowFreeCam, 0, s) == MenuResult::Changed && !s.free_cam);
     s.europe = false;
+
+    // Linebeck's sailing calls: off with Free sailing; without it always on, and what was chosen is kept.
+    CHECK(s.free_sailing && !s.sailing_calls && find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 0);
+    s.free_sailing = false;
+    CHECK(!find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 1);
+    CHECK(choose_row(kRowSailingCalls, 0, s) == MenuResult::None && !s.sailing_calls);
+    s.free_sailing = true;
+    CHECK(choose_row(kRowSailingCalls, 1, s) == MenuResult::Changed && s.sailing_calls && find(s, kRowSailingCalls)->chosen == 1);
+    CHECK(choose_row(kRowSailingCalls, 0, s) == MenuResult::Changed && !s.sailing_calls);
 
     // Where they are: the ship's beside the ship, the camera, rumble, button names and the prompt in Controls
     // (the prompt moved out of Display in the menu reorganization: it labels what A will do).
@@ -575,7 +585,7 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowGoron), int(kRowRumble)}) CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowGoron), int(kRowRumble), int(kRowSailingCalls)}) CHECK(!find(s, id));
     CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
     CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 

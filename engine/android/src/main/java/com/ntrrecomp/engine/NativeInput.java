@@ -159,6 +159,8 @@ public final class NativeInput {
     // Phantom Hourglass: Gongoron on buttons (gongoron_ph.hpp)
     public static native void nativeSetGoronDirect(boolean on);
     public static native void nativeSetFreeSailing(boolean on);
+    /** Phantom Hourglass: Linebeck's sailing calls while Free sailing is on (ph_sea_calls.hpp). */
+    public static native void nativeSetSailingCalls(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */
     public static native void nativeSetAdventureMenu(boolean on);

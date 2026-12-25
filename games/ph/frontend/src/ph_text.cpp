@@ -87,6 +87,9 @@ std::atomic<bool> g_objs_on{false};        // set_touch_objs
 std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen layer (touch_objs) ...
 uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
 TextBox g_top_bubble{0, 0, 0, 0};            // the top screen's speech bubble, empty when none (top_speech_bubble)
+std::atomic<bool> g_leave_out{false};        // set_message_left_out
+bool g_left_out_pending[2] = {};             // a message not drawn this frame, by 2D engine ...
+bool g_left_out = false;                     // ... and on the top screen as shown (message_left_out)
 
 // The HD dialogue's font (RocknRoll One, #271).
 stbtt_fontinfo g_font{};
@@ -284,6 +287,7 @@ void hd_text_reset() {
     g_obj_visible[0].clear();
     g_obj_visible[1].clear();
     g_top_bubble = {0, 0, 0, 0};
+    g_left_out_pending[0] = g_left_out_pending[1] = g_left_out = false;
 }
 
 void text_boxes(int layer, std::vector<TextBox>& out) {
@@ -297,6 +301,13 @@ bool top_speech_bubble(TextBox& out) {
     std::lock_guard<std::mutex> lock(g_mutex);
     out = g_top_bubble;
     return out.x1 > out.x0;
+}
+
+void set_message_left_out(bool on) { g_leave_out.store(on, std::memory_order_relaxed); }
+
+bool message_left_out() {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    return g_left_out;
 }
 
 void set_touch_objs(bool on) {
@@ -559,6 +570,34 @@ extern "C" void ph_text_obj_draw(NtrCpu* c) {
     }
 }
 
+// Overlay 0 0x020D12C4 (USA) / 0x020D1324 (Europe) (instead): a message over the sea chart drawn (this, x, y): its bubble
+// and its words (the canvas it is itself). While its words are shown elsewhere it is only noted (set_message_left_out).
+// Nothing but the picture changes: the message runs on as ever.
+extern "C" int ph_text_sea_draw(NtrCpu* c) {
+    if (!ph::g_leave_out.load(std::memory_order_relaxed)) return 0;
+    if (!ph::hd_text_enabled() && !ph::subtitles_recorded()) return 0;
+    const uint32_t self = c->r[0], way = ntr_rd32(c, self + 0x124u);
+    const auto s16 = [c](uint32_t at) { return int32_t(static_cast<int16_t>(ntr_rd16(c, at))); };
+    if (s16(self + 0x15Cu) <= 0 || !ph::valid_main_ram(way)) return 0;  // (not shown)
+    const int phase = static_cast<int8_t>(ntr_rd8(c, way + 0x29u));
+    if (phase == 4) return 0;  // (a small balloon over the ship, on the touch screen, before the bubble opens)
+    const int engine = (ntr_rd8(c, ph::kSingleEngineFlag) != 0) ? 0 : (ntr_rd8(c, self + 0x50u) ? 1 : 0);
+    const bool swap = ((ntr_rd32(c, ph::kPowCnt1) >> 15) & 1u) != 0;
+    if (swap != (engine == 0)) return 0;  // (the touch screen's)
+    if (phase == 2 && s16(way + 4u) >= 4) {  // (the bubble is open: the game draws the words from here on)
+        // Round its middle (+0x158, +0x15A; its size in characters at +0x14, +0x18). The bubble's last bit of way is
+        // not counted: the words are not shown there.
+        const uint32_t r1 = c->r[1], r2 = c->r[2];
+        c->r[1] = uint32_t(int32_t(r1) + s16(self + 0x158u) - int32_t(ntr_rd32(c, self + 0x14u)) * 4);
+        c->r[2] = uint32_t(int32_t(r2) + s16(self + 0x15Au) - int32_t(ntr_rd32(c, self + 0x18u)) * 4);
+        ph_text_obj_draw(c);
+        c->r[1] = r1, c->r[2] = r2;
+    }
+    std::lock_guard<std::mutex> lock(ph::g_mutex);
+    ph::g_left_out_pending[engine] = true;
+    return 1;
+}
+
 // Main 0x020249DC (before): NNS_G2dApplyOamManagerToProxy(oam_mgr).
 // Commits each 2D engine's pending HD text list at exact OAM flush time and resolves live OBJ palette & brightness.
 extern "C" void ph_text_oam_flush(NtrCpu* c) {
@@ -595,6 +634,8 @@ extern "C" void ph_text_oam_flush(NtrCpu* c) {
     if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = ph::g_box_pending[engine], lines = ph::g_line_pending[engine];
     ph::g_box_pending[engine].clear();
     ph::g_line_pending[engine].clear();
+    if (!unshown && layer == 0) ph::g_left_out = ph::g_left_out_pending[engine];
+    ph::g_left_out_pending[engine] = false;
     // The engine's sprites, for the touch menus' selector (touch_objs): its OAM as the screen shows it now, before
     // this flush's sprites reach it. Only while asked for; not for a copy that is not shown (two-screen 3D's engine B).
     if (!unshown && ph::g_objs_on.load(std::memory_order_relaxed)) {

@@ -152,6 +152,7 @@
 #include "ph_minigames.hpp"
 #include "ph_sailing.hpp"
 #include "ph_sea_chart.hpp"
+#include "ph_sea_calls.hpp"
 #include "ph_assist.hpp"
 #include "ph_lock.hpp"
 #include "ph_pad_hooks.hpp"
@@ -442,6 +443,7 @@ struct Settings {
     bool auto_hourglass = false;  // the Phantom Sphere's drawing, by itself (ph_sphere.hpp)
     bool goron_direct = false;    // Gongoron on buttons: LT or R swaps, B rolls at an enemy (gongoron_ph.hpp)
     bool free_sailing = true;     // PH enhancement: free sailing (ph_sailing.hpp; USA only)
+    bool sailing_calls = false;   // Linebeck's sailing calls with it on (ph_sea_calls.hpp)
     bool free_cam = false;        // PH enhancement: free land camera
     bool adventure_menu = true;  // PH enhancement: one menu with tabs (ph_adventure.hpp)
     bool rumble = false;          // PH enhancement: controller rumble
@@ -554,6 +556,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "auto_hourglass") s.auto_hourglass = v == "1";
         else if (k == "goron_direct") s.goron_direct = v == "1";
         else if (k == "free_sailing") s.free_sailing = v != "0";
+        else if (k == "sailing_calls") s.sailing_calls = v == "1";
         else if (k == "free_cam") s.free_cam = v == "1";
         else if (k == "adventure_menu") s.adventure_menu = v != "0";
         else if (k == "rumble") s.rumble = v == "1";
@@ -645,6 +648,7 @@ void save_settings(const fs::path& p, const Settings& s) {
     f << "auto_hourglass=" << (s.auto_hourglass ? 1 : 0) << "\n";
     f << "goron_direct=" << (s.goron_direct ? 1 : 0) << "\n";
     f << "free_sailing=" << (s.free_sailing ? 1 : 0) << "\n";
+    f << "sailing_calls=" << (s.sailing_calls ? 1 : 0) << "\n";
     f << "free_cam=" << (s.free_cam ? 1 : 0) << "\n";
     f << "adventure_menu=" << (s.adventure_menu ? 1 : 0) << "\n";
     f << "rumble=" << (s.rumble ? 1 : 0) << "\n";
@@ -2901,6 +2905,14 @@ private:
         return false;
     }
 
+    // Whether the course is the sea (0): gMapManager -> Course +0, both releases.
+    bool course_at_sea() const {
+        const auto ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u; };
+        const uint32_t mm = rt_->peek32(ph::kMapManager);
+        if (!ram(mm)) return false;
+        const uint32_t c = rt_->peek32(mm);
+        return rt_->peek32(ram(c) ? c : mm) == 0;
+    }
     // Free sailing for one frame at sea (ph_sailing.hpp, ph_sea_chart.hpp): the helm, setting off, the autopilot and
     // sailing on into the next sea. `touching`, `tx`, `ty`: the touch screen, where nothing else has it.
     void free_sail(uint64_t f, bool deck, const ph::boat::Readback& rb, bool chart, const ntr::VehicleIntent& in,
@@ -3535,12 +3547,7 @@ private:
             // without them the minimap stays, as it is the top screen and its words), nor without the HUD (a cutscene). At sea (course 0, gMapManager
             // 0x027E0E60 -> Course +0, both releases) the top-right corner is free and it goes up.
             single_message_ = (rt_->peek32(0x027E0C68u + 0x04u) & 0xFFu) != 0;
-            bool at_sea = false;
-            if (const uint32_t mm = rt_->peek32(ph::kMapManager); mm >= 0x02000000u && mm < 0x02400000u) {
-                uint32_t c = rt_->peek32(mm);
-                if (!(c >= 0x02000000u && c < 0x02400000u)) c = mm;
-                at_sea = rt_->peek32(c) == 0;
-            }
+            const bool at_sea = course_at_sea();
             // Only in play itself: the touch-screen UI (data_027e077c, DTCM 0x027E077C, both releases) is the field's,
             // 1, not a panel over it (the Collection, the pause screen) - PH-PC-Recomp single.c's "play".
             single_at_sea_ = at_sea;
@@ -3555,7 +3562,8 @@ private:
                 ph::text_boxes(0, top_boxes);
                 ph::hd_text_draw_list(0, top_letters);
                 ph::TextBox bubble;
-                map_message_.update(top_boxes, top_letters, count_game_frame, ph::top_speech_bubble(bubble));
+                map_message_.update(top_boxes, top_letters, count_game_frame,
+                                    ph::top_speech_bubble(bubble) || ph::message_left_out());
             } else {
                 map_message_.reset();
             }
@@ -3661,7 +3669,7 @@ private:
         // so a minimap there can leave out a dialogue box whose words are the subtitles.
         // (Single: also for a talk over the minimap, only while it lasts: that picture is a whole screen more to draw)
         if (!single) layer_want_.clear();
-        if ((view.subtitles || (single && (single_message_ || map_message_.on()))) && view.layout != Layout::Both && frame.gl_texture && !two_displays)
+        if ((view.subtitles || (single && (single_message_ || map_message_.on()))) && view.layout != Layout::Both && frame.gl_texture && !two_displays && !ph::message_left_out())
             layer_want_.add(ntr::top_without_sprites(frame));
         if (count_game_frame) {
             if ((single || layer_want_.count() > 0) && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
@@ -3907,7 +3915,7 @@ private:
             const int map_engine = ntr::engine_of_screen(0, frame.wide_layer);
             if (single_.mini_shown)
                 ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles || single_message_ || map_message_.on(), float(h),
-                                         mini_fade_.now() * ntr::master_fade(frame, map_engine));
+                                         mini_fade_.now() * ntr::master_fade(frame, map_engine), ph::message_left_out());
         }
         if (!single && v.top_shown != v.bottom_shown && !two_displays && ntr::pad::map_w.load() > 0 && ntr::pad::map_h.load() > 0 && !hud_gone && !dual_3d_) {
             const int layer = v.top_shown ? 1 : 0;
@@ -3945,7 +3953,7 @@ private:
             // The box's place is in the screen's DS 256 pixels, the middle of a wide picture.)
             const float ds_w = r.w * 256.0f / (256.0f + 2.0f * float(layer_extra));
             const ntr::Rect ds{r.x + (r.w - ds_w) / 2, r.y, ds_w, r.h};
-            if (!(layer == 0 && view.subtitles && ntr::hide_relocated_boxes(*gl_, frame, ds, view.smooth, &r)))
+            if (!(layer == 0 && (ph::message_left_out() || (view.subtitles && ntr::hide_relocated_boxes(*gl_, frame, ds, view.smooth, &r)))))
                 gl_->draw_hd_text(layer, r, layer_extra, hud ? frame_hud.data() : nullptr, hud ? frame_hud_count : 0);
             draw_pause_buttons(layer, r, layer_extra);
 #ifndef __ANDROID__
@@ -3953,6 +3961,11 @@ private:
                                hint_keys.place);  // (the phone's pad draws its own)
 #endif
         }
+        // A message at sea is left out of the chart (the game does not draw it there: ph_text.hpp) while the chart is the
+        // small map beside a scene that shows its words. Asked all along, not from its first word: no frame has the box.
+        ph::set_message_left_out(course_at_sea() && !v.top_shown && v.bottom_shown && !two_displays && !in_shop && frame.gl_texture &&
+                                 (single ? single_.mini_shown && single_.scene == ntr::SingleScene::Field && !message_.shown
+                                         : view.subtitles));
         // Frames per second: the game's frames shown, counted over a second.
         if (count_game_frame) fps_frames_++;
         if (count_game_frame) if (const uint64_t now = SDL_GetTicks(); now - fps_since_ >= 1000) {
@@ -4130,6 +4143,8 @@ private:
             ms.fishing_assist = view.fishing_assist;
             ms.auto_hourglass = view.auto_hourglass;
             ms.goron_direct = view.goron_direct;
+            ms.free_sailing = view.free_sailing;
+            ms.sailing_calls = view.sailing_calls;
             ms.free_cam = view.free_cam;
             ms.adventure_menu = view.adventure_menu;
             ms.rumble = view.rumble;
@@ -6133,6 +6148,7 @@ int main(int argc, char** argv) {
         ms.auto_hourglass = settings.auto_hourglass;
         ms.goron_direct = settings.goron_direct;
         ms.free_sailing = settings.free_sailing;
+        ms.sailing_calls = settings.sailing_calls;
         ms.free_cam = settings.free_cam;
         ms.adventure_menu = settings.adventure_menu;
         ms.rumble = settings.rumble;
@@ -6259,6 +6275,7 @@ int main(int argc, char** argv) {
         settings.auto_hourglass = ms.auto_hourglass;
         settings.goron_direct = ms.goron_direct;
         settings.free_sailing = ms.free_sailing;
+        settings.sailing_calls = ms.sailing_calls;
         settings.free_cam = ms.free_cam;
         settings.adventure_menu = ms.adventure_menu;
         settings.rumble = ms.rumble;
@@ -7220,6 +7237,7 @@ int main(int argc, char** argv) {
         shared.auto_hourglass = settings.auto_hourglass;
         shared.goron_direct = settings.goron_direct;
         shared.free_sailing = settings.free_sailing;
+        ph::seacalls::set_quiet(ph::seacalls::left_out(settings.free_sailing, is_europe, settings.sailing_calls));
         shared.sail_speed = settings.sail_speed;
         shared.free_cam = settings.free_cam;
         shared.adventure_menu = settings.adventure_menu;
@@ -7515,6 +7533,8 @@ int main(int argc, char** argv) {
             settings.goron_direct = want != 0, changed = true;
         if (const int want = ntr::pad::free_sailing.exchange(-1); want >= 0 && (want != 0) != settings.free_sailing)
             settings.free_sailing = want != 0, changed = true;
+        if (const int want = ntr::pad::sailing_calls.exchange(-1); want >= 0 && (want != 0) != settings.sailing_calls)
+            settings.sailing_calls = want != 0, changed = true;
         if (const int want = ntr::pad::free_cam.exchange(-1); want >= 0 && (want != 0) != settings.free_cam)
             settings.free_cam = want != 0, changed = true;
         if (const int want = ntr::pad::adventure_menu.exchange(-1); want >= 0 && (want != 0) != settings.adventure_menu)
