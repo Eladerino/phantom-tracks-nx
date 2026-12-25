@@ -1,7 +1,9 @@
 // The shop's selector (frontend/src/shop_select.hpp): the highlight moved between the wares, A's tap where the game
 // wants it, the keys kept from the game, and the shop's buttons after a pick.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
+#include <utility>
 #include <vector>
 
 #include "shop_select.hpp"
@@ -266,6 +268,66 @@ void pictures() {
     p.reset();
     CHECK(!p.find(1, 2));
 }
+
+// Every ware and button is reached from every other with the four directions, whichever of the wares are sold. The
+// counters as measured at rest (DS pixels), each with its Quit below: three wares at the back, two in front between them.
+void reach() {
+    struct Counter {
+        const char* where;
+        std::vector<ChoiceBox> wares;
+        ChoiceBox quit;
+    };
+    const auto st = [](float x, float y) { return ChoiceBox{x - 20, y - 20, x + 20, y + 20}; };
+    const std::vector<Counter> counters{
+        {"ST: Castle Town, Whittleton, Papuchia, the Goron Village, Beedle",
+         {st(67, 59), st(128, 59), st(188, 59), st(95, 119), st(160, 119)}, {86, 160, 170, 184}},
+        {"PH: Mercay, Molida, Goron Island",
+         {{44, 34, 92, 82}, {104, 34, 153, 82}, {165, 34, 213, 82}, {70, 92, 122, 144}, {135, 92, 187, 144}},
+         {88, 162, 169, 192}},
+        {"PH: Beedle, Masked Beedle",
+         {{48, 34, 97, 82}, {109, 34, 158, 82}, {170, 34, 218, 82}, {75, 92, 127, 144}, {140, 92, 192, 144}},
+         {88, 162, 169, 192}},
+    };
+    const std::pair<int, int> ways[] = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
+    for (const Counter& c : counters) {
+        for (unsigned there = 0; there < 1u << c.wares.size(); there++) {
+            std::vector<ShopWare> w;
+            const auto add = [&](const ChoiceBox& b, bool button) {
+                ShopWare s;
+                s.box = b, s.id = uint32_t(w.size() + 1), s.flat = s.quit = button;
+                w.push_back(s);
+            };
+            for (size_t i = 0; i < c.wares.size(); i++)
+                if (there >> i & 1) add(c.wares[i], false);
+            add(c.quit, true);
+            for (int from = 0; from < int(w.size()); from++) {
+                std::vector<int> seen{from};
+                for (size_t i = 0; i < seen.size(); i++)
+                    for (const auto& d : ways) {
+                        const int to = ShopSelect::next(w, seen[i], d.first, d.second);
+                        if (std::find(seen.begin(), seen.end(), to) == seen.end()) seen.push_back(to);
+                    }
+                if (seen.size() != w.size())
+                    std::fprintf(stderr, "%s: wares %x: %d of %d from %d\n", c.where, there, int(seen.size()),
+                                 int(w.size()), from);
+                CHECK(seen.size() == w.size());
+            }
+            // Right goes through all the wares, and not to Quit.
+            if (there + 1 == 1u << c.wares.size()) {
+                int i = 0;
+                for (const int id : {4, 2, 5, 3, 3}) {
+                    i = ShopSelect::next(w, i, 1, 0);
+                    CHECK(int(w[size_t(i)].id) == id);
+                }
+            }
+        }
+    }
+    // One picked up: Quit and Buy side by side, either way round.
+    ShopWare buy = ware(0x90, 70, 177), quit = ware(0x91, 186, 177);
+    buy.flat = quit.flat = quit.quit = true;
+    const std::vector<ShopWare> b{buy, quit};
+    CHECK(ShopSelect::next(b, 0, 1, 0) == 1 && ShopSelect::next(b, 1, -1, 0) == 0);
+}
 }  // namespace
 
 // The list's order: the counter's at rest, kept while a ware is held up; by place for a ware not seen at rest.
@@ -305,6 +367,7 @@ void order() {
 
 int main() {
     move();
+    reach();
     tap();
     follow();
     buttons();

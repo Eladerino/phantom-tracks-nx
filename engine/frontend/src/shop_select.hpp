@@ -143,21 +143,26 @@ public:
 
     // The next one from `from` in a direction on the screen: (dx, 0) the nearest across that way (the next to the
     // right or left, however high), (0, dy) the nearest up or down that way, a step across counting half as much.
+    // Across goes from ware to ware and passes the buttons by: Quit stands right under the middle ware of the back row,
+    // and would be taken for it every time (Down goes to Quit). From a button: another button first, else a ware.
     // None that way: `from`.
     static int next(const std::vector<ShopWare>& wares, int from, int dx, int dy) {
         constexpr float kSame = 2.0f;  // (closer than this along the way asked: not that way)
         const ChoiceBox& a = wares[size_t(from)].box;
         int best = from;
         float best_score = 1e30f;
+        bool best_alike = false;  // (across: a ware from a ware, a button from a button)
         for (size_t j = 0; j < wares.size(); j++) {
             if (int(j) == from) continue;
             const float ox = wares[j].box.cx() - a.cx(), oy = wares[j].box.cy() - a.cy();
             const float along = dx != 0 ? ox * float(dx) : oy * float(dy);
             const float across = dx != 0 ? std::fabs(oy) : std::fabs(ox);
             if (along < kSame) continue;
+            const bool alike = dx == 0 || wares[j].flat == wares[size_t(from)].flat;
+            if (!alike && (best_alike || !wares[size_t(from)].flat)) continue;
             // (across: the next one over that way, whatever its height; up / down: the nearest that way)
             const float score = dx != 0 ? along + across * 0.01f : along + across * 0.5f;
-            if (score < best_score) best_score = score, best = int(j);
+            if (score < best_score || (alike && !best_alike)) best_score = score, best = int(j), best_alike = alike;
         }
         return best;
     }
