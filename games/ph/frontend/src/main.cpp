@@ -116,6 +116,7 @@
 #include "ph_freecam.hpp"
 #include "ph_mapobj.hpp"
 #include "ph_prompt.hpp"
+#include "ph_clock.hpp"
 #include "ph_crest.hpp"
 #include "ph_temple.hpp"
 #include "ph_warp.hpp"  // (the Android menu's warp rows)
@@ -2780,6 +2781,7 @@ public:
             cannon_shown_ = false, s_.cannon_active = false;
             on_boat_ = boat_going_ = sea_a_held_ = false;
         }
+        if (ok && clock_live_) set_game_clock();  // (the state's own time is that of when it was taken)
         if (ok) s_.achievements.on_state_loaded();
         std::string why = error;
 #ifdef PH_PC_SETUP
@@ -3204,7 +3206,7 @@ private:
                 ntr::perf::set_context(r, perf_cutscene_);
             }
         }
-        if (clock_live_ && view.clock != clock_chosen_) rt_->set_clock(clock_chosen_ = view.clock);
+        if (clock_live_ && view.clock != clock_chosen_) rt_->set_clock(clock_chosen_ = view.clock), set_game_clock();
         if (video_dirty) {
             set_scene_video(view);
             video_asked_ = frames_;
@@ -4442,6 +4444,14 @@ private:
     double autosave_every_ = 0;     // seconds, as last asked
     double script_autosave_ = -1;   // a script's, in seconds (a test runs without the settings file)
     int autosave_phone_ = -1;       // the phone's setting (-1: the settings file's, on PC)
+    // The DS clock setting into the game's own time, which it keeps itself once started (ph_clock.hpp).
+    void set_game_clock() {
+        const std::time_t now = std::time(nullptr);
+        const std::tm* local = std::localtime(&now);
+        if (!local) return;
+        ph::clock::set(ph::clock::wanted(clock_chosen_, *local), [this](uint32_t a) { return rt_->peek32(a); },
+                       [this](uint32_t a, uint32_t v) { rt_->poke32(a, v); });
+    }
     int save_next_ = 0;             // a slot the player asked for while an autosave was under way
     std::atomic<bool> autosave_writing_{false};
     std::thread autosave_writer_;
