@@ -17,6 +17,7 @@ ph GAME main ship.fishing_assist toggle Fishing assist
 ph GAME main fight.auto_hourglass toggle Auto hourglass
 ph GAME main goron.direct toggle Gongoron on buttons
 ph GAME main ship.free_sailing toggle Free sailing
+ph GAME main ship.sailing_calls toggle Linebeck's sailing calls
 ph DISPLAY main display.screen choice Screen
 ph DISPLAY main display.two_screen choice Two-screen scenes
 ph DISPLAY main display.fullscreen toggle Fullscreen

@@ -96,6 +96,7 @@ struct MenuState {
     bool auto_hourglass = false;  // the last fights' Phantom Sphere drawn by itself (ph_sphere.hpp)
     bool goron_direct = false;    // Gongoron on buttons (gongoron_ph.hpp)
     bool free_sailing = true;     // Phantom Hourglass: direct free sailing (ph_sailing.hpp; USA only)
+    bool sailing_calls = false;   // Linebeck's sailing calls with it on (ph_sea_calls.hpp)
     bool free_cam = false;     // the right stick orbits the camera on land
     bool adventure_menu = true;   // the game's Menu button, Select and the bar's Collection open one menu with tabs
     bool rumble = false;       // the controller rumbles when Link is hurt
@@ -198,6 +199,7 @@ enum MenuRowId {
     kRowVsync, kRowAutosave,
     kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
     kRowVehicleButtons,  // (Controls: an Info row pointing at the launcher's Controller Mapping, F-11)
+    kRowSailingCalls,
     kMenuRowCount
 };
 

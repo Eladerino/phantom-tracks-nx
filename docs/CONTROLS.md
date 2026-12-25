@@ -285,6 +285,10 @@ The game's own Hand Setting (Options on its file screen) may be right- or left-h
 On a phone with a wide picture, the on-screen A B X Y, Start and Select step aside at sea where they would cover the
 Go / Stop lever, Route or Menu.
 
+While you sail freely, Linebeck keeps his routine calls to himself ("And we're off!", "Hard turn to port!", "OK, end of
+the line!"). The story, "Enemy sighted!", "Hazard ahead!" and what he shouts when the ship is hit are always there.
+Linebeck's sailing calls (Game menu) brings the others back; without Free sailing they are always on.
+
 With Free sailing off, or on other releases, the ship only follows the route you draw on the sea chart, but for
 [the way to the Ghost Ship](#steering-to-the-ghost-ship), where you steer it by its wheel either way.
 

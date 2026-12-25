@@ -314,6 +314,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeSailing)
     ntr::pad::free_sailing.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailingCalls)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::sailing_calls.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeCam)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::free_cam.store(on != JNI_FALSE ? 1 : 0);
 }

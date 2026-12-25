@@ -1113,6 +1113,14 @@ final class GameMenu {
                 freeSailRow.enabled = false;
                 freeSailRow.help("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.");
             }
+            // (without Free sailing the calls are the game's own, always on: games/ph/frontend/src/ph_sea_calls.hpp)
+            final boolean freeSea = !eur && prefs.getBoolean("free_sailing", true);
+            final Item callsRow = toggleRow(list, "ship.sailing_calls", null,
+                    !freeSea || prefs.getBoolean("sailing_calls", false), on -> {
+                        prefs.edit().putBoolean("sailing_calls", on).apply();
+                        NativeInput.nativeSetSailingCalls(on);
+                    });
+            if (!freeSea) callsRow.disable("Always on without Free sailing.");
         }
         if (st) {
             toggleRow(list, "train.controls", null, prefs.getBoolean("train_controls", true), on -> {

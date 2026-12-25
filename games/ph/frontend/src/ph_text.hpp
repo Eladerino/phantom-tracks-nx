@@ -57,6 +57,11 @@ struct TextBox {
 void text_boxes(int layer, std::vector<TextBox>& out);
 // The top screen's speech bubble (its sprites, obj_rect.hpp) while HD text or Top text on touch is on: false when none.
 bool top_speech_bubble(TextBox& out);
+// A message over the sea chart left out of the game's own picture of the top screen (its bubble, words and arrow), while
+// its words are shown elsewhere: the DS draws no sprite under a see-through one, so the bubble took the ship, the
+// harbours and the player's marks off the chart. Its words are still in hd_text_draw_list and text_boxes.
+void set_message_left_out(bool on);
+bool message_left_out();  // there is one now, and it is
 // The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
 // choice selector finds answers written as lines of one box (choice_select.hpp).
 void text_lines(int layer, std::vector<TextBox>& out);
@@ -78,5 +83,6 @@ void ph_text_clear(NtrCpu* c);
 void ph_text_clear_area(NtrCpu* c);
 int ph_text_draw_char(NtrCpu* c);
 void ph_text_obj_draw(NtrCpu* c);
+int ph_text_sea_draw(NtrCpu* c);
 void ph_text_oam_flush(NtrCpu* c);
 }

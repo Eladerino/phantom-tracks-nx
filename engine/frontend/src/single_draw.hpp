@@ -133,12 +133,13 @@ inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect
 // its dialogue is on the touch screen, so its white box is left out of the minimap (relocated_boxes) and not lettered
 // there; without that picture the box is lettered rather than left empty. (Its place is drawn from the other picture
 // in the first place: the minimap is a little see-through, and a patch over it was a brighter band across the map.)
-// `unit`: the window's height; `alpha`: see MiniMapFade.
+// `unit`: the window's height; `alpha`: see MiniMapFade. `left_out`: the game drew that screen without the message in
+// the first place, so there is no box to take out.
 inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool subtitles, float unit,
-                                float alpha) {
+                                float alpha, bool left_out = false) {
     const Rect whole = single_map_screen_rect(r);
     std::vector<DialogueBox> boxes;
-    const int index = subtitles ? relocated_boxes(frame, boxes) : -1;
+    const int index = subtitles && !left_out ? relocated_boxes(frame, boxes) : -1;
     Rect inside;
     if (index >= 0) {  // (more than one: the place of them all)
         DialogueBox b = boxes[0];
@@ -150,7 +151,7 @@ inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect&
     gl.framed_screen(frame, 0, r, unit, alpha, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1,
                      index >= 0 ? &inside : nullptr, index);
     if (alpha < 0.5f) return;  // (its labels are not faded)
-    if (index < 0) gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
+    if (index < 0 && !left_out) gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
 }
 
 // A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)

@@ -125,6 +125,9 @@ final class MenuRows {
         add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
                 "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
                         + "release; classic route mode on a Europe ROM).", false, PH, "");
+        add("ship.sailing_calls", GAME, MAIN, "", "Linebeck's sailing calls", TOGGLE,
+                "\"Hard turn to port!\" and such while you steer. The story, warnings and hits are always heard. "
+                        + "Always on without Free sailing.", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
                         + "rail switch, pull the whistle, fire the cannon and open the rail map; the triggers change gear "
