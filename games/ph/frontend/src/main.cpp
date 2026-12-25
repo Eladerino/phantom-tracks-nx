@@ -2065,7 +2065,10 @@ public:
             {
                 std::lock_guard<std::mutex> lock(s_.hud_mutex);
                 const bool moved = wide_layer == 1 && wide_extra > 0;
-                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, moved ? s_.hud.data() : nullptr, moved ? s_.hud_count : 0);
+                // (a shot is never a press of the lever, Jump, Menu or Route)
+                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, [&](int x, int y) {
+                    return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);
+                });
                 // (the Fire button there: at the pointer, as ever)
                 if (!craw.active && !boat_rb.valid && pointing && (vraw_.buttons & ntr::kVbFire) && !vraw_.aim_valid) {
                     const int sx = int(std::lround(pointer_.x())), sy = int(std::lround(pointer_.y()));

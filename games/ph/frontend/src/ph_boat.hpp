@@ -35,6 +35,10 @@ constexpr int kLeverX = 237, kLeverGoY = 97, kLeverStopY = 120;  // the lever's 
 constexpr int kLeverLeftX = 255 - kLeverX;                       // ...left-handed
 constexpr int kJumpX = 128, kJumpY = 183;                        // the jump button
 constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the sea chart
+// Where the buttons along the bottom begin to take touches, two pixels to spare. Measured with taps a pixel nearer each
+// time (USA, 2026-12-24): Menu from y 167 (to x 55), Jump from 169 (from x 108), Route from 170 (from x 208); the lever
+// x 218 on, y 83..136.
+constexpr int kBottomY = 165;
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
 constexpr int kLookStart = 3, kLookMinHold = 12, kLookGap = 4;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};

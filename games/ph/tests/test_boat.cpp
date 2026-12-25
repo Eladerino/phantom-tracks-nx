@@ -4,7 +4,9 @@
 #include <cstdio>
 #include <cstdlib>
 #include <map>
+#include <utility>
 
+#include "cannon_aim.hpp"
 #include "ph_boat.hpp"
 
 static int failures = 0;
@@ -409,9 +411,32 @@ static void test_crane() {
 }
 
 // The mouse on the deck's own controls is the stylus; the lever only while it is shown.
+// Wherever the crosshair is - the wide picture's margins too - a shot is no press of the lever, Jump, Menu or Route.
+static void test_shot_off_controls() {
+    for (const bool lever : {true, false})
+        for (const bool left : {false, true}) {
+            const auto control = [&](int x, int y) { return control_at(x, y, lever, left); };
+            for (int extra : {0, 43, 96})
+                for (int y = 0; y < 192; y += 3)
+                    for (int x = -extra; x <= 255 + extra; x += 3)
+                        for (const auto& link : {std::pair<int, int>{128, 125}, {60, 150}, {190, 90}, {240, 100}}) {
+                            int tx, ty;
+                            sight_tap(float(link.first), float(link.second), float(x), float(y), tx, ty);
+                            const int bx = tx, by = ty;
+                            ntr::shot_clear_of(float(link.first), float(link.second), control, tx, ty);
+                            CHECK(!control(tx, ty) && tx >= 16 && tx <= 239 && ty >= 12 && ty <= 191);
+                            CHECK(control(bx, by) || (tx == bx && ty == by));  // (clear of them: where it points)
+                        }
+            int tx = 239, ty = 100;  // the crosshair at the right edge, level with the lever (the players' case)
+            ntr::shot_clear_of(128, 125, control, tx, ty);
+            CHECK(lever && !left ? tx == 213 && ty > 100 && ty < 110 : tx == 239 && ty == 100);
+        }
+}
+
 static void test_control_at() {
     CHECK(control_at(kLeverX, kLeverGoY, true) && control_at(kLeverX, kLeverStopY, true));
     CHECK(!control_at(kLeverX, kLeverGoY, false));
+    CHECK(control_at(30, 167, false) && !control_at(30, 164, false));  // (Menu takes a tap from y 167)
     CHECK(control_at(kJumpX, kJumpY, false) && control_at(kRouteX, kRouteY, false) && control_at(16, 178, false));
     CHECK(!control_at(kAheadX, kAheadY, true) && !control_at(280, 100, true) && !control_at(-10, 180, true));
 }
@@ -489,6 +514,7 @@ static void test_tap_while_looking() {
 int main() {
     test_tap_while_looking();
     test_control_at();
+    test_shot_off_controls();
     test_left_handed();
     test_has_cannon();
     test_lever();

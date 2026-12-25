@@ -121,7 +121,7 @@ Crane::In read_crane(uint32_t screen, bool blocked, const std::function<uint32_t
 
 bool control_at(int x, int y, bool lever, bool left) {
     if (x < 0 || x > 255) return false;  // (a widescreen margin)
-    if (y >= 168) return true;           // (Menu, its bar, Jump, Route)
+    if (y >= kBottomY) return true;      // (Menu, its bar, Jump, Route)
     return lever && (left ? x <= 255 - 214 : x >= 214) && y >= 64 && y < 138;
 }
 

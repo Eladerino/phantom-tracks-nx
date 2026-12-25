@@ -1964,15 +1964,14 @@ public:
             craw.ahead_x = 128.0f, craw.ahead_y = 80.0f;
             craw.wide_extra = bot_extra;
             craw.aim_speed = s_.aim_speed.load();
-            ntr::CannonOut cout;
-            {
-                std::lock_guard<std::mutex> lock(s_.hud_mutex);
-                const bool moved = wide_layer == 1 && wide_extra > 0;
-                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, moved ? s_.hud.data() : nullptr, moved ? s_.hud_count : 0);
-            }
+            // (a shot is never a press of the lever, the cord, the switch, Route or Menu; the rabbit's field has none)
+            const bool switch_up = !train_switch_known_ || train_switch_shown_;
+            const ntr::CannonOut cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, [&](int x, int y) {
+                return !rabbit && st::train::control_at(x, y, train_.options().left_handed, switch_up);
+            });
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
             s_.cannon_controls = (train_.options().left_handed ? 1 : 0) |
-                                 (!train_switch_known_ || train_switch_shown_ ? 2 : 0);
+                                 (switch_up ? 2 : 0);
             s_.cannon_active = cout.active;
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
             if (st::pad_debug() && cout.fire_pressed)
