@@ -121,6 +121,18 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.section = tr("PLAY", "JUGAR");
         out.push_back(std::move(r));
     }
+    // (the DS lid's action: some puzzles need it and no controller button does it, so it is here, where it is found)
+    out.push_back(action(kRowLid, "game.lid", tr("Close the DS", "Cerrar la DS"), tr("Close", "Cerrar"),
+                         ph ? tr("Back to the game with the DS shut for a moment and opened again. Some puzzles need "
+                                 "it. The Temple of the Ocean King's sun crest: check the crest, open the Southwestern "
+                                 "Sea Chart from there, then close the DS.",
+                                 "Vuelve al juego con la DS cerrada un instante y abierta de nuevo. Algunos acertijos "
+                                 "lo necesitan. El emblema del sol del Templo del Rey del Mar: examina el emblema, abre "
+                                 "desde ahí la carta náutica del suroeste y cierra la DS.")
+                            : tr("Back to the game with the DS shut for a moment and opened again, which puts it to "
+                                 "sleep and wakes it.",
+                                 "Vuelve al juego con la DS cerrada un instante y abierta de nuevo, lo que la suspende "
+                                 "y la despierta.")));
     {
         MenuRow r = action(kRowContinue, "game.continue", tr("Continue", "Seguir"),
                            tr("Load", "Cargar"),
@@ -131,12 +143,15 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                     "al salir.")
                                : tr("Loads the moment you last quit (", "Carga el momento en que saliste (") +
                                      s.resume_time +
-                                     tr("). What you did since the last save state is lost.",
-                                        "). Lo que hiciste desde el último estado guardado se pierde."));
+                                     tr("). It asks first: what you did since then is lost.",
+                                        "). Pregunta antes: lo que hiciste desde entonces se pierde."));
         if (s.resume_time.empty())
             r.reason = tr("Nothing to continue yet: it is written when you quit.",
                           "Aún no hay nada para seguir: se guarda al salir.");
         else r.value = s.resume_time;
+        r.confirm = tr("Go back to the moment you last quit (", "¿Volver al momento en que saliste (") + s.resume_time +
+                    tr(")? What you did since then is lost.", ")? Lo que hiciste desde entonces se pierde.");
+        r.confirm_verb = tr("Load", "Cargar");
         out.push_back(std::move(r));
     }
     out.push_back(action(kRowReport, "game.report", tr("Report a bug", "Reportar un error"),
@@ -775,13 +790,6 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                 "Cambia qué tecla corresponde a cada botón de la DS, al micrófono y a la tapa. Si ya está en uso, intercambia su lugar.");
     out.push_back(std::move(r));
 #endif
-    // (the DS lid's action, from the Game tab: it is an input, and its key is on the Keyboard keys page above)
-    out.push_back(action(kRowLid, "game.lid", tr("Close and open the DS lid", "Cerrar y abrir la tapa de la DS"),
-                         tr("Close", "Cerrar"),
-                         tr("Back to the game with the DS shut for a moment and opened again, which puts it to sleep "
-                            "and wakes it. Close the lid (Controls) holds it shut instead.",
-                            "Vuelve al juego con la DS cerrada un instante y abierta de nuevo, lo que la suspende "
-                            "y la despierta. Cerrar la tapa (Controles) la mantiene cerrada.")));
     // (the vehicle's own buttons are not this menu's: they live in the launcher, and nothing here could say so
     // until this row, F-11)
     out.push_back(info(kRowVehicleButtons, "controls.vehicle_buttons",

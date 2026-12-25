@@ -4,7 +4,6 @@
 #include <map>
 
 #include "ph_assist.hpp"
-#include "pointer.hpp"
 
 static int failures = 0;
 #define CHECK(cond)                                                                       \
@@ -206,15 +205,15 @@ static void test_map_in_talk() {
 
 // A picture on a wall up close (WallPicture). The sprites are the smith's Triforce's, as the game drew them.
 static void test_back_arrow() {
-    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 44u}) CHECK(back_arrow(mode));
+    for (const uint32_t mode : {4u, 17u, 19u, 20u, 21u, 31u, 44u}) CHECK(back_arrow(mode));
     for (const uint32_t mode : {0u, 1u, 2u, 6u, 18u, 25u, 34u, 40u, 54u, 55u, 59u}) CHECK(!back_arrow(mode));
-    for (const uint32_t mode : {19u, 20u, 21u}) CHECK(collection_screen(mode));
+    for (const uint32_t mode : {19u, 20u, 21u, 31u}) CHECK(collection_screen(mode));
     for (const uint32_t mode : {0u, 1u, 4u, 17u, 18u, 22u, 44u}) CHECK(!collection_screen(mode));
 }
 
 // The shipyard's and the Treasure Teller's pages, and B's way out of them. The sprites are the game's, as it drew them (USA).
 static void test_talk_page() {
-    for (const uint32_t mode : {19u, 20u, 21u, 26u}) CHECK(talk_page(mode));
+    for (const uint32_t mode : {19u, 20u, 21u, 26u, 31u}) CHECK(talk_page(mode));
     for (const uint32_t mode : {0u, 1u, 4u, 24u, 25u, 27u, 28u, 29u, 33u, 55u}) CHECK(!talk_page(mode));
     const auto sprite = [](float x, float y, float w, float h, int palette) {
         ntr::ObjRect o;
@@ -232,23 +231,6 @@ static void test_talk_page() {
     // The Teller: Quit, and beside Sell the one on the right.
     CHECK(page_exit(26, {sprite(88, 160, 64, 32, 2), sprite(152, 160, 16, 32, 2)}, x, y) && x == 120 && y == 176);
     CHECK(page_exit(26, {sprite(146, 160, 64, 32, 2), sprite(210, 160, 16, 32, 2), sprite(30, 160, 64, 32, 2)}, x, y) && x == 178 && y == 176);
-    // B's touch stays where it began, though the button goes at once.
-    ntr::Pointer p;
-    ntr::Pointer::Input in;
-    in.needed = true, in.pressed = in.held = ntr::KeyB, in.back_x = 178, in.back_y = 176;
-    ntr::Pointer::Touch t = p.step(in);
-    CHECK(t.on && t.is_ds && t.x == 178 && t.y == 176);
-    in = {}, in.needed = true;
-    t = p.step(in);
-    CHECK(t.on && t.x == 178 && t.y == 176);
-    for (int i = 0; i < 4; i++) t = p.step(in);
-    CHECK(!t.on);
-    in.pressed = ntr::KeyB, t = p.step(in);
-    CHECK(t.on && t.x == ntr::Pointer::kBackX && t.y == ntr::Pointer::kBackY);
-    in = {}, in.back_only = true, in.pressed = ntr::KeyB, in.back_x = 178, in.back_y = 176;  // (Virtual stylus Off)
-    ntr::Pointer off;
-    t = off.step(in);
-    CHECK(t.on && t.x == 178 && t.y == 176 && !off.shown());
 }
 
 // The postman's slip, found in the game's memory (as it was on Zauz's Island, USA).

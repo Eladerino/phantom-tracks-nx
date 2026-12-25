@@ -309,6 +309,12 @@ static void test_deck_from_screen() {
     CHECK(deck_from_screen({obj(245, 175, 8, 16, 8, 0x810C), obj(213, 159, 32, 32, 8, 0x810E)}) == 0);
     CHECK(deck_from_screen({obj(0, 168, 32, 16, 3, 0x3014)}) == 0);  // (another picture there)
     CHECK(deck_from_screen({}) == 0);  // (a fade: nothing shown)
+    // The Cannon Game: no Menu, no lever; its Jump button, lit or not. The timer's board alone is the talk before.
+    const ntr::ObjRect board = obj(118, -3, 32, 32, 1, 0x1105), jump = obj(127, 176, 32, 16, 7, 0x7889),
+                       mirrored = obj(96, 176, 32, 16, 7, 0x7889), lit = obj(135, 176, 16, 16, 11, 0xB893);
+    CHECK(jump_shown({board, jump, mirrored}) && jump_shown({board, lit, jump, mirrored}));
+    CHECK(deck_from_screen({board, jump, mirrored}) == 0);
+    CHECK(!jump_shown({board}) && !jump_shown({}) && !jump_shown({obj(127, 176, 32, 16, 7, 0x788A)}));
 }
 
 static void test_mode() {
@@ -323,6 +329,10 @@ static void test_mode() {
     CHECK(mode(kShipBattle, r, 1) == ntr::VehicleMode::Boat);     // (the Ghost Ship fight: never a lever)
     CHECK(mode(kShipBattle, r, 0) == ntr::VehicleMode::None);     // (its scenes)
     CHECK(mode(kShipBattle, r) == ntr::VehicleMode::None);        // (not known yet)
+    CHECK(mode(kCannonGame, r, 1) == ntr::VehicleMode::Boat);     // (the Cannon Game: never a lever either)
+    CHECK(mode(kCannonGame, r, 0) == ntr::VehicleMode::None);     // (Salvatore's talk, the end)
+    CHECK(mode(kCannonGame, r) == ntr::VehicleMode::None);
+    CHECK(mode(2, r, 1) == ntr::VehicleMode::None);               // (fishing: not the ship's)
     const Readback none_read;
     CHECK(mode(0, none_read) == ntr::VehicleMode::Boat);
     CHECK(mode(kShipBattle, none_read) == ntr::VehicleMode::Boat);
@@ -427,7 +437,57 @@ static void test_has_cannon() {
     }
 }
 
+// The view's stick held on while a button is pressed: the tap is one of its own, on a button that is there. The stylus is
+// up long enough before it (Route: until it has slid back) and two frames after it, as the game looks every other frame.
+static void test_tap_while_looking() {
+    for (int what = 0; what < 3; what++) {  // (Go, Jump, Route)
+        Boat b;
+        ntr::TouchSeq seq;
+        ntr::TouchPoint look;
+        ntr::VehicleIntent in;
+        in.cam_dx = 5;
+        int before = 0, after = 0, taps = 0, up = 0;
+        bool tapped = false, was_tap = false;
+        for (int i = 0; i < 60; i++) {
+            int x = 0, y = 0;
+            const bool tap = seq.step(x, y);
+            in.gear_step = what == 0 && i == 20 ? 1 : 0;
+            in.jump_pressed = what == 1 && i == 20, in.map_pressed = what == 2 && i == 20;
+            b.step(in, lever(tapped && what == 0), seq, look);
+            if (tap) {
+                if (!was_tap) taps++, before = up;
+                tapped = true, up = 0;
+            } else if (look.on) {
+                if (tapped && !after) after = up;
+                up = 0;
+            } else {
+                up++;
+            }
+            was_tap = tap;
+        }
+        CHECK(taps == 1 && before >= (what == 2 ? kRouteGap : kLookGap) && after >= 2);
+        CHECK(look.on);  // (and the view goes on)
+    }
+    // Route right after the view was let go: still not before the button is back.
+    Boat b;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    ntr::VehicleIntent in;
+    in.cam_dx = 5;
+    for (int i = 0; i < 20; i++) b.step(in, lever(true), seq, look);
+    in.cam_dx = 0;
+    int up = 0, x, y;
+    while (up < 30 && !seq.step(x, y)) {
+        in.map_pressed = up == 2;
+        b.step(in, lever(true), seq, look);
+        CHECK(!look.on);
+        up++;
+    }
+    CHECK(up >= kRouteGap && up < 14);
+}
+
 int main() {
+    test_tap_while_looking();
     test_control_at();
     test_left_handed();
     test_has_cannon();

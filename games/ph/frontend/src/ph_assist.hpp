@@ -151,13 +151,14 @@ private:
 };
 
 // The touch screen's modes (MapInTalk::kTouchMode) with a back arrow at the bottom left: the land map, the sea chart, the
-// Collection, the chart of the seas. B taps it at once there, even just after a conversation, when the pointer still waits
+// Collection, the ship looked at up close, the chart of the seas. B taps it at once there, even just after a conversation, when the pointer still waits
 // for the stick.
-constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || (mode >= 19 && mode <= 21) || mode == 44; }
-constexpr bool collection_screen(uint32_t mode) { return mode >= 19 && mode <= 21; }  // (of those: the Collection's pages)
+// (of those, the Collection's pages, and View Ship, 31)
+constexpr bool collection_screen(uint32_t mode) { return (mode >= 19 && mode <= 21) || mode == 31; }
+constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || mode == 44 || collection_screen(mode); }
 
-// The pages of things to tap that a conversation holds up: the shipyard's (Customize and View Ship, then the parts, on
-// the Collection's own page) and the Treasure Teller's (what to sell). They are played as the Collection is, with the
+// The pages of things to tap that a conversation holds up: the shipyard's (Customize and View Ship, then the parts or
+// the ship, on the Collection's own pages) and the Treasure Teller's (what to sell). They are played as the Collection is, with the
 // pointer, though the talk goes on all the while; what looks like answers there (the Teller's two tabs) is tapped, too.
 constexpr bool talk_page(uint32_t mode) { return mode == 26 || collection_screen(mode); }
 // Where B leaves such a page, or one of the Collection's, when that is not the red back arrow in the corner: a page under

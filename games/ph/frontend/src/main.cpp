@@ -1302,6 +1302,8 @@ public:
         // the 3D up top - the chart from Route - nor with a message box open, Linebeck talking)
         const bool at_sea = (s_.boat.load() & 1) && ph::warp::current_course() == 0;
         const bool ship_battle = (s_.boat.load() & 1) && ph::warp::current_course() == ph::boat::kShipBattle;
+        // (the Cannon Game: the ship sails itself there too, and the game shows neither its lever nor its Menu button)
+        const bool cannon_game = (s_.boat.load() & 1) && ph::warp::current_course() == ph::boat::kCannonGame;
         int deck = -1;
         bool wheel_seen = false;
         if (rt_->screen_swap() || (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0) {
@@ -1310,7 +1312,7 @@ public:
             std::vector<ntr::ObjRect> objs;
             uint32_t objs_seq = 0;
             ph::touch_objs(1, objs, objs_seq);
-            deck = ph::boat::deck_from_screen(objs);
+            deck = cannon_game ? int(ph::boat::jump_shown(objs)) : ph::boat::deck_from_screen(objs);
             if (deck == 0 && last_boat_mode_ == int(ntr::VehicleMode::Boat) && deck_hold_ > 0) deck = 1;
             const uint32_t cams = rt_->peek32(ph::freecam::kCameraManager);
             const auto in_ram = [](uint32_t p) { return p >= 0x02000000u && p < 0x02400000u - 0x200u && !(p & 3); };
@@ -1336,8 +1338,16 @@ public:
         // (not where the ship has a wheel to steer it by, the fog before the Ghost Ship)
         const bool free_sea = at_sea && !wheel_seen && s_.free_sailing.load() && !s_.europe && ph::sailing::release_addresses().known();
         // (the fight with the Ghost Ship steers itself; the crosshair is the same stick's as at sea)
-        const bool right_sight = free_sea || (ship_battle && s_.free_sailing.load() && !s_.europe);
+        // (the Cannon Game: nothing to steer, so the right stick always, and the left one and the arrow keys as well)
+        const bool right_sight = free_sea || cannon_game || (ship_battle && s_.free_sailing.load() && !s_.europe);
         const bool sea_chart = free_sea && !boat_on && rt_->screen_swap() && (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) == 0;
+        float sight_x = 0.0f, sight_y = 0.0f;
+        if (cannon_game && boat_on) {
+            const uint32_t keys = held & ~pad_dpad;
+            sight_x = float((keys & ntr::KeyRight) != 0) - float((keys & ntr::KeyLeft) != 0);
+            sight_y = float((keys & ntr::KeyDown) != 0) - float((keys & ntr::KeyUp) != 0);
+            held &= ~ntr::Pointer::kDpad, pressed &= ~ntr::Pointer::kDpad;
+        }
         // (nor do they move the cannon's sight: the stick's. With the ship's menu bar open they are its selector's)
         if (boat_on && !s_.menu_bar_open.load()) held &= ~pad_dpad, pressed &= ~pad_dpad;
         // (the salvage arm: its lever is the stick's and the keys' - ph_boat.hpp - and no pointer meanwhile)
@@ -1693,8 +1703,8 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page);
-            sea_objs_ = at_sea || ship_battle;
+            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page);
+            sea_objs_ = at_sea || ship_battle || cannon_game;
             {
                 bool paused = false;
                 if (pause_look) {
@@ -1952,7 +1962,8 @@ public:
             std::fprintf(stderr, "pad: pointer %s%s (link_free %d needed %d ship mode %d lever %d/%d, frame %llu)\n",
                          pointing ? "on" : "off", pointer_.summoned() ? " (right stick)" : "", int(link_free),
                          int(pin.needed), int(boat_mode), int(boat_rb.valid), int(boat_rb.lever), (unsigned long long)f);
-        ph::padhooks::set_active(pad_play && !pointing);
+        // (the Cannon Game: the game counts Link as free to act there, so his A was a second shot, straight ahead)
+        ph::padhooks::set_active(pad_play && !pointing && !(cannon_game && boat_on));
         ph::padhooks::set_placing(pad_play);
         ph::padhooks::set_clean_keys(pad_play);  // (Layout below gives the game its buttons: a patch's own checks aside)
         // (aiming: Link walks while the pen is up, stands while it is down; A and B are the item's, not his)
@@ -2021,6 +2032,11 @@ public:
                 vraw_.mouse_right = false;
             }
             if (ship_battle) vraw_.buttons &= ~(ntr::kVbJump | ntr::kVbMap);  // (the game shows neither there: a tap would be a shot)
+            if (cannon_game) {
+                vraw_.buttons &= ~ntr::kVbMap;  // (no Route there: a tap would be a shot)
+                if (std::hypot(vraw_.lx, vraw_.ly) > std::hypot(vraw_.rx, vraw_.ry)) vraw_.rx = vraw_.lx, vraw_.ry = vraw_.ly;
+                vraw_.lx = vraw_.ly = 0.0f;
+            }
             if (!vraw_.mouse_right) vraw_.mouse_dx = vraw_.mouse_dy = 0;  // (the mouse turns the view only with its right button)
             if (live) s_.vtouch.take(vraw_);  // (the touch zones: Go, Stop, Jump, the view's taps and drags)
             int lx = 128, ly = 125;  // (Link on the deck, as the aim log shows it at sea, until known)
@@ -2029,9 +2045,10 @@ public:
             // (not where the lever is not read: there the chart cannot be told from the deck, so the mouse and the
             // pointer stay the stylus's. Nor before the ship has its cannon)
             craw.use_right_stick = right_sight;
-            craw.active = !wheel_on && boat_rb.valid && ph::boat::has_cannon([this](uint32_t a) { return rt_->peek32(a); });
+            craw.active = !wheel_on && boat_rb.valid && (cannon_game || ph::boat::has_cannon([this](uint32_t a) { return rt_->peek32(a); }));
+            if (std::hypot(vraw_.rx, vraw_.ry) <= ntr::CannonAim::kDeadZone) craw.kb_dx = sight_x, craw.kb_dy = sight_y;  // (the arrow keys)
             craw.show_idle = pointer_on;
-            craw.fire_pressed = sea_fire && pointer_on;
+            craw.fire_pressed = sea_fire && (pointer_on || cannon_game);
             craw.mouse_valid = live && s_.cannon_mouse_valid.load();
             craw.mouse_x = float(s_.aim_mouse_x.load()) / 16.0f;
             craw.mouse_y = float(s_.aim_mouse_y.load()) / 16.0f;
@@ -2185,7 +2202,7 @@ public:
         // The temple's crest door: the Sea Chart up there takes the crest when the DS is closed (ph_crest.hpp), so the
         // lid is closed and opened for the player once a chart is fully in view.
         if (crest_.step(ph::crest::read([this](uint32_t a) { return rt_->peek32(a); }, ph::warp::current_course(),
-                                        ph::warp::current_map(), s_.europe))) {
+                                        ph::warp::current_map()))) {
             std::fprintf(stderr, "crest: a sea chart is open at the crest door: closing the lid (frame %llu)\n",
                          (unsigned long long)f);
             ntr::pulse_lid_close(ph::crest::kLidFrames);
@@ -6272,7 +6289,7 @@ int main(int argc, char** argv) {
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints;
         settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
-        if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
+        if (r == ntr::MenuResult::PulseLid) {  // "Close the DS": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
         }
@@ -6767,7 +6784,9 @@ int main(int argc, char** argv) {
                         if (k != SDL_SCANCODE_UNKNOWN) {
                             ntr::MenuState ms = menu_state();
                             menu_done(ms, menu.key(k, ms));
-                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks(), menu_hold_back |= ntr::KeyStart;
+                            if (ds == ntr::kDsStart && !menu.open) start_closed_menu_at = SDL_GetTicks();
+                            // (the button that closed it is not also the game's, until it is let go)
+                            if (!menu.open) menu_hold_back |= pad_button_bit(settings.buttons, b);
                         }
                         break;
                     }
@@ -6903,6 +6922,8 @@ int main(int argc, char** argv) {
                     if (menu.open) {  // the menu has the keyboard
                         ntr::MenuState ms = menu_state();
                         menu_done(ms, menu.key(k, ms));
+                        // (the key that closed it is not also the game's: Enter on Load is Start, the Adventure menu)
+                        if (!menu.open) map_hold_back |= key_bit(settings.buttons, k);
                         break;
                     }
                     // (Esc over the port's own menu: back, as B, the game thread's to take; F1 still opens this one)

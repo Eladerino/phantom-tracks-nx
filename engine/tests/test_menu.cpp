@@ -564,7 +564,7 @@ void carried_rows() {
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
-        CHECK(tab_of(kRowLid) == MenuTab::Controls);
+        CHECK(tab_of(kRowLid) == MenuTab::Game);
     }
 
     // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
@@ -728,6 +728,22 @@ void input() {
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::Quit);
     keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE});  // (B: the question goes, the menu stays)
     CHECK(m.modal == -1 && m.open);
+
+    // Continue loads another moment: it asks first, Cancel chosen. Only Load loads.
+    s.resume_time = "12-11 18:00";
+    focus_on(m, s, MenuTab::Game, kRowContinue);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+    CHECK(row_of(m.rows(s), kRowContinue)->confirm.find("12-11 18:00") != std::string::npos);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.open);  // (A twice: nothing lost)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE}) == MenuResult::None && m.modal == -1 && m.open);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::Continue);
+    m.open = true;
+    s.resume_time.clear();  // (nothing to continue: nothing to ask)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1);
+    // Close the DS: at once, nothing is lost by it.
+    focus_on(m, s, MenuTab::Game, kRowLid);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::PulseLid && m.modal == -1);
+    m.open = true;
 
     // A toggle: Left / Right set it, A flips it.
     focus_on(m, s, MenuTab::Display, kRowFullscreen);
@@ -982,6 +998,33 @@ struct MenuLayoutTest {
         if (failures != before)
             std::fprintf(stderr, "  (tab %s page %d focus %d, %.0f x %.0f, %s)\n", menu_tab_name(m.current()), int(m.page), m.focus, w, h,
                          m.pad_hints ? "gamepad" : "keyboard");
+    }
+
+    // The mouse on Continue: a click on it asks, and Cancel or a click beside the question loads nothing.
+    static void continue_by_mouse() {
+        for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+            MenuState s = full_state(game);
+            s.resume_time = "12-11 18:00";
+            Menu m;
+            m.open = true;
+            m.tab = int(MenuTab::Game);
+            m.reset();
+            const int w = 1280, h = 720;
+            const auto click = [&](const Rect& r) { return m.click(r.x + r.w / 2, r.y + r.h / 2, w, h, 1, s); };
+            const auto load = [&] {
+                const Menu::Geometry g = m.geometry(s, w, h);
+                for (size_t i = 0; i < g.rows_data.size(); i++)
+                    if (g.rows_data[i].id == kRowContinue) return click(g.boxes[i].band);
+                return MenuResult::Quit;
+            };
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[0]) == MenuResult::None && m.modal == -1 && m.open);
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(m.click(2, 2, w, h, 1, s) == MenuResult::None && m.modal == -1);
+            m.open = true;
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::Continue);
+        }
     }
 
     // A stepper with a mouse, both games: only the large arrows pick and only the verb acts; the label, value,
@@ -1245,6 +1288,7 @@ int main(int argc, char** argv) {
     repeat();
     mouse();
     MenuLayoutTest::run();
+    MenuLayoutTest::continue_by_mouse();
     fuzz();
     button_words();
     crisp_letters();

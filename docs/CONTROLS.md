@@ -58,7 +58,7 @@ Fixed gamepad inputs, never remapped:
 | Right Shift or Backspace | Select |
 | M (hold) | Blow |
 | N (hold) | Shout |
-| C | DS lid: tap to close and open, hold to keep it shut |
+| C | DS lid: tap to close and open, hold to keep it shut. With a controller: Close the DS, on the program menu's Game page |
 | R | Phantom Zelda (Spirit Tracks); Link and Gongoron (Phantom Hourglass) |
 | V | The Adventure menu, open and close |
 | F | The quick wheel, on foot |
@@ -301,6 +301,8 @@ With Free sailing off, or on other releases, the ship only follows the route you
 | Camera | Right stick (free sailing: push the crosshair past the screen's edge) | Hold the right mouse button and move |
 
 In the fight with the Ghost Ship the ship steers itself, but the crosshair, the cannon and the camera work the same.
+The Cannon Game (Salvatore's targets) has the same crosshair, Fire and Jump. Nothing is steered there, so either stick
+moves the crosshair, whatever the Free sailing setting, and so do the arrow keys.
 
 The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
 stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
@@ -362,7 +364,7 @@ In the fog before the Ghost Ship, and nowhere else, the ship has a wheel to stee
 | Speed up | RT, one notch a press | Up |
 | Slow down, reverse | LT, one notch a press | Down |
 | Switch the track | D-pad Left or Right | Left or Right |
-| Whistle | Hold the left face button | Hold Space |
+| Whistle | Left face button; hold to keep it sounding | Space; hold to keep it sounding |
 | Fire the cannon | Bottom face button (A), at the crosshair; hold to keep firing | F, or left-click the view; hold to keep firing |
 | Move the crosshair | Left stick | Move the mouse |
 | Camera | Right stick | Hold the right mouse button and move |
@@ -378,6 +380,9 @@ starts on one of them drags it, anywhere else it fires.
 Braking stops at Stop before Reverse (press again after a short pause), and on the USA release
 a track switch can be chosen before the fork; pressing the same direction again cancels it.
 Both behaviours have settings. Other releases keep their own gear count and switch right away.
+
+The first ride, with Alfonzo, has no Route button yet, so the rail map does not open there. The switch answers once he has
+finished talking.
 
 On the Rail Map (USA release) the D-pad goes from station to station and A draws the route there along the open rails;
 then Left and Right choose GO! or CANCEL, A answers, and B cancels. The edges of the map, where the rails go on into the
@@ -468,7 +473,7 @@ Fixed keys, both games, while the program menu is closed:
 | F6 | Minimap on or off |
 | F5 / F8 | Save state / load state, selected slot |
 | F7 / Shift + F7 | Next / previous slot |
-| F9 | Continue from the resume state |
+| F9 | Continue from the resume state, at once (Continue in the program menu asks first) |
 | F12 | Screenshot of both screens |
 | ` held | Fast-forward, as fast as the machine runs it |
 | F10 | Developer pause, only with developer tools on |
