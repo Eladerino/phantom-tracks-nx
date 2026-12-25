@@ -1486,7 +1486,18 @@ public:
         const bool message = (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0;
         const bool dialogue = message;
         // A page of things to tap that a conversation holds up (ph_assist.hpp): the shipyard's, the Treasure Teller's.
-        const bool talk_page = dialogue && !cutscene && rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::talk_page(touch_mode);
+        // (not a shop's screen, the same number: there the choices are the selectors')
+        bool talk_page = false;
+        {
+            const bool talk = dialogue && !cutscene && rt_->peek32(ph::freecam::kGameMode) == 2;
+            std::vector<ntr::ObjRect> objs;
+            std::vector<ph::padhooks::ShopWareSpot> spots;
+            uint32_t seq = 0;
+            int seller = -1;
+            talk_screen_ = talk && touch_mode == ph::assist::kTalkScreen;
+            if (talk_screen_) ph::touch_objs(1, objs, seq);
+            talk_page = talk_page_.step(talk, touch_mode, objs, talk_screen_ && ph::padhooks::shop_wares(spots, seller));
+        }
         if (dialogue != last_dialogue_ && ph::padhooks::debug())
             std::fprintf(stderr, "pad: dialogue %s (frame %llu)\n", dialogue ? "on" : "off", (unsigned long long)f);
         last_dialogue_ = dialogue;
@@ -1708,7 +1719,7 @@ public:
             // (at sea: the deck is told by its sprites, above; the adventure menu: the Menu bar's Collection)
             // (the pause screen's HD buttons: HD text on, the USA release, in play - its stripes are sprites)
             const bool pause_look = ph::hd_text_enabled() && !s_.europe && rt_->peek32(ph::freecam::kGameMode) == 2;
-            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page);
+            ph::set_touch_objs(look || pointer_on || picture || at_sea || ship_battle || cannon_game || fishing_on_ || s_.adventure_ready.load() || wheel_free_ || pause_look || cutscene || talk_page || talk_screen_);
             sea_objs_ = at_sea || ship_battle || cannon_game;
             {
                 bool paused = false;
@@ -2774,7 +2785,7 @@ public:
         }
         if (ok) autosave_.restart();
         if (ok) shop_pictures_.reset(), in_shop_.reset();
-        if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), goron_.reset(), goron_out_ = {};
+        if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), talk_page_.reset(), goron_.reset(), goron_out_ = {};
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
             boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
             sphere_.reset();
@@ -4660,6 +4671,8 @@ private:
     int map_walk_frames_ = 0;     // frames left in which a missing HUD is no cutscene
     bool last_cutscene_ = false;  // (the debug log's cutscene on / off: in_cutscene)
     bool last_dialogue_ = false;  // (the debug log's conversation on / off)
+    ph::assist::TalkPage talk_page_;  // the shipyard's or the Treasure Teller's page in a talk (ph_assist.hpp)
+    bool talk_screen_ = false;        // ...or a shop: the touch screen they share
     uint32_t last_touch_mode_ = 0;  // (the debug log's touch screen: the game's own number for what it shows)
     bool last_link_free_ = false;
     bool item_was_ = false;       // (an item held ready last frame: the pointer goes on Link as it comes out)

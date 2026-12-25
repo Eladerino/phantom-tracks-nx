@@ -160,7 +160,35 @@ constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || mod
 // The pages of things to tap that a conversation holds up: the shipyard's (Customize and View Ship, then the parts or
 // the ship, on the Collection's own pages) and the Treasure Teller's (what to sell). They are played as the Collection is, with the
 // pointer, though the talk goes on all the while; what looks like answers there (the Teller's two tabs) is tapped, too.
-constexpr bool talk_page(uint32_t mode) { return mode == 26 || collection_screen(mode); }
+// A shop holds the same touch screen up (26) while its wares are chosen from and one is held up, and there the choice and
+// shop selectors have the buttons. So 26 is a page only by what is on it: the shipyard's red back arrow in the corner,
+// or the Teller's own buttons at the bottom, and no ware in the room (`wares`: ph::padhooks::shop_wares).
+constexpr uint32_t kTalkScreen = 26;
+inline bool talk_screen_page(const std::vector<ntr::ObjRect>& objs) {
+    constexpr int kRedArrow = 8, kButtons = 2;  // (the palettes)
+    for (const ntr::ObjRect& o : objs) {
+        if (o.affine || o.h() != 32) continue;
+        if (o.palette == kRedArrow && o.w() == 32 && o.x0 >= -8 && o.x0 <= 8 && o.y0 >= 150 && o.y0 <= 168) return true;
+        if (o.palette == kButtons && o.w() == 64 && o.y0 >= 152 && o.y0 <= 168) return true;
+    }
+    return false;
+}
+class TalkPage {
+public:
+    // Each frame. `talk`: a conversation is up, in play. Known once, the page stays one while its sprites slide about,
+    // until the talk or the touch screen goes on to something else.
+    bool step(bool talk, uint32_t mode, const std::vector<ntr::ObjRect>& objs, bool wares) {
+        if (!talk || wares) on_ = false;
+        else if (collection_screen(mode)) on_ = true;
+        else if (mode != kTalkScreen) on_ = false;
+        else on_ = on_ || talk_screen_page(objs);
+        return on_;
+    }
+    void reset() { on_ = false; }
+
+private:
+    bool on_ = false;
+};
 // Where B leaves such a page, or one of the Collection's, when that is not the red back arrow in the corner: a page under
 // another (a part, a treasure) has a blue one a little higher, and the Treasure Teller's have a Quit at the bottom, the
 // last of the buttons there. False: neither is up.
