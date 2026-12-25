@@ -530,6 +530,7 @@ mouse, without the suite letter shortcuts.
   driving, a vehicle button wins over the on-foot map. The cannon's Fire is one of them: it can go on a face
   button, LB, RB or the D-pad, or on any key. It fires in the Cannon Game and throws the rabbit net too.
 - Binding something already in use swaps the two, so nothing is lost. Reset rows put the
-  on-foot map, the keyboard, or one vehicle set back to default.
+  on-foot map, the keyboard, or one vehicle set back to default. Reset all buttons and keys, in game, puts the
+  on-foot map, the keyboard and that game's vehicle back.
 - Everything else on this page is fixed. Take care binding a DS button onto a hotkey like F5
   or Tab: both can fire.
