@@ -2784,7 +2784,7 @@ public:
             s_.save_backup_pending = true;
         }
         if (ok) autosave_.restart();
-        if (ok) shop_pictures_.reset(), in_shop_.reset();
+        if (ok) shop_pictures_.reset(), shop_order_.reset(), in_shop_.reset();
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), talk_page_.reset(), goron_.reset(), goron_out_ = {};
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
             boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
@@ -3450,8 +3450,7 @@ private:
                         r.id = w.actor;
                         st.wares.push_back(r);
                     }
-                    std::sort(st.wares.begin(), st.wares.end(),
-                              [](const ntr::ShopRow& a, const ntr::ShopRow& b) { return a.box.x0 < b.box.x0; });
+                    shop_order_.sort(st.wares, seller == 2 && !st.picked);
                     std::sort(buttons.begin(), buttons.end());
                     if (!buttons.empty()) st.back_x = buttons.back().first, st.back_y = buttons.back().second;
                     if (st.picked && buttons.size() >= 2) st.buy_x = buttons.front().first, st.buy_y = buttons.front().second;
@@ -3469,7 +3468,7 @@ private:
                     if (const ntr::ChoiceBox* p = shop_pictures_.find(r.id, r.item)) r.kept = true, r.picture = *p;
                 if (shop_now) shop_state_ = st;
                 if (count_game_frame) shop_seen_.frame(shop_now);
-                if (!shop_seen_.on(10)) shop_pictures_.reset();
+                if (!shop_seen_.on(10)) shop_pictures_.reset(), shop_order_.reset();
                 // The message box: the 2D of the engine that was on the top screen in the frame the pictures are of (they
                 // come a frame late or more), no captures; cut out on the CPU.
                 for (int e = 0; e < 2; e++) {
@@ -3492,7 +3491,7 @@ private:
                     }
                 }
             } else if (count_game_frame) {
-                shop_seen_.reset(), shop_box_seen_.reset(), shop_pictures_.reset();
+                shop_seen_.reset(), shop_box_seen_.reset(), shop_pictures_.reset(), shop_order_.reset();
             }
             sf.shop = shop_seen_.on(10) && dual_3d_ && !shop_state_.wares.empty();
             // The title (mode 1, StartupScreen, with two-screen 3D: the seagulls): the logo over its sky, covering the
@@ -4419,6 +4418,7 @@ private:
     ntr::ShopState shop_state_;
     bool shop_page_ = false;           // the Single layout's shop page is shown
     ntr::Recently shop_seen_, shop_box_seen_;
+    ntr::WareOrder shop_order_;        // the list's order (shop_select.hpp)
     ntr::ShopPictures shop_pictures_;  // where each ware is in the kept picture of the counter (shop_select.hpp)
     ntr::Recently in_shop_;            // a shop's wares seen lately, whatever the layout
     ntr::LayerJob shop_text_[2];

@@ -268,6 +268,41 @@ void pictures() {
 }
 }  // namespace
 
+// The list's order: the counter's at rest, kept while a ware is held up; by place for a ware not seen at rest.
+void order() {
+    using Rows = std::vector<ShopWare>;
+    const auto row = [](uint32_t id, float x) {
+        ShopWare w;
+        w.id = id, w.box = {x, 40, x + 40, 80};
+        return w;
+    };
+    const auto is = [](const Rows& r, std::vector<uint32_t> ids) {
+        if (r.size() != ids.size()) return false;
+        for (size_t i = 0; i < ids.size(); i++)
+            if (r[i].id != ids[i]) return false;
+        return true;
+    };
+    ntr::WareOrder o;
+    Rows r{row(3, 110), row(1, 40), row(2, 70)};
+    o.sort(r, false);
+    CHECK(is(r, {1, 2, 3}));  // (nothing known yet: by place)
+    o.sort(r, true);
+    CHECK(is(r, {1, 2, 3}));
+    r = {row(1, 40), row(2, 150), row(3, 110)};  // (2 held up, right of 3)
+    o.sort(r, false);
+    CHECK(is(r, {1, 2, 3}));
+    r = {row(1, 40), row(9, 70), row(3, 110)};  // (2 sold, its sign in its place)
+    o.sort(r, false);
+    CHECK(is(r, {1, 9, 3}));
+    o.sort(r, true);
+    r = {row(1, 150), row(9, 70), row(3, 110)};
+    o.sort(r, false);
+    CHECK(is(r, {1, 9, 3}));
+    o.reset();
+    o.sort(r, false);
+    CHECK(is(r, {9, 3, 1}));
+}
+
 int main() {
     move();
     tap();
@@ -276,6 +311,7 @@ int main() {
     list();
     marked_quit();
     pictures();
+    order();
     if (failures == 0) std::printf("test_shop_select: all passed\n");
     return failures == 0 ? 0 : 1;
 }
