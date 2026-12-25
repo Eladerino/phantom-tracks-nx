@@ -529,6 +529,7 @@ mouse, without the suite letter shortcuts.
   Controls, Gamepad buttons. Sticks, triggers and the mouse camera stay fixed. While you are
   driving, a vehicle button wins over the on-foot map.
 - Binding something already in use swaps the two, so nothing is lost. Reset rows put the
-  on-foot map, the keyboard, or one vehicle set back to default.
+  on-foot map, the keyboard, or one vehicle set back to default. Reset all buttons and keys, in game, puts the
+  on-foot map, the keyboard and that game's vehicle back.
 - Everything else on this page is fixed. Take care binding a DS button onto a hotkey like F5
   or Tab: both can fire.

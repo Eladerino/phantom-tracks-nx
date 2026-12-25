@@ -5932,6 +5932,7 @@ int main(int argc, char** argv) {
         settings.fps_corner = ms.fps_corner;
         settings.stick = ms.stick;
         settings.buttons = ms.buttons;
+        if (ms.vehicle_reset) settings.train_binds = ntr::default_vehicle_binds(ntr::VehicleSet::Train);
         settings.pad_play = ms.pad_play;
         settings.train = ms.train;
         flute_song_pick = ms.flute_song;
