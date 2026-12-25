@@ -66,6 +66,14 @@ int deck_from_screen(const std::vector<ntr::ObjRect>& objs) {
     return 0;
 }
 
+bool jump_shown(const std::vector<ntr::ObjRect>& objs) {
+    for (const ntr::ObjRect& o : objs)
+        if (std::lround(o.x0) == 127 && std::lround(o.y0) == 176 && std::lround(o.w()) == 32 && std::lround(o.h()) == 16 &&
+            (o.a2 & 0x3FF) == 0x089)
+            return true;
+    return false;
+}
+
 ntr::TouchPoint Crane::step(const In& in) {
     if (!in.active) {
         *this = {};
@@ -134,10 +142,10 @@ ntr::VehicleMode mode(int course, const Readback& rb, int deck) {
     if (rb.valid) {
         if (course == 0 && deck == 0) return ntr::VehicleMode::Map;  // (the chart, the slate: a lever read is not shown)
         if (rb.lever) return ntr::VehicleMode::Boat;
-        if ((course == 0 || course == kShipBattle) && deck == 1) return ntr::VehicleMode::Boat;  // (the deck with no route: no lever)
+        if ((course == 0 || course == kShipBattle || course == kCannonGame) && deck == 1) return ntr::VehicleMode::Boat;  // (the deck with no route: no lever)
         return course == 0 ? ntr::VehicleMode::Map : ntr::VehicleMode::None;
     }
-    if (course == kShipBattle) return deck == 0 ? ntr::VehicleMode::None : ntr::VehicleMode::Boat;
+    if (course == kShipBattle || course == kCannonGame) return deck == 0 ? ntr::VehicleMode::None : ntr::VehicleMode::Boat;
     return course == 0 ? ntr::VehicleMode::Boat : ntr::VehicleMode::None;  // (not read: the sea is the ship's)
 }
 
