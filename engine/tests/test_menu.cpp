@@ -812,11 +812,16 @@ void input() {
     s.slot = 1;
     CHECK(keys(m, s, {SDL_SCANCODE_LEFT}) == MenuResult::Changed && s.slot == 12);
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
-    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::LoadState);
+    // (Y asks: one press, and what was played since would be gone. A opens the slot's list, whose Load does not.)
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.open);  // (Cancel)
+    CHECK(keys(m, s, {SDL_SCANCODE_L, SDL_SCANCODE_L, SDL_SCANCODE_ESCAPE}) == MenuResult::None && m.modal == -1 && m.open);
+    CHECK(keys(m, s, {SDL_SCANCODE_L, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::LoadState && s.slot == 4);
+    m.open = true;
     CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::None && m.modal == Menu::kAskOverwrite && m.modal_pick == 0);
     CHECK(keys(m, s, {SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::SaveState);
     s.slot = 2;
-    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None);  // (nothing to load)
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == -1);  // (nothing to load)
     CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::SaveState && m.modal == -1);
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.popup == Menu::kPopupSlot && m.popup_pick == 1);  // (an empty slot: "Save here")
@@ -846,7 +851,9 @@ void input() {
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
     s.slot = 13;
     CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::None && m.modal == -1);
-    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::LoadState);
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+    CHECK(keys(m, s, {SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::LoadState);  // (an autosave too)
+    m.open = true;
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.popup == Menu::kPopupSlot && menu_detail::popup_entries(m, s, {}).size() == 1);  // (Load alone)
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
@@ -1024,6 +1031,17 @@ struct MenuLayoutTest {
             m.open = true;
             CHECK(load() == MenuResult::None && m.modal == kRowContinue);
             CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::Continue);
+            // The States page's own Load button, the same.
+            m = Menu{};
+            m.open = true;
+            m.tab = int(MenuTab::States);
+            m.reset();
+            s.slot = 1;
+            CHECK(click(m.geometry(s, w, h).state_buttons[2]) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+            CHECK(inside(m.geometry(s, w, h).modal, m.geometry(s, w, h).panel));
+            CHECK(click(m.geometry(s, w, h).modal_buttons[0]) == MenuResult::None && m.modal == -1 && m.open);
+            CHECK(click(m.geometry(s, w, h).state_buttons[2]) == MenuResult::None && m.modal == Menu::kAskLoad);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::LoadState);
         }
     }
 

@@ -1737,7 +1737,7 @@ final class GameMenu {
         buttons(list, null, "states.actions", "Slot " + chosen, new String[] {"Save to " + chosen, "Load " + chosen},
                 new boolean[] {true, used}, i -> {
                     if (i == 0) save(chosen);
-                    else load(chosen);
+                    else askLoad(chosen);
                 }).help("A state is the whole game at that moment. Loading one never changes your save in the game "
                         + "itself.");
     }
@@ -1779,6 +1779,14 @@ final class GameMenu {
         if (when == null) go.run();
         else confirm("Save over slot " + slot + "?", "It holds the state saved " + when + ". Saving replaces it.",
                 "Save over it", go);
+    }
+
+    /** Y, or the page's Load button: one press, so it asks (the slot's own window is a second one already). */
+    private void askLoad(int slot) {
+        final String when = slotTime(slot);
+        if (when == null) return;
+        confirm("Load " + slotName(slot) + "?", "It was saved " + when + ". What you did since then is lost.", "Load",
+                () -> load(slot));
     }
 
     private void load(int slot) {
@@ -1983,7 +1991,7 @@ final class GameMenu {
                 if (first && tab == MenuRows.STATES) save(focusedSlot());
                 return true;
             case PadMap.DS_Y:
-                if (first && tab == MenuRows.STATES) load(focusedSlot());
+                if (first && tab == MenuRows.STATES) askLoad(focusedSlot());
                 return true;
             default:
                 return true;
