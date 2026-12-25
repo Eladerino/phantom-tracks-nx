@@ -6,9 +6,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "hd_text.hpp"
+#include "ntr/runtime.hpp"
 #include "obj_rect.hpp"
 
 struct NtrCpu;
@@ -45,6 +47,12 @@ const stbtt_fontinfo* hd_font_info();
 // Clear tracked canvases and visible draw lists (call after loading a save state).
 void hd_text_reset();
 
+// The text recorded in the tracked canvases, for a save state: with HD text on the game never draws it into the DS's
+// memory, so a state alone would bring its boxes back empty. hd_text_restore() puts back what hd_text_save() gave
+// (after hd_text_reset); false if the data is not from this build's format.
+std::vector<uint8_t> hd_text_save();
+bool hd_text_restore(const std::vector<uint8_t>& data);
+
 // Two-screen 3D (main.cpp): engine A draws on both screens on alternate frames and each screen shows its last picture
 // from engine A; engine B's text (a copy of that frame) is then not shown, each screen keeps engine A's.
 void set_dual_screen_3d(bool on);
@@ -70,6 +78,11 @@ void text_lines(int layer, std::vector<TextBox>& out);
 // set_touch_objs(true) (a controller and the setting on). `seq`: the snapshot's number, new with each flush.
 void set_touch_objs(bool on);
 void touch_objs(int layer, std::vector<ntr::ObjRect>& out, uint32_t& seq);
+
+// At each frame's end, before it is drawn: shows the words that belong to this picture, and works out the next one's from the
+// sprites that are in place for it, less what other sprites cover (hd_cover.hpp). `video16`: Runtime::video16.
+// `a_on_top`: engine A is on the top screen in this picture.
+void hd_text_frame(const std::function<uint16_t(uint32_t)>& video16, const ntr::Frame& frame, bool a_on_top);
 
 // Copy the glyphs currently visible on `layer` (0 = top screen, 1 = bottom screen).
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);

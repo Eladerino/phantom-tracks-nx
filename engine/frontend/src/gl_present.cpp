@@ -990,6 +990,10 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
                                                         : left + float(ag->xoff) * scale_x;
         const float base_y = where.y + (ds_y + g.baseline - 1.5f) * sy;
         const float draw_y = base_y + float(ag->yoff) * scale_y;
+        // (the part of it no sprite covers: hd_cover.hpp)
+        const float cut_y0 = std::max(draw_y, where.y + g.clip_y0 * sy), cut_y1 = std::min(draw_y + draw_h, where.y + g.clip_y1 * sy);
+        if (cut_y1 <= cut_y0 || draw_h <= 0.0f) continue;
+        const float dv = (ag->v1 - ag->v0) / draw_h, v0 = ag->v0 + (cut_y0 - draw_y) * dv, v1 = ag->v0 + (cut_y1 - draw_y) * dv;
 
         // Add a subtle dark shadow behind light text (white/colored on dark boxes); keep dark ink crisp on parchment.
         const float r = float((g.argb >> 16) & 0xFFu) / 255.0f;
@@ -998,11 +1002,11 @@ void GlPresenter::draw_hd_text(int layer, const Rect& where, int wide_extra, con
         const float luma = 0.299f * r + 0.587f * gr + 0.114f * b;
         if (luma > 0.45f) {
             set_color(u_color_, 0x80000000u);
-            quad({draw_x + 0.45f * sx, draw_y + 0.65f * sy, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
+            quad({draw_x + 0.45f * sx, cut_y0 + 0.65f * sy, draw_w, cut_y1 - cut_y0}, ag->u0, v0, ag->u1, v1);
         }
 
         set_color(u_color_, g.argb);
-        quad({draw_x, draw_y, draw_w, draw_h}, ag->u0, ag->v0, ag->u1, ag->v1);
+        quad({draw_x, cut_y0, draw_w, cut_y1 - cut_y0}, ag->u0, v0, ag->u1, v1);
     }
 
     glDisable(GL_SCISSOR_TEST);

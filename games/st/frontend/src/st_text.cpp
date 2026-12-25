@@ -9,11 +9,13 @@
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
 
 #include "button_icons.hpp"
+#include "hd_cover.hpp"
 #include "ntr/recomp.h"
 
 namespace st {
@@ -89,6 +91,15 @@ std::unordered_map<uint32_t, ObjCanvas> g_canvases;
 std::vector<PendingEntry> g_pending[2];  // indexed by 2D engine (0 = A, 1 = B)
 std::vector<HdGlyph> g_visible[2];       // indexed by screen layer (0 = top, 1 = bottom)
 std::vector<DrawnText> g_drawn_pending[2];  // every text object drawn this frame, by 2D engine
+// The words of an OAM flush, by 2D engine.
+struct FlushedText {
+    std::vector<PendingEntry> glyphs;
+    std::vector<DrawnText> drawn;
+};
+// The words follow their sprites (hd_text_frame): the game flushes at the vertical blank, the sprites go to the OAM right
+// after, and to the screen with the picture that comes next.
+FlushedText g_flushed[2];  // the last flush's
+std::vector<HdGlyph> g_next[2];  // the letters of the next picture
 std::vector<TextBox> g_box_pending[2];   // the text boxes drawn this frame, by 2D engine
 std::vector<TextBox> g_box_visible[2];   // ... as shown, by screen layer
 std::vector<TextBox> g_line_pending[2];  // the lines of text in them, by 2D engine (text_lines)
@@ -253,6 +264,48 @@ uint32_t rgb555_to_argb(uint16_t c15, uint8_t bright_mode, uint8_t bright_factor
     return 0xFF000000u | (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
 }
 
+using Read16 = std::function<uint16_t(uint32_t)>;
+
+// Word lists into the letters to draw: in the colours their palette has now, less what the DS hides of them.
+void resolve_text(const Read16& rd16, int engine, uint32_t dispcnt, const std::vector<PendingEntry>& glyphs,
+                  const std::vector<DrawnText>& drawn, std::vector<HdGlyph>& out) {
+    if (glyphs.empty()) return;
+    const uint16_t mb = rd16(engine == 0 ? kMasterBrightA : kMasterBrightB);
+    const uint32_t pal_ram = engine == 0 ? kObjPalA : kObjPalB;
+    out.reserve(out.size() + glyphs.size());
+    // Text under a panel: on the DS a background layer drawn between two text objects hides the one behind where
+    // they overlap (the collection's letter, its paper a background in front of the letter list's titles). The HD
+    // text is drawn over everything, so such text is left out: a glyph of a text object, with another text object
+    // of a lower OBJ priority over it and an enabled background whose priority lies between the two.
+    const uint32_t bgcnt = engine == 0 ? 0x04000008u : 0x04001008u;
+    const uint8_t bg_prio[4] = {uint8_t(rd16(bgcnt) & 3u), uint8_t(rd16(bgcnt + 2) & 3u), uint8_t(rd16(bgcnt + 4) & 3u), uint8_t(rd16(bgcnt + 6) & 3u)};
+    const auto covered = [&](const PendingEntry& e) {
+        const float gx0 = e.glyph.ds_x, gy0 = e.glyph.ds_y;
+        const float gx1 = gx0 + std::max(1.0f, e.glyph.slot_w), gy1 = gy0 + std::max(1.0f, e.glyph.cell_h);
+        for (const DrawnText& d : drawn) {
+            if (d.prio >= e.prio || gx1 <= d.x0 || gx0 >= d.x1 || gy1 <= d.y0 || gy0 >= d.y1) continue;
+            for (int k = 0; k < 4; k++)
+                if ((dispcnt & (1u << (8 + k))) && bg_prio[k] >= d.prio && bg_prio[k] < e.prio) return true;
+        }
+        return false;
+    };
+    const ntr::ObjCover<Read16> cover(rd16, engine, dispcnt);
+    for (size_t i = 0; i < glyphs.size();) {
+        const PendingEntry& box = glyphs[i];
+        const size_t from = out.size();
+        for (; i < glyphs.size() && glyphs[i].pal_idx == box.pal_idx && glyphs[i].glyph.box_x0 == box.glyph.box_x0 &&
+               glyphs[i].glyph.box_y0 == box.glyph.box_y0; i++) {
+            const PendingEntry& e = glyphs[i];
+            if (covered(e)) continue;
+            HdGlyph g = e.glyph;
+            const uint16_t c15 = rd16(pal_ram + uint32_t(e.pal_idx) * 32u + uint32_t(e.solid_color_idx) * 2u);
+            g.argb = rgb555_to_argb(c15, uint8_t((mb >> 14) & 3u), uint8_t(mb & 0x1Fu));
+            out.push_back(g);
+        }
+        if (!cover.cut(out.data() + from, out.data() + out.size(), box.pal_idx)) out.resize(from);
+    }
+}
+
 bool is_whitespace(uint16_t cp) {
     return cp == 0x0020u || cp == 0x00A0u || cp == 0x3000u;
 }
@@ -281,6 +334,7 @@ void hd_text_reset() {
     g_canvases.clear();
     g_pending[0].clear();
     g_pending[1].clear();
+    for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
     g_visible[0].clear();
     g_visible[1].clear();
     g_obj_visible[0].clear();
@@ -331,7 +385,28 @@ bool hd_text_restore(const std::vector<uint8_t>& data) {
     g_canvases = std::move(canvases);
     g_pending[0].clear();
     g_pending[1].clear();
+    for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
     return true;
+}
+
+void hd_text_frame(const std::function<uint16_t(uint32_t)>& video16, const ntr::Frame& frame, bool a_on_top) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dual_3d.load(std::memory_order_relaxed)) {  // (there each flush's words are shown at once: st_text_oam_flush)
+        for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
+        return;
+    }
+    g_visible[0].clear(), g_visible[1].clear();
+    for (int e = 0; e < 2; e++) {
+        // This picture's, as they were worked out when its sprites came...
+        const uint16_t mb = frame.master_bright[e];
+        const bool dark = (mb >> 14 & 3u) != 0 && (mb & 0x1Fu) >= 16;
+        if ((frame.dispcnt[e] & (1u << 12)) && !dark) g_visible[(e == 0) == a_on_top ? 0 : 1].swap(g_next[e]);
+        // ...and the next one's: its sprites, colours and patterns are in place now. (The flushed words are kept: a game
+        // that draws every second frame shows its sprites, and these, twice.)
+        g_next[e].clear();
+        const uint32_t regs = e == 0 ? 0x04000000u : 0x04001000u;
+        resolve_text(video16, e, video16(regs) | uint32_t(video16(regs + 2)) << 16, g_flushed[e].glyphs, g_flushed[e].drawn, g_next[e]);
+    }
 }
 
 void text_boxes(int layer, std::vector<TextBox>& out) {
@@ -669,7 +744,6 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
     const uint16_t mb = ntr_rd16(c, engine == 0 ? st::kMasterBrightA : st::kMasterBrightB);
     const uint8_t bright_mode = static_cast<uint8_t>((mb >> 14) & 3u);
     const uint8_t bright_factor = static_cast<uint8_t>(mb & 0x1Fu);
-    const uint32_t pal_ram = (engine == 0) ? st::kObjPalA : st::kObjPalB;
 
     // POWCNT1 bit 15: 1 => Engine A on top screen (layer 0); 0 => Engine A on bottom screen (layer 1).
     const bool swap = ((ntr_rd32(c, st::kPowCnt1) >> 15) & 1u) != 0;
@@ -687,7 +761,7 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
     auto& visible = unshown ? unshown_glyphs : st::g_visible[layer];
     auto& boxes = unshown ? unshown_boxes : st::g_box_visible[layer];
     auto& lines = unshown ? unshown_lines : st::g_line_visible[layer];
-    visible.clear();
+    if (st::g_dual_3d.load(std::memory_order_relaxed)) visible.clear();  // (else: hd_text_frame)
     boxes.clear();
     lines.clear();
     if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = st::g_box_pending[engine], lines = st::g_line_pending[engine];
@@ -714,33 +788,11 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
         }
     }
 
-    if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {
-        visible.reserve(pending.size());
-        // Text under a panel: on the DS a background layer drawn between two text objects hides the one behind where
-        // they overlap (the collection's letter, its paper a background in front of the letter list's titles). The HD
-        // text is drawn over everything, so such text is left out: a glyph of a text object, with another text object
-        // of a lower OBJ priority over it and an enabled background whose priority lies between the two.
-        const uint32_t bg01 = ntr_rd32(c, engine == 0 ? 0x04000008u : 0x04001008u);
-        const uint32_t bg23 = ntr_rd32(c, engine == 0 ? 0x0400000Cu : 0x0400100Cu);
-        const uint8_t bg_prio[4] = {uint8_t(bg01 & 3u), uint8_t((bg01 >> 16) & 3u), uint8_t(bg23 & 3u), uint8_t((bg23 >> 16) & 3u)};
-        const auto covered = [&](const st::PendingEntry& e) {
-            const float gx0 = e.glyph.ds_x, gy0 = e.glyph.ds_y;
-            const float gx1 = gx0 + std::max(1.0f, e.glyph.slot_w), gy1 = gy0 + std::max(1.0f, e.glyph.cell_h);
-            for (const st::DrawnText& d : st::g_drawn_pending[engine]) {
-                if (d.prio >= e.prio || gx1 <= d.x0 || gx0 >= d.x1 || gy1 <= d.y0 || gy0 >= d.y1) continue;
-                for (int k = 0; k < 4; k++)
-                    if ((dispcnt & (1u << (8 + k))) && bg_prio[k] >= d.prio && bg_prio[k] < e.prio) return true;
-            }
-            return false;
-        };
-        for (const st::PendingEntry& e : pending) {
-            if (covered(e)) continue;
-            ntr::HdGlyph g = e.glyph;
-            const uint32_t addr = pal_ram + uint32_t(e.pal_idx) * 32u + uint32_t(e.solid_color_idx) * 2u;
-            const uint16_t c15 = ntr_rd16(c, addr);
-            g.argb = st::rgb555_to_argb(c15, bright_mode, bright_factor);
-            visible.push_back(g);
-        }
+    if (!st::g_dual_3d.load(std::memory_order_relaxed)) {
+        st::g_flushed[engine].glyphs.swap(pending), st::g_flushed[engine].drawn.swap(st::g_drawn_pending[engine]);
+    } else if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) {
+        const st::Read16 rd16 = [c](uint32_t a) { return uint16_t(ntr_rd16(c, a)); };
+        st::resolve_text(rd16, engine, dispcnt, pending, st::g_drawn_pending[engine], visible);
     }
     pending.clear();
     st::g_drawn_pending[engine].clear();
