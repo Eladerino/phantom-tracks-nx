@@ -96,7 +96,8 @@ void shot_clear_of(float ox, float oy, const CannonControls& control, int& tx, i
 // Whose a press of the mouse's left button is while a vehicle's cannon may be aimed with the mouse, decided where it
 // begins and kept until it is let go: the cannon's on the view; the stylus's on the game's own controls (the lever,
 // the cord, Route, Menu), which are dragged or tapped as on the DS. So a click on Route does not draw on the chart it
-// opens, and a line being drawn as the chart closes is not a shot.
+// opens, and a line being drawn as the chart closes is not a shot. The crosshair is the mouse's wherever it goes, over a
+// control and while one is dragged too: it never stands still somewhere else.
 class CannonMouse {
 public:
     // left: the button held; cannon: the cannon is aimed now; over: the mouse is on the touch screen;
@@ -104,7 +105,7 @@ public:
     void update(bool left, bool cannon, bool over, bool control) {
         if (!left) owner_ = Owner::None;
         else if (owner_ == Owner::None) owner_ = cannon && over && !control ? Owner::Cannon : Owner::Stylus;
-        aims_ = cannon && over && !control && owner_ != Owner::Stylus;
+        aims_ = cannon && over;
     }
     bool fires() const { return owner_ == Owner::Cannon; }  // (then it is not the stylus)
     bool aims() const { return aims_; }                     // the crosshair follows the mouse

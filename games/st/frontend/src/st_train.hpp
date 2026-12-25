@@ -58,7 +58,7 @@ constexpr int kRouteX = 16, kRouteY = 182;    // the game's Route button (st_act
 constexpr int kMenuX = 236, kMenuY = 182;     // and its Menu button (a gamepad's Start taps it too)
 // They begin to take touches at y 166 (Route; Menu there or a pixel higher), measured with taps a pixel nearer each time
 // (USA, 2026-12-24): two pixels to spare, in the corners they are in.
-constexpr int kBottomY = 163;
+constexpr int kBottomY = 163, kRouteEnd = 34, kMenuFrom = 200;
 // Between two gestures the stylus is up this long: the game looks at it every other frame, and one that it does not see
 // lifted is dragged on to the next place (the lever, with the cord's pull or the view's touch: another gear).
 constexpr int kLiftFrames = 2;

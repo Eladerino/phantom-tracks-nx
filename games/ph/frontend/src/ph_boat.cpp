@@ -75,6 +75,12 @@ bool jump_shown(const std::vector<ntr::ObjRect>& objs) {
     return false;
 }
 
+bool route_shown(const std::vector<ntr::ObjRect>& objs) {
+    for (const ntr::ObjRect& o : objs)
+        if (o.x0 >= 200 && o.x0 < 256 && o.y0 >= 160 && o.y0 < 192) return true;
+    return false;
+}
+
 ntr::TouchPoint Crane::step(const In& in) {
     if (!in.active) {
         *this = {};
@@ -120,9 +126,11 @@ Crane::In read_crane(uint32_t screen, bool blocked, const std::function<uint32_t
     return in;
 }
 
-bool control_at(int x, int y, bool lever, bool left) {
+bool control_at(int x, int y, bool lever, bool left, Bottom bottom) {
     if (x < 0 || x > 255) return false;  // (a widescreen margin)
-    if (y >= kBottomY) return true;      // (Menu, its bar, Jump, Route)
+    if (y >= kBottomY)  // (Menu, Jump, Route; the Menu bar)
+        return bottom == Bottom::Bar || (x >= kJumpFrom && x < kJumpEnd) ||
+               (bottom != Bottom::Jump && x < kMenuEnd) || (bottom == Bottom::Buttons && x >= kRouteFrom);
     return lever && (left ? x <= 255 - 214 : x >= 214) && y >= 64 && y < 138;
 }
 

@@ -38,7 +38,7 @@ constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the s
 // Where the buttons along the bottom begin to take touches, two pixels to spare. Measured with taps a pixel nearer each
 // time (USA, 2026-12-24): Menu from y 167 (to x 55), Jump from 169 (from x 108), Route from 170 (from x 208); the lever
 // x 218 on, y 83..136.
-constexpr int kBottomY = 165;
+constexpr int kBottomY = 165, kMenuEnd = 58, kJumpFrom = 104, kJumpEnd = 152, kRouteFrom = 206;
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
 constexpr int kLookStart = 3, kLookMinHold = 12, kLookGap = 4;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};
@@ -75,9 +75,11 @@ Readback read(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek)
 bool left_handed(const Addresses& a, const std::function<uint32_t(uint32_t)>& peek);
 
 // Whether (x, y) (DS pixels) is on one of the deck's own touch controls: Menu, Jump and Route along the bottom, and the
-// lever while it is shown (`left`: at the left edge). The mouse works those as the stylus does; anywhere else it is the
-// cannon's (cannon_aim.hpp).
-bool control_at(int x, int y, bool lever, bool left = false);
+// lever while it is shown (`left`: at the left edge). `bottom`: the three stand at rest, with the sea between them; there
+// is no Route (the Ghost Ship's fight), or only Jump (the Cannon Game); or all of it is taken (the Menu bar is open over it). The mouse works those as the stylus does; anywhere else it is
+// the cannon's (cannon_aim.hpp).
+enum class Bottom { Bar = 0, Buttons = 1, Jump = 2, NoRoute = 3 };
+bool control_at(int x, int y, bool lever, bool left = false, Bottom bottom = Bottom::Bar);
 // The ship has its cannon (bought from Eddo): the item flag, where the release's memory is read. True if not known.
 bool has_cannon(const std::function<uint32_t(uint32_t)>& peek);
 
@@ -97,8 +99,7 @@ int64_t newest_ball(const std::function<uint32_t(uint32_t)>& peek);
 // The crosshair can rest where the game takes no shot: on the water beside the ship itself (sailing, all of the screen's
 // lower part; how much depends on the view, 2026-12-24). A ball is there within 5 frames of a tap that was taken. With none, the
 // shot is tapped again higher up, straight above the crosshair, until the game takes it. Not while the cannon is
-// loading (a tap is lost for some 40 frames after a ball), and only for the crosshair of a stick or the keys: a finger
-// or the mouse shows the place itself.
+// loading (a tap is lost for some 40 frames after a ball), nor for a finger, which shows the place itself.
 class ShotAgain {
 public:
     static constexpr int kWait = 5;     // frames after the tap's end without a ball: not taken
@@ -175,6 +176,8 @@ int deck_from_screen(const std::vector<ntr::ObjRect>& objs);
 // The Jump button on it (32x16 at 127,176, tile 0x089): the Cannon Game is being played. It is there from the countdown on,
 // through a jump too, and not in the talk or the scene before (USA, a whole round's sprite lists, 2026-12-24).
 bool jump_shown(const std::vector<ntr::ObjRect>& objs);
+// The Route button is up: anything the game draws in the bottom right corner.
+bool route_shown(const std::vector<ntr::ObjRect>& objs);
 
 // The salvage arm (the treasure hunt under the sea, course 3): one lever on the touch screen. Left and right move the
 // arm along and stay where they are put; up slows its fall, down speeds it. The lever is held as the stylus would hold

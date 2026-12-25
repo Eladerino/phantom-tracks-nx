@@ -7470,9 +7470,10 @@ int main(int argc, char** argv) {
             // drawn elsewhere, or the small screen, which is the stylus's until let go - cannon_aim.hpp)
             const bool over = shared.aim_mouse_valid.load();
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
-            const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || st::train::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
+            bool control = hint_press || ntr::control_shown_at(int(std::floor(ax)), int(ay), hud.data(), hud_count, [up](int x, int y) {
+                return st::train::control_at(x, y, (up & 1) != 0, (up & 2) != 0);
+            });
             if (single_now && !control) {
                 int x = 0, y = 0;
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);

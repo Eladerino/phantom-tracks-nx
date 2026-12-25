@@ -5,8 +5,10 @@
 #include <cstdio>
 #include <map>
 #include <utility>
+#include <vector>
 
 #include "cannon_aim.hpp"
+#include "layout.hpp"
 #include "st_train.hpp"
 
 static int failures = 0;
@@ -574,12 +576,57 @@ static void test_control_at() {
         CHECK(at(222, 40) && at(246, 40) && !at(221, 40) && !at(247, 40));  // (the cord, exactly where the game takes it)
         CHECK(at(kCordX, kCordTopY) && at(kCordX, kCordPulledY) && at(kRouteX, kRouteY) && at(kMenuX, kMenuY));
         CHECK(at(kSwitchLeftX, kSwitchY, true) && at(kSwitchRightX, kSwitchY, true) && !at(kSwitchLeftX, kSwitchY));
+        for (int y : {170, 180, 191}) CHECK(!at(34, y) && !at(128, y) && !at(198, y) && at(33, y) && at(200, y));  // (Route | view | Menu)
         CHECK(!at(128, 80) && !at(20, 100) && !at(20, 40));  // (the view, the other side's too)
     }
     CHECK(!control_at(270, 100, false, true) && !control_at(-20, 180, false, true));  // (the widescreen margins)
 }
 
+// The mouse over every pixel of every picture shape, either hand, as the main loop does it: the crosshair is where the
+// mouse is; a click works a control where one is drawn and fires anywhere else; Fire always fires; no shot is on a control.
+static void test_mouse_grid() {
+    long shots = 0, presses = 0;
+    for (const int extra : {0, 26, 43, 96, 179, 213, 320})  // (4:3, 16:10, 16:9, 21:9, then 32:9 and the Both layout's)
+        for (const bool left : {false, true})
+            for (const bool fork : {false, true}) {
+                const auto control = [&](int x, int y) { return st::train::control_at(x, y, left, fork); };
+                // (the pieces moved out to the picture's edges, as the renderer gives them)
+                std::vector<ntr::HudMove> moves;
+                if (extra) {
+                    moves = {{0, 168, 32, 192, -extra}, {202, 168, 256, 192, extra}, {209, 72, 256, 160, extra}, {222, 0, 247, 72, extra}};
+                    if (left) for (ntr::HudMove& m : moves) m = {256 - m.x1, m.y0, 256 - m.x0, m.y1, -m.dx};
+                }
+                ntr::CannonAim aim;
+                ntr::CannonMouse mouse;
+                ntr::CannonRaw r;
+                r.active = true, r.wide_extra = extra;
+                for (int y = 0; y < 192; y += 1)
+                    for (int x = -extra; x <= 255 + extra; x += 1) {
+                        const bool at = ntr::control_shown_at(x, y, moves.data(), int(moves.size()), control);
+                        const auto frame = [&](bool click, bool fire, ntr::VehicleRaw& v) {
+                            mouse.update(click, true, true, at);
+                            r.mouse_valid = mouse.aims(), r.mouse_left = mouse.fires(), r.mouse_x = float(x), r.mouse_y = float(y);
+                            r.fire_held = fire;
+                            return ntr::cannon_frame(aim, r, v, control);
+                        };
+                        ntr::VehicleRaw idle, click, up, fire;
+                        const ntr::CannonOut o = frame(false, false, idle);
+                        CHECK(o.shown && o.x == float(x) && o.y == float(y) && !idle.aim_valid);
+                        frame(true, false, click), frame(false, false, up), frame(false, true, fire);
+                        CHECK(click.aim_valid == !at && (!at || mouse.aims()));
+                        CHECK(fire.aim_valid && !control(int(fire.aim_x), int(fire.aim_y)));
+                        CHECK(at || !control(int(click.aim_x), int(click.aim_y)));
+                        // (a control is only ever where its picture is: in the wide picture never at its old place)
+                        for (const ntr::HudMove& m : moves)
+                            if (at && std::abs(m.dx) >= 60) CHECK(!(x >= m.x0 && x < m.x1 && y >= m.y0 && y < m.y1));
+                        (at ? presses : shots)++;
+                    }
+            }
+    CHECK(shots > presses && presses > 0);
+}
+
 int main() {
+    test_mouse_grid();
     test_control_at();
     test_shot_off_controls();
     test_bottom_row();

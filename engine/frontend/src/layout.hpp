@@ -181,6 +181,19 @@ inline bool clear_of_moved_hud(int& x, int& y, const HudMove* moves = nullptr, i
     return false;
 }
 
+// Whether (x, y) is where a moved HUD piece would be on the DS (its button a little bigger than its picture, as above):
+// in the widescreen picture there is nothing there but the scene.
+inline bool moved_hud_was_at(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    return clear_of_moved_hud(x, y, moves, count);
+}
+// Whether the widescreen picture shows one of the game's controls at its pixel (wx, y); `at(x, y)`: the game has one at
+// that DS pixel. One that was moved out is where it is drawn, and no longer where it was.
+template <class At>
+bool control_shown_at(int wx, int y, const HudMove* moves, int count, At at) {
+    const int x = unmove_hud_x(wx, y, moves, count);
+    return !(x == wx && moved_hud_was_at(wx, y, moves, count)) && at(x, y);
+}
+
 // The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
 inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
     for (int i = 0; i < count; i++) {

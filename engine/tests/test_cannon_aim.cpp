@@ -271,19 +271,96 @@ static void test_mouse_owner() {
     CHECK(m.fires() && !m.aims());
     m.update(false, false, true, false);
     m.update(true, false, true, false);  // a line drawn on the chart
-    m.update(true, true, true, false);   // the chart closed meanwhile: not a shot, and the crosshair stays
-    CHECK(!m.fires() && !m.aims());
+    m.update(true, true, true, false);   // the chart closed meanwhile: not a shot, but the crosshair is the mouse's
+    CHECK(!m.fires() && m.aims());
     m.update(false, true, true, false);
     m.update(true, true, true, true);    // the lever: dragged as with the stylus, off it too
     m.update(true, true, true, false);
-    CHECK(!m.fires() && !m.aims());
-    m.update(false, true, true, true);   // over a control: the crosshair is left where it was
-    CHECK(!m.aims());
+    CHECK(!m.fires() && m.aims());
+    m.update(false, true, true, true);   // over a control: the crosshair is there too
+    CHECK(!m.fires() && m.aims());
     m.update(true, true, false, false);  // off the touch screen
     CHECK(!m.fires() && !m.aims());
 }
 
+// The crosshair goes with the mouse over a control and off it, with no stop and no jump; a click there is no shot, Fire is.
+static void test_mouse_over_control() {
+    const auto lever = [](int x, int y) { return x >= 214 && x <= 255 && y >= 64 && y < 138; };
+    CannonMouse m;
+    CannonAim aim;
+    CannonRaw r;
+    r.active = true, r.wide_extra = 43;
+    const auto frame = [&](float x, bool left, VehicleRaw& v) {
+        m.update(left, true, true, lever(int(x), 100));
+        r.mouse_valid = m.aims(), r.mouse_left = m.fires(), r.mouse_x = x, r.mouse_y = 100;
+        return cannon_frame(aim, r, v, lever);
+    };
+    for (float x = 150; x < 290; x += 5) {
+        VehicleRaw v;
+        const CannonOut o = frame(x, false, v);
+        CHECK(o.shown && near(o.x, x) && !o.fire_pressed);
+    }
+    VehicleRaw v;
+    frame(237, false, v);
+    CHECK(near(frame(237, true, v).x, 237) && !v.touch_pressed && !v.aim_valid);  // (the stylus's press)
+    CHECK(near(frame(180, true, v).x, 180) && !v.touch_pressed);                  // (dragged off it)
+    frame(237, false, v);
+    v.buttons = kVbFire;
+    const CannonOut o = frame(237, false, v);  // Fire there: a shot, beside the lever
+    CHECK(o.fire_pressed && v.aim_valid && !lever(int(v.aim_x), int(v.aim_y)));
+}
+
+// From one device to another in the middle of aiming: the crosshair stays shown; it goes on from where it was for the stick
+// and the keys, and to the pointer for the mouse, once that moves.
+static void test_change_device() {
+    for (const bool pad : {false, true}) {
+        CannonAim aim;
+        CannonRaw r;
+        r.active = true, r.wide_extra = 43, r.show_idle = pad, r.mouse_valid = true, r.mouse_x = 60, r.mouse_y = 50;
+        CannonOut o = aim.step(r);
+        CHECK(o.shown && near(o.x, 60) && near(o.y, 50));
+        for (int turn = 0; turn < 6; turn++) {
+            const bool keys = turn & 1;
+            float lx = o.x, ly = o.y;
+            for (int i = 0; i < 12; i++) {
+                (keys ? r.kb_dx : r.lx) = 1.0f;
+                o = aim.step(r);
+                CHECK(o.shown && o.x - lx > 0 && o.x - lx < 9 && near(o.y, ly));  // (no jump: a step at a time)
+                lx = o.x, ly = o.y;
+            }
+            r.kb_dx = r.lx = 0;
+            r.fire_held = true, o = aim.step(r), r.fire_held = false;  // a shot there; the resting mouse does not take it back
+            CHECK(o.shown && o.fire_pressed && near(o.x, lx));
+            o = aim.step(r);
+            CHECK(o.shown && near(o.x, lx) && near(o.y, ly));
+            r.mouse_x += 3, o = aim.step(r);
+            CHECK(o.shown && near(o.x, r.mouse_x) && near(o.y, r.mouse_y));
+        }
+    }
+}
+
+// A mouse moved very slowly, less than kMouseMoveEps a frame, is followed all the same; one at rest takes nothing back.
+static void test_slow_mouse() {
+    CannonAim aim;
+    CannonRaw r;
+    r.active = true, r.mouse_valid = true, r.mouse_x = 100, r.mouse_y = 80;
+    aim.step(r);
+    for (int i = 0; i < 600; i++) {
+        r.mouse_x += 0.1f;
+        CHECK(std::fabs(aim.step(r).x - r.mouse_x) <= CannonAim::kMouseMoveEps + 0.01f);
+    }
+    r.lx = 1, aim.step(r), r.lx = 0;
+    const float x = aim.step(r).x;
+    for (int i = 0; i < 60; i++) {
+        r.mouse_x += i & 1 ? 0.1f : -0.1f;  // (a sensor's tremble)
+        CHECK(near(aim.step(r).x, x));
+    }
+}
+
 int main() {
+    test_slow_mouse();
+    test_change_device();
+    test_mouse_over_control();
     test_repeat();
     test_frame();
     test_clear_of();

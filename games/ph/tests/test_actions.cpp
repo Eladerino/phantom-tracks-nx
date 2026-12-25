@@ -219,6 +219,7 @@ static void test_unmove_hud_and_touch() {
     CHECK(ntr::clear_of_moved_hud(ax, ay, moves, 2) && ax == 240 && ay == 143);
     ax = 128, ay = 100;
     CHECK(!ntr::clear_of_moved_hud(ax, ay, moves, 2) && ax == 128 && ay == 100);
+    CHECK(ntr::moved_hud_was_at(16, 176, moves, 2) && !ntr::moved_hud_was_at(128, 176, moves, 2) && !ntr::moved_hud_was_at(16, 176));
 
     const ntr::Rect r{0.0f, 0.0f, 448.0f, 192.0f};
     int tx = 0, ty = 0;
