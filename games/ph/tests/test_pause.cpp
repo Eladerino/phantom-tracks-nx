@@ -89,21 +89,32 @@ void test_game_over() {
     CHECK(!ph::pause::game_over(close));
 }
 
-// (its questions have no plates: the pointer stays until Link has hearts again, or the scene is over)
+// (its questions have no plates: the pointer stays until the scene is over, which an answer ends)
 void test_game_over_questions() {
     ph::pause::GameOver g;
-    CHECK(!g.step(true, 0, {}));         // Link falling: a scene like any other
-    CHECK(!g.step(false, 0, plates()));  // not in a scene
-    CHECK(g.step(true, 0, plates()));
-    CHECK(g.step(true, 0, {}));          // "Save your progress?"
-    CHECK(!g.step(true, 12, {}));        // Continue
-    CHECK(!g.step(true, 0, {}));
-    CHECK(g.step(true, 0, plates()));
-    CHECK(!g.step(false, 0, {}));        // the title
-    CHECK(!g.step(true, 0, {}));
-    CHECK(!g.step(true, 12, plates()));  // alive: not Game Over
-    CHECK(g.step(true, -1, plates()));   // hearts not known: the plates only
-    CHECK(!g.step(true, -1, {}));
+    CHECK(!g.step(true, 42, {}));         // Link falling, the ship sinking: a scene like any other
+    CHECK(!g.step(false, 42, plates()));  // not in a scene
+    auto paused = plates();  // (the pause screen: the same plates, over the stripes)
+    for (const ntr::ObjRect& o : stripes()) paused.push_back(o);
+    CHECK(ph::pause::game_over(paused) && !g.step(true, 42, paused) && !g.step(false, 42, paused));
+    CHECK(g.step(true, 42, plates()));
+    CHECK(g.step(true, 42, {}));          // "Save your progress?"
+    CHECK(g.step(true, 42, stripes()));   // (whatever they are drawn with)
+    CHECK(!g.step(false, 42, {}));        // the title
+    CHECK(!g.step(true, 42, {}));         // ... and its scenes
+}
+
+// Continue: the scene ends, and the plates are still drawn as the next one begins (Link walks in).
+void test_game_over_continue() {
+    ph::pause::GameOver g;
+    CHECK(g.step(true, 50, plates()));
+    CHECK(!g.step(false, 50, plates()));
+    CHECK(!g.step(false, -1, plates()));
+    CHECK(!g.step(true, 0, plates()) && !g.ended());
+    CHECK(!g.step(true, 0, {}) && g.ended());
+    CHECK(g.step(true, 0, plates()) && !g.ended());  // (lost again)
+    CHECK(!g.step(true, 29, {}));      // another course, had no frame without a scene been seen
+    CHECK(!g.step(true, 29, {}));
 }
 
 void test_buttons() {
@@ -122,6 +133,7 @@ int main() {
     test_needs_pointer();
     test_game_over();
     test_game_over_questions();
+    test_game_over_continue();
     test_buttons();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("pause: all checks passed\n");

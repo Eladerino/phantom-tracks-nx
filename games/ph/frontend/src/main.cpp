@@ -1870,16 +1870,14 @@ public:
         msig.main_menu = ph::assist::main_menu(rt_->peek32(ph::assist::kGameMode),
                                                course_now && std::strcmp(course_now, "demo_title") == 0);
         msig.overlay_menu = s_.adventure_open.load();  // (the quick wheel too)
-        if (pointer_on || cutscene) {  // (the pause screen and Game Over: played as the title is)
+        if (pointer_on || cutscene || !game_over_.ended()) {  // (the pause screen and Game Over: played as the title is)
             std::vector<ntr::ObjRect> objs;
             uint32_t pause_seq = 0;
             ph::touch_objs(1, objs, pause_seq);
-            const uint32_t player = rt_->peek32(ph::assist::kHearts);
-            const int hearts = player >= 0x02000000 && player < 0x02400000 ? int(rt_->peek32(player) >> 16) : -1;
             // (followed with no controller too: one may be connected at its questions)
-            msig.main_menu |= game_over_.step(cutscene, hearts, objs) ||
-                              (!cutscene && ph::pause::needs_pointer(rt_->peek32(ph::assist::kGameMode), msig.main_menu,
-                                                                     message, objs));
+            msig.main_menu |= game_over_.step(cutscene, ph::warp::current_course(), objs) ||
+                              (pointer_on && !cutscene &&
+                               ph::pause::needs_pointer(rt_->peek32(ph::assist::kGameMode), msig.main_menu, message, objs));
         }
         msig.save_screen = save_flow_.active();
         msig.cutscene = cutscene;
@@ -1899,7 +1897,7 @@ public:
         gate.field_needs_stylus = field_stylus;
         const ntr::PointerWant want = ntr::keyboard_want(ntr::pointer_want(msig, gate, vstylus), pointer_on, buttons_on, vstylus,
                                                          talk_page || ph::assist::back_arrow(touch_mode),
-                                                         talk_page || (rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::collection_screen(touch_mode)));
+                                                         talk_page || game_over_.up || (rt_->peek32(ph::freecam::kGameMode) == 2 && ph::assist::collection_screen(touch_mode)));
         pin.needed = want.needed, pin.can_summon = want.can_summon, pin.back_only = want.back_only;
         // The postman's slip (ph_assist.hpp): the pointer is the pen, up at once whatever Virtual stylus says - there is
         // no other way to sign with a controller, and none on without signing.
