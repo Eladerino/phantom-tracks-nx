@@ -52,6 +52,18 @@ public:
     melonDS::DMA& dma(int i) { return DMAs[i]; }
     melonDS::SchedEvent* sched_list() { return SchedList; }
     uint32_t* sched_mask() { return &SchedListMask; }
+    // One instruction of the ARM9 on the interpreter, whatever it costs. (melonDS counts every second one of Thumb code
+    // as free and runs on until time has passed. Two in a step hid the call that a BL makes from interpret_resume: the
+    // callee was interpreted too, and OS_DisableInterrupts, seeing the interpreter's mask and not the game's, said the
+    // IRQs were off already; the game then put them back to off, for good: white screens in states saved between areas.)
+    void step_arm9() {
+        const u64 target = ARM9Target;
+        ARM9Target = ARM9Timestamp + 1;
+        ARM9.Cycles = 1;
+        ARM9.Execute<melonDS::CPUExecuteMode::Interpreter>();
+        ARM9Timestamp--;
+        ARM9Target = target;
+    }
     // One DS frame asleep, as melonDS's NDS::RunFrame runs it: the CPUs, timers and the LCD are stopped, only the RTC
     // runs (the other events wait). True when the whole frame went by asleep (the frame is blank), false when woken
     // during it.

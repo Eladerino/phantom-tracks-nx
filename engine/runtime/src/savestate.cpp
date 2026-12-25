@@ -431,10 +431,7 @@ void RuntimeImpl::interpret_resume(u32 pc) {
             dump_state();
             fatal("resumed thread left guest code at %08x (cpsr %08x), resumed at %08x", at, arm.CPSR, pc);
         }
-        const u64 saved_target = nds->ARM9Target;
-        nds->ARM9Target = nds->ARM9Timestamp + 1;
-        arm.Execute<melonDS::CPUExecuteMode::Interpreter>();
-        nds->ARM9Target = saved_target;
+        nds->step_arm9();
         interp_steps_++;
         if (arm.Halted) fatal("resumed thread halted the CPU at %08x", at);
         const u32 next = pc_of() | ((arm.CPSR >> 5) & 1);
