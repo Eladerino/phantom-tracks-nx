@@ -220,6 +220,31 @@ private:
     uint32_t swallow_ = 0;
 };
 
+// The order of the Single layout's list of wares (single_draw.hpp): left to right on the counter, as they stood at rest.
+// A ware held up is off its place, and by where it is now it could change places in the list (the ship parts of PH's
+// Beedle went to the end). Rows: anything with an id and a box.
+class WareOrder {
+public:
+    // `rest`: the player is choosing, none held up. A ware not seen at rest: all by where they are now.
+    template <class Row>
+    void sort(std::vector<Row>& rows, bool rest) {
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.box.x0 < b.box.x0; });
+        if (rest) {
+            ids_.clear();
+            for (const Row& r : rows) ids_.push_back(r.id);
+            return;
+        }
+        const auto place = [this](const Row& r) { return std::find(ids_.begin(), ids_.end(), r.id); };
+        for (const Row& r : rows)
+            if (place(r) == ids_.end()) return;
+        std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) { return place(a) < place(b); });
+    }
+    void reset() { ids_.clear(); }
+
+private:
+    std::vector<uint32_t> ids_;
+};
+
 // The wares' pictures (the Single layout's shop page, single_draw.hpp): when to keep a picture of the counter, and where
 // each ware is in it. The counter is kept at rest - the player choosing, none held up - and the wares' pictures are cut
 // from that one: while a ware is held up to look at, or the camera moves, the same places on the screen show it, not them.
