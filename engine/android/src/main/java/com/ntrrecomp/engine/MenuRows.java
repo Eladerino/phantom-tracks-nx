@@ -276,7 +276,8 @@ final class MenuRows {
                 "Nintendo: the right face button is the DS's A (by position). Xbox: the button labeled A is the DS's "
                         + "A. Custom: your own, from Gamepad buttons.");
         add("controls.pad_page", CONTROLS, "", "Gamepad buttons", PAGE,
-                "Change which controller button is each DS button, and the vehicle's own buttons. A button already "
+                "Change which controller button is each DS button, and the train's or ship's own: the cannon's Fire and "
+                        + "the others. A button already "
                         + "in use swaps places.");
         add("controls.reset", CONTROLS, "", "Reset all buttons and keys", ACTION,
                 "Puts every controller button back as it was at first, the vehicle's too.");

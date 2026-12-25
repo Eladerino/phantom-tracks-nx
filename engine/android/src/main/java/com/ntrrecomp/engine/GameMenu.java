@@ -1591,7 +1591,9 @@ final class GameMenu {
         final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle(vm.label(action))
                 .setMessage("Press the controller button for " + vm.label(action) + ".\n\n"
-                        + "Another action that had it swaps places with this one.")
+                        + "Another action that had it swaps places with this one. LT and RT stay the "
+                        + (vm.set == VehicleMap.TRAIN ? "train's lever" : "ship's Go and Stop")
+                        + "; L3, R3 and Home keep their own uses.")
                 .setNegativeButton("Cancel", null)
                 .create();
         dialog.setOnKeyListener((d, keyCode, event) -> {
@@ -1620,7 +1622,7 @@ final class GameMenu {
         final AlertDialog dialog = new AlertDialog.Builder(activity, android.R.style.Theme_DeviceDefault_Dialog_Alert)
                 .setTitle("DS " + PadMap.DS_NAMES[ds])
                 .setMessage("Press the controller button for the DS's " + PadMap.DS_NAMES[ds] + ".\n\n"
-                        + "A button another DS button had swaps places with this one. L3, R3 and Home keep their own uses.")
+                        + "A button another DS button had swaps places with this one. LT, RT, L3, R3 and Home keep their own uses.")
                 .setNegativeButton("Cancel", null)
                 .create();
         dialog.setOnKeyListener((d, keyCode, event) -> {

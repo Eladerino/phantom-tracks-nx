@@ -802,17 +802,19 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
 #endif
     // (the vehicle's own buttons are not this menu's: they live in the launcher, and nothing here could say so
     // until this row, F-11)
+    // (a row that cannot be chosen: what it says is all in it)
     out.push_back(info(kRowVehicleButtons, "controls.vehicle_buttons",
                        tr("Vehicle buttons (train / ship)", "Botones del vehículo (tren / barco)"),
-                       tr("In the launcher's Controller Mapping", "En Controller Mapping del lanzador")));
+                       tr("The cannon too: the launcher's Controller Mapping", "El cañón también: Controller Mapping del lanzador")));
     r = action(kRowBindReset, "controls.reset", tr("Reset all buttons and keys", "Restablecer botones y teclas"),
                tr("Reset", "Restablecer"),
-               tr("Puts every gamepad button and key back as it was at first.",
-                  "Devuelve todos los botones del mando y teclas a su valor inicial."),
+               tr("Puts every gamepad button and key back as it was at first, the train's or ship's too.",
+                  "Devuelve todos los botones del mando y teclas a su valor inicial, también los del tren o barco."),
                Applies::AtOnce);
     r.kept = Kept::Settings;
     r.danger = true;
-    r.confirm = tr("Reset every gamepad button and key?", "¿Restablecer todos los botones del mando y teclas?");
+    r.confirm = tr("Reset every gamepad button and key, the train's or ship's too?",
+                   "¿Restablecer todos los botones del mando y teclas, también los del tren o barco?");
     r.confirm_verb = tr("Reset", "Restablecer");
     out.push_back(std::move(r));
     (void)capture;
@@ -1238,7 +1240,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             else if (c == 1) ntr::apply_wasd_keys(s.buttons);
             else return MenuResult::None;
             break;
-        case kRowBindReset:
+        case kRowBindReset: s.buttons = ntr::default_button_map(), s.vehicle_reset = true; break;
         case kRowPadReset: s.buttons = ntr::default_button_map(); break;
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
