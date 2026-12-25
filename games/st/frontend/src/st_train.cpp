@@ -59,9 +59,11 @@ int mx(bool left, int x) { return left ? 255 - x : x; }
 
 bool control_at(int x, int y, bool left_handed, bool switch_shown) {
     if (x < 0 || x > 255) return false;  // (a widescreen margin)
-    if (y >= 168 || (y >= kBottomY && (x < 56 || x >= 200))) return true;  // (Route, Menu and its bar)
     if (switch_shown && y >= 148 && y < 182 && x >= 84 && x < 168) return true;
     x = mx(left_handed, x);
+    // Route and Menu, in the corners: between them is the view, where the game fires (tapped, 2026-12-25). With the menu's
+    // bar open the train is not driven.
+    if (y >= kBottomY) return x < kRouteEnd || x >= kMenuFrom;
     // The lever's box and the cord, where the game takes hold of them (x 209..255 and 222..246, tried on the game):
     // a press beside them is the cannon's, not a grab at either.
     return (x >= 209 && y >= 72 && y < 160) || (x >= 222 && x < 247 && y < 72);

@@ -309,8 +309,9 @@ The Cannon Game (Salvatore's targets) has the same crosshair, Fire and Jump. Not
 moves the crosshair, whatever the Free sailing setting, and so do the arrow keys.
 
 The crosshair appears once the ship has its cannon. A shot with it never presses the lever, Jump, Menu or Route: over
-one of them, or right beside the ship, it goes to the nearest place the game takes. The mouse still works the
-lever, Jump, Menu and Route as the stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
+one of them, or right beside the ship, it goes to the nearest place the game takes. The crosshair
+follows the mouse over them too, and a click there still works the lever, Jump, Menu and Route as the stylus does; a
+click anywhere else fires. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.
@@ -380,7 +381,7 @@ Catching a rabbit: either stick or the arrow keys move the crosshair and A (X on
 the mouse, click where it should land. The train's other controls do nothing until the rabbit is caught or gone.
 
 The mouse still works the lever, the whistle's cord, the rail switch, Menu and Route as the stylus does: a press that
-starts on one of them drags it, anywhere else it fires.
+starts on one of them drags it, anywhere else it fires. The crosshair follows the mouse everywhere, over them too.
 
 Braking stops at Stop before Reverse (press again after a short pause), and on the USA release
 a track switch can be chosen before the fork; pressing the same direction again cancels it.

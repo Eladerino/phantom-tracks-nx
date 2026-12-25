@@ -123,7 +123,8 @@ CannonOut CannonAim::step(const CannonRaw& raw) {
     out.shown = raw.show_idle || source_ == CannonSource::Stick || source_ == CannonSource::Keyboard ||
                 (source_ == CannonSource::Mouse && raw.mouse_valid);
 
-    if (raw.mouse_valid) {
+    // (measured from where it last moved, so that a slow hand adds up to a move too)
+    if (raw.mouse_valid && (mouse_moved || raw.mouse_right || !has_last_mouse_)) {
         last_mouse_x_ = raw.mouse_x;
         last_mouse_y_ = raw.mouse_y;
         has_last_mouse_ = true;

@@ -1313,6 +1313,7 @@ public:
         const bool cannon_game = (s_.boat.load() & 1) && ph::warp::current_course() == ph::boat::kCannonGame;
         int deck = -1;
         bool wheel_seen = false;
+        ph::boat::Bottom bottom = ph::boat::Bottom::Bar;  // (what stands along the bottom of the deck's screen)
         if (rt_->screen_swap() || (rt_->peek32(0x027E0C68 + 0x04) & 0xFF) != 0) {
             deck = 0;
         } else if (sea_objs_) {
@@ -1321,6 +1322,9 @@ public:
             ph::touch_objs(1, objs, objs_seq);
             deck = cannon_game ? int(ph::boat::jump_shown(objs)) : ph::boat::deck_from_screen(objs);
             if (deck == 0 && last_boat_mode_ == int(ntr::VehicleMode::Boat) && deck_hold_ > 0) deck = 1;
+            if (cannon_game && deck == 1) bottom = ph::boat::Bottom::Jump;
+            else if (ph::menus::menu_button_at(objs, 16, 180))
+                bottom = ph::boat::route_shown(objs) ? ph::boat::Bottom::Buttons : ph::boat::Bottom::NoRoute;
             const uint32_t cams = rt_->peek32(ph::freecam::kCameraManager);
             const auto in_ram = [](uint32_t p) { return p >= 0x02000000u && p < 0x02400000u - 0x200u && !(p & 3); };
             const uint32_t cam = in_ram(cams) ? rt_->peek32(cams + 4) : 0;
@@ -2081,7 +2085,7 @@ public:
                 const bool moved = wide_layer == 1 && wide_extra > 0;
                 // (a shot is never a press of the lever, Jump, Menu or Route)
                 cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, [&](int x, int y) {
-                    return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);
+                    return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left, bottom);
                 });
                 // (the Fire button there: at the pointer, as ever)
                 if (!craw.active && !boat_rb.valid && pointing && (vraw_.buttons & ntr::kVbFire) && !vraw_.aim_valid) {
@@ -2092,7 +2096,7 @@ public:
                 }
             }
             cannon_shown_ = cout.shown, cannon_x_ = cout.x, cannon_y_ = cout.y;
-            s_.cannon_controls = boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0;
+            s_.cannon_controls = (boat_rb.lever ? (boat_rb.left ? 3 : 1) : 0) | (int(bottom) << 2);
             s_.cannon_active = cout.active || wheel_on;  // (at the wheel too the mouse's press on the view is not the stylus)
             s_.pointer_shown = pointer_.visible(pointer_on) || aiming || cannon_shown_;
             if (ph::padhooks::debug() && cout.fire_pressed)
@@ -2114,14 +2118,13 @@ public:
             boat_.step(in, boat_rb, seq_, look);
             if (boat_.fired()) pulse(ph::assist::kCannonPulse);  // (the Rumble setting: the cannon's shot)
             {   // (the game took no shot at the crosshair: again a little higher)
-                const bool shot = boat_.fired() && in.aim_valid && cout.active && cout.source != ntr::CannonSource::Mouse &&
-                                  cout.source != ntr::CannonSource::Touch;
+                const bool shot = boat_.fired() && in.aim_valid && cout.active && cout.source != ntr::CannonSource::Touch;
                 if (in.jump_pressed || in.map_pressed || in.throttle >= 0 || in.gear_step || (boat_.fired() && !shot)) again_.cancel();
                 int sx = int(in.aim_x), sy = int(in.aim_y);
                 const int64_t ball = shot || again_.watching() ? ph::boat::newest_ball([this](uint32_t a) { return rt_->peek32(a); }) : 0;
                 if (again_.step(shot, sx, sy, ball, seq_.busy())) {
                     ntr::shot_clear_of(float(lx), float(ly), [&](int x, int y) {
-                        return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);
+                        return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left, bottom);
                     }, sx, sy);
                     seq_.tap(sx, sy);
                     if (ph::padhooks::debug()) std::fprintf(stderr, "pad: ship fires again at %d,%d (frame %llu)\n", sx, sy, (unsigned long long)f);
@@ -7853,9 +7856,10 @@ int main(int argc, char** argv) {
             // drawn elsewhere, or the small screen, which is the stylus's until let go - cannon_aim.hpp)
             const bool over = shared.aim_mouse_valid.load();
             const float ax = float(shared.aim_mouse_x.load()) / 16.0f, ay = float(shared.aim_mouse_y.load()) / 16.0f;
-            const int dy = int(ay), dx = ntr::unmove_hud_x(int(std::floor(ax)), dy, hud.data(), hud_count);
             const int up = shared.cannon_controls.load();
-            bool control = hint_press || ph::boat::control_at(dx, dy, (up & 1) != 0, (up & 2) != 0);
+            bool control = hint_press || ntr::control_shown_at(int(std::floor(ax)), int(ay), hud.data(), hud_count, [up](int x, int y) {
+                return ph::boat::control_at(x, y, (up & 1) != 0, (up & 2) != 0, ph::boat::Bottom(up >> 2 & 3));
+            });
             if (single_now && !control) {
                 int x = 0, y = 0;
                 std::lock_guard<std::mutex> lock(shared.hint_mutex);
