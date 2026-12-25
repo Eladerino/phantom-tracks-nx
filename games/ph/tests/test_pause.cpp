@@ -94,7 +94,9 @@ void test_game_over_questions() {
     ph::pause::GameOver g;
     CHECK(!g.step(true, 42, {}));         // Link falling, the ship sinking: a scene like any other
     CHECK(!g.step(false, 42, plates()));  // not in a scene
-    CHECK(!g.step(true, 42, stripes()));  // (the pause screen's)
+    auto paused = plates();  // (the pause screen: the same plates, over the stripes)
+    for (const ntr::ObjRect& o : stripes()) paused.push_back(o);
+    CHECK(ph::pause::game_over(paused) && !g.step(true, 42, paused) && !g.step(false, 42, paused));
     CHECK(g.step(true, 42, plates()));
     CHECK(g.step(true, 42, {}));          // "Save your progress?"
     CHECK(g.step(true, 42, stripes()));   // (whatever they are drawn with)

@@ -69,7 +69,7 @@ inline bool game_over(const std::vector<ntr::ObjRect>& objs) {
 struct GameOver {
     bool up = false;
     bool step(bool cutscene, int course, const std::vector<ntr::ObjRect>& objs) {
-        const bool plates = game_over(objs);
+        const bool plates = game_over(objs) && !stripes(objs);  // (the pause screen's two buttons are such plates too)
         if (!plates) seen_ = false;
         if (up) {
             up = cutscene && course == course_;
