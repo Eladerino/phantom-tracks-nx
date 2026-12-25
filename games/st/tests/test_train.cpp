@@ -1,5 +1,6 @@
 // The train's controls (frontend/src/st_train.cpp): gears with the reverse detent, the queued rail switch, the
 // whistle, the view, and reading the game's train back.
+#include <algorithm>
 #include <cstdint>
 #include <cstdio>
 #include <map>
@@ -208,6 +209,49 @@ static void test_whistle() {
     CHECK(p.frames <= 6);  // (let go: what is queued runs out)
 }
 
+// A tap is a whistle the game's creatures hear: the cord all the way down (72 pixels or more below where it was taken)
+// for 8 of the game's frames, whichever of our frames it looks at (every other one). Held past the game's 5 seconds, the cord is let go and pulled again.
+static void test_whistle_full() {
+    for (const int sees : {0, 1, 2, 3}) {
+        Train t;
+        t.options().left_handed = sees >= 2;
+        ntr::TouchSeq seq;
+        ntr::TouchPoint look;
+        const Readback rb;
+        ntr::VehicleIntent w;
+        w.whistle = w.whistle_pressed = true;
+        int full = 0, taken = -1, x, y;
+        for (int i = 0; i < 80; i++) {
+            t.step(i ? none() : w, rb, seq, look);
+            if (!seq.step(x, y) || i % 2 != sees % 2) continue;
+            if (taken < 0) taken = y;
+            if (y >= taken + 72) full++;
+        }
+        CHECK(full >= 8 && full < 20 && !seq.busy());
+    }
+    Train t;
+    ntr::TouchSeq seq;
+    ntr::TouchPoint look;
+    const Readback rb;
+    ntr::VehicleIntent w;
+    w.whistle = w.whistle_pressed = true;
+    int pulls = 0, longest = 0, run = 0, up = 0, x, y;
+    for (int i = 0; i < 1000; i++) {
+        t.step(w, rb, seq, look);
+        w.whistle_pressed = false;
+        if (seq.step(x, y)) {
+            if (!run++) {
+                pulls++;
+                CHECK(y == kCordTopY);
+            }
+            longest = std::max(longest, run);
+        } else {
+            run = 0, up++;
+        }
+    }
+    CHECK(pulls == 4 && longest <= 306 && up <= 2 * (pulls - 1));
+}
+
 // A tap on the view (the touch zones): a tap there for the game, after what is queued; the whistle pulled again after.
 static void test_tap() {
     Train t;
@@ -246,6 +290,37 @@ static void test_tap() {
     CHECK(tapped && repulled);
 }
 
+// The stylus is seen lifted between any two gestures (the game looks every other frame): the lever let go before the
+// cord is pulled again, or before the view's touch, else the lever goes along to it.
+static void test_lift() {
+    for (const bool view : {false, true}) {
+        Train t;
+        ntr::TouchSeq seq;
+        ntr::TouchPoint look;
+        Readback rb;
+        rb.valid = true, rb.gear = kSlow;
+        ntr::VehicleIntent in;
+        in.whistle = !view, in.cam_dx = view ? 1.0f : 0.0f;
+        int last = -1, up = 0, changes = 0;
+        for (int i = 0; i < 120; i++) {
+            in.gear_step = i == 40 ? 1 : 0;
+            in.whistle_pressed = !view && i == 0;
+            int x = 0, y = 0;
+            bool on = seq.step(x, y);  // (as the game's frame does: what was queued plays, then this step's view)
+            t.step(in, rb, seq, look);
+            if (!on && look.on) on = true, x = look.x, y = look.y;
+            if (on && x == kLeverX && y == kNotchDragY[kFast]) rb.gear = kFast;
+            if (on && last >= 0 && x != last) {
+                changes++;
+                CHECK(up >= kLiftFrames);
+            }
+            if (on) last = x, up = 0;
+            else up++;
+        }
+        CHECK(changes == 2 && rb.gear == kFast);  // (to the lever, and back)
+    }
+}
+
 // The view: the stronger way of the stick to that edge; nothing while a gesture runs; a gesture after it lifts first.
 static void test_look() {
     Train t;
@@ -275,7 +350,7 @@ static void test_look() {
     CHECK(look.on);
     u.step(gear(+1), rb, s2, look);
     int x, y;
-    CHECK(!s2.step(x, y));  // (lifted for a frame first)
+    for (int i = 0; i < kLiftFrames; i++) CHECK(!s2.step(x, y));  // (lifted first)
     CHECK(s2.step(x, y) && x == kLeverX);
 }
 
@@ -358,7 +433,7 @@ static void test_read() {
     mem[c + 0x0C] = c + 0x10;
     mem[c + 0x1FC] = kSlow;
     mem[c + 0x354] = 0x00000001;
-    mem[c + 0x33C] = 4;
+    mem[c + 0x338] = 12;
     Readback r = read(a, peek);
     CHECK(r.valid && r.gear == kSlow && r.switch_shown && r.whistling);
     mem[c + 0x1FC] = 7;
@@ -396,9 +471,9 @@ static void test_overhaul() {
     bool lever=false, repull=false;
     for (int i=0;i<60;i++){int x,y; bool on=s2.step(x,y); if(on&&x==kLeverX)lever=true; if(on&&lever&&x==kCordX&&y==kCordTopY)repull=true; u.step(h,rb,s2,look);}
     CHECK(lever && repull && u.gear()==kSlow);
-    // Real finger down: release frame first.
+    // Real finger down: lifted first.
     Train v; ntr::TouchSeq s3; ntr::VehicleIntent g=gear(+1); g.touch_down=true;
-    v.step(g,rb,s3,look); int x,y; CHECK(!s3.step(x,y)); CHECK(s3.step(x,y)&&x==kLeverX);
+    v.step(g,rb,s3,look); int x,y; for (int i=0;i<kLiftFrames;i++) CHECK(!s3.step(x,y)); CHECK(s3.step(x,y)&&x==kLeverX);
     // HUD: current never the wish, pending separate.
     Train q; ntr::TouchSeq s4; Readback ok; ok.valid=true; ok.gear=kStop;
     q.step(gear(+1),ok,s4,look); CHECK(q.hud().valid && q.hud().gear==0 && q.hud().target_gear==1);
@@ -489,6 +564,8 @@ int main() {
     test_gear_readback();
     test_switch_queue();
     test_whistle();
+    test_whistle_full();
+    test_lift();
     test_tap();
     test_look();
     test_look_tap_guard();
