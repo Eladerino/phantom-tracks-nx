@@ -1015,6 +1015,10 @@ final class GameMenu {
 
     private void gameTab(LinearLayout list) {
         actionRow(list, "game.resume", null, null, false, this::close);
+        actionRow(list, "game.lid", null, null, false, () -> {
+            close();
+            NativeInput.nativePulseLid();
+        });
         actionRow(list, "game.report", null, null, false, () -> BugReport.share(activity, cfg));
         actionRow(list, "game.quit", null, null, true, () -> {
             close();
@@ -1471,10 +1475,6 @@ final class GameMenu {
                     savePadMap(map);
                 });
         pageRow(list, "controls.pad_page", null, MenuRows.PAD);
-        actionRow(list, "game.lid", null, null, false, () -> {
-            close();
-            NativeInput.nativePulseLid();
-        });
         actionRow(list, "controls.reset", null, null, true, this::askResetButtons);
         pageRow(list, "controls.touch_page", null, MenuRows.TOUCH);
     }

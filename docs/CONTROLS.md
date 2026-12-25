@@ -58,7 +58,7 @@ Fixed gamepad inputs, never remapped:
 | Right Shift or Backspace | Select |
 | M (hold) | Blow |
 | N (hold) | Shout |
-| C | DS lid: tap to close and open, hold to keep it shut |
+| C | DS lid: tap to close and open, hold to keep it shut. With a controller: Close the DS, on the program menu's Game page |
 | R | Phantom Zelda (Spirit Tracks); Link and Gongoron (Phantom Hourglass) |
 | V | The Adventure menu, open and close |
 | F | The quick wheel, on foot |
@@ -470,7 +470,7 @@ Fixed keys, both games, while the program menu is closed:
 | F6 | Minimap on or off |
 | F5 / F8 | Save state / load state, selected slot |
 | F7 / Shift + F7 | Next / previous slot |
-| F9 | Continue from the resume state |
+| F9 | Continue from the resume state, at once (Continue in the program menu asks first) |
 | F12 | Screenshot of both screens |
 | ` held | Fast-forward, as fast as the machine runs it |
 | F10 | Developer pause, only with developer tools on |
