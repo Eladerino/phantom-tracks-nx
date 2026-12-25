@@ -6264,7 +6264,7 @@ int main(int argc, char** argv) {
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints;
         settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
-        if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
+        if (r == ntr::MenuResult::PulseLid) {  // "Close the DS": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
         }

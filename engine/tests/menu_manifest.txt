@@ -1,6 +1,7 @@
 # The PC menu's rows, both games (engine/tests/test_menu.cpp): <game> <tab> <page> <key> <kind> <label>.
 # A row added, moved or renamed: write this again with `test_menu --write <this file>`, and say why in the change.
 ph GAME main game.resume action Resume
+ph GAME main game.lid action Close the DS
 ph GAME main game.continue action Continue
 ph GAME main game.report action Report a bug
 ph GAME main game.quit action Quit the game
@@ -62,7 +63,6 @@ ph CONTROLS main controls.pad_layout choice Gamepad layout
 ph CONTROLS main controls.pad_page page Gamepad buttons
 ph CONTROLS main controls.key_layout choice Keyboard layout
 ph CONTROLS main controls.key_page page Keyboard keys
-ph CONTROLS main game.lid action Close and open the DS lid
 ph CONTROLS main controls.vehicle_buttons info Vehicle buttons (train / ship)
 ph CONTROLS main controls.reset action Reset all buttons and keys
 ph CONTROLS pad bind.pad.a capture DS A
@@ -113,6 +113,7 @@ ph INFO main info.fps info Frames a second
 ph INFO main info.unpaced toggle Unpaced (testing only)
 ph INFO main info.dev toggle Developer tab
 st GAME main game.resume action Resume
+st GAME main game.lid action Close the DS
 st GAME main game.continue action Continue
 st GAME main game.report action Report a bug
 st GAME main game.quit action Quit the game
@@ -172,7 +173,6 @@ st CONTROLS main controls.pad_layout choice Gamepad layout
 st CONTROLS main controls.pad_page page Gamepad buttons
 st CONTROLS main controls.key_layout choice Keyboard layout
 st CONTROLS main controls.key_page page Keyboard keys
-st CONTROLS main game.lid action Close and open the DS lid
 st CONTROLS main controls.vehicle_buttons info Vehicle buttons (train / ship)
 st CONTROLS main controls.reset action Reset all buttons and keys
 st CONTROLS pad bind.pad.a capture DS A

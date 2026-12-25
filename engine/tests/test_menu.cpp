@@ -564,7 +564,7 @@ void carried_rows() {
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
         CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
-        CHECK(tab_of(kRowLid) == MenuTab::Controls);
+        CHECK(tab_of(kRowLid) == MenuTab::Game);
     }
 
     // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
@@ -728,6 +728,22 @@ void input() {
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::Quit);
     keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE});  // (B: the question goes, the menu stays)
     CHECK(m.modal == -1 && m.open);
+
+    // Continue loads another moment: it asks first, Cancel chosen. Only Load loads.
+    s.resume_time = "12-11 18:00";
+    focus_on(m, s, MenuTab::Game, kRowContinue);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+    CHECK(row_of(m.rows(s), kRowContinue)->confirm.find("12-11 18:00") != std::string::npos);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.open);  // (A twice: nothing lost)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE}) == MenuResult::None && m.modal == -1 && m.open);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::Continue);
+    m.open = true;
+    s.resume_time.clear();  // (nothing to continue: nothing to ask)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1);
+    // Close the DS: at once, nothing is lost by it.
+    focus_on(m, s, MenuTab::Game, kRowLid);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::PulseLid && m.modal == -1);
+    m.open = true;
 
     // A toggle: Left / Right set it, A flips it.
     focus_on(m, s, MenuTab::Display, kRowFullscreen);

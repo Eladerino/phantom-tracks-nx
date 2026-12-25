@@ -82,6 +82,9 @@ final class MenuRows {
     static {
         // ---- GAME
         add("game.resume", GAME, "PLAY", "Resume", ACTION, "Back to the game. Nothing is changed.");
+        add("game.lid", GAME, "", "Close the DS", ACTION,
+                "Back to the game with the DS shut for a moment and opened again, which some puzzles need. The Lid "
+                        + "button on the touch screen does the same.");
         add("game.report", GAME, "", "Report a bug", ACTION,
                 "Writes a report with the log and shares it, so you can say what went wrong.");
         add("game.quit", GAME, "", "Quit the game", ACTION,
@@ -272,9 +275,6 @@ final class MenuRows {
         add("controls.pad_page", CONTROLS, "", "Gamepad buttons", PAGE,
                 "Change which controller button is each DS button, and the vehicle's own buttons. A button already "
                         + "in use swaps places.");
-        add("game.lid", CONTROLS, "", "Close and open the DS lid", ACTION,
-                "Back to the game with the DS shut for a moment and opened again, which puts it to sleep and wakes "
-                        + "it. The Lid button on the touch screen does the same.");
         add("controls.reset", CONTROLS, "", "Reset all buttons and keys", ACTION,
                 "Puts every controller button and key back as it was at first.");
         add("controls.touch_page", CONTROLS, MAIN, "TOUCH", "Touch controls", PAGE,

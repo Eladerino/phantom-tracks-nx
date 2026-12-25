@@ -5976,7 +5976,7 @@ int main(int argc, char** argv) {
         settings.button_icons = ms.button_icons;
         settings.action_prompt = ms.action_prompt;
         settings.prompt_style = ms.prompt_style;
-        if (r == ntr::MenuResult::PulseLid) {  // "Close and open": back to the game, the DS shut for a moment
+        if (r == ntr::MenuResult::PulseLid) {  // "Close the DS": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
         }
