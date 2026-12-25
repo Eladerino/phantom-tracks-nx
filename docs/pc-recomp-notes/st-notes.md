@@ -644,6 +644,8 @@ her picture: a tap 11 px below her feet still went to her.
     all 8 within 4 units for more than 3 frames; whistle signs, TRGW (`0x021045F0`), 7 or more for 3 frames. A Warp
     Gate (ov090 `0x02171B38`) takes any pull within 10 units, but is lit only while the whistle sounds.
 - **Route:** tap (15, 181). **Menu:** tap (225, 181).
+  - On the first ride, Alfonzo's lesson (scene t_tutorial), the game shows no Route button and a tap there does nothing.
+    While he talks the game stands: the stylus moves neither the switch nor the lever.
 - **Looking around:** a drag that starts at (128, 96). We move it by the right stick, 3 px a frame in x and 2 in y,
   clamped to x 40-210, y 30-150.
 

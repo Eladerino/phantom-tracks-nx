@@ -154,19 +154,21 @@ void Boat::reset() {
     want_ = -1;
     attempts_ = settle_ = fire_wait_ = 0;
     looking_ = false;
-    look_frames_ = look_held_ = 0;
+    look_frames_ = look_held_ = rest_ = 0;
+    since_look_ = kRouteGap;
 }
 
-void Boat::start(ntr::TouchSeq& seq) {
+void Boat::start(ntr::TouchSeq& seq, int gap) {
     // (a tap must start as a new touch, not slide on from the view's: the stylus up a few frames first, or the game
     // still takes the new touch for the drag's end and lets the tap go)
-    if (looking_) seq.wait(kLookGap);
+    if (since_look_ < gap) seq.wait(gap - since_look_);
     looking_ = false;
 }
 
 void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq& seq, ntr::TouchPoint& look) {
     look = {};
     fired_ = false;
+    since_look_ = looking_ ? 0 : std::min(since_look_ + 1, kRouteGap);
     if (settle_ > 0) settle_--;
     if (fire_wait_ > 0) fire_wait_--;
     const bool readable = rb.valid && rb.lever;
@@ -202,7 +204,7 @@ void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq&
     }
     if (in.map_pressed) {
         if (seq.busy()) seq.release();
-        else start(seq);
+        else start(seq, kRouteGap);
         seq.tap(kRouteX, kRouteY, kTapFrames);
     }
 
@@ -220,7 +222,11 @@ void Boat::step(const ntr::VehicleIntent& in, const Readback& rb, ntr::TouchSeq&
     }
 
     // The view: a touch held at the screen's edge the stick (or the mouse) points to, the stronger way.
-    if (!seq.busy()) {
+    // (after a tap the stylus is seen up first: the game looks every other frame, and one that slides on to the view was
+    // no tap - the stick held, Go did nothing)
+    if (seq.busy()) rest_ = kTapGap;
+    else if (rest_ > 0) rest_--;
+    if (!seq.busy() && rest_ == 0) {
         const float dx = invert_view_ ? -in.cam_dx : in.cam_dx, dy = in.cam_dy;
         // (a stick resting a little off centre - drift - must not touch the sea: a touch let go at once is the game's
         // tap, a shot at the screen's edge, and one held turns the view on its own. So the stick must ask a few frames

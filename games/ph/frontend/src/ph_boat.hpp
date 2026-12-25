@@ -38,6 +38,9 @@ constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the s
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
 constexpr int kLookStart = 3, kLookMinHold = 12, kLookGap = 4;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};
+// Route slides off the screen while the view is turned and is back 8 frames after (7: now and then); a tap sooner is lost.
+constexpr int kRouteGap = 8;
+constexpr int kTapGap = 3;    // frames after a tap before the view's touch (two of them up, 2026-12-24)
 constexpr int kTapFrames = 3;        // a tap on the game's buttons (two frames is enough for the cannon)
 constexpr int kLeverSettle = 20;     // frames after a tap on the lever before it is read again
 constexpr int kFireGap = 15;         // frames between two shots (the cannon takes taps this far apart)
@@ -111,7 +114,7 @@ public:
     bool fired() const { return fired_; }
 
 private:
-    void start(ntr::TouchSeq& seq);
+    void start(ntr::TouchSeq& seq, int gap = kLookGap);  // a new tap: the stylus up `gap` frames after the view's touch
 
     bool going_ = false;
     int want_ = -1;
@@ -123,6 +126,8 @@ private:
     bool fired_ = false;
     int look_frames_ = 0;  // frames the stick has asked for the view in a row (a blip is not a touch)
     const int* last_look_ = kLookLeft;
+    int since_look_ = kRouteGap;  // frames since the view's touch was down
+    int rest_ = 0;         // frames left after a tap before the view's touch
     int look_held_ = 0;    // frames the view's touch has been down (released early it reads as a tap: a shot)
 };
 
