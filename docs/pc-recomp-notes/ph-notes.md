@@ -93,6 +93,13 @@ These are things we found while turning every touch action into a button press. 
 - **Stop / Go.** The DS's Stop is a brake on the route record (ov015 route: +0x1C 2→0, +0x20 2→0, +0x24 0→2, +0x2C
   0→24). Rewriting the route doesn't release it; only a tap on Go does. Port taps (cannon shots) that land on the Go /
   Stop panel stop the ship for good, so keep taps off touch-screen sprites.
+- **Where the sea's controls take a tap** (USA, measured pixel by pixel): Menu from y 167 (x 0..55), Jump from y 169,
+  Route from y 170 (x 208 on), the lever x 218 on, y 83..136. In widescreen they are drawn farther out but take their
+  touches in the same places.
+- **The cannon takes no shot close to the ship.** While sailing, a tap on the water beside the ship itself fires nothing:
+  the lower part of the screen, from about y 100 in the middle and y 120..150 at the sides, depending on the view. The
+  Cannon Game takes nearly all of these. A shot that was taken shows as a CNBL actor within 5 frames; after one the
+  cannon loads for 15..45 frames and taps are lost.
 - **The Massive Eye** spawns while sea course flag 60 is clear (Course `*(*0x027E0E60)` +0x268, bit 28). Clearing it is
   the clean way to replay the fight. A raw `spawn` leaves the ship stuck after the win. SBEY +0x170 counts the hits on
   each eye.

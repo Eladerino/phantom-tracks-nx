@@ -4,8 +4,8 @@
 #pragma once
 
 #include <cstdint>
+#include <functional>
 
-#include "layout.hpp"
 #include "vehicle_input.hpp"
 
 namespace ntr {
@@ -81,9 +81,17 @@ private:
 
 // One frame of a vehicle's cannon, the same for both games: `raw`'s sticks, Fire, camera drag and touch tap come from
 // `v` (the frame's input, the touch zones taken), and a shot is put back in it for VehicleInput::blend - Fire, and the
-// point the game is tapped at. A crosshair on a HUD cluster moved out for widescreen (`moves`: layout.hpp) taps it
-// where the game has it; a finger's tap is a DS pixel already and is not moved again.
-CannonOut cannon_frame(CannonAim& aim, CannonRaw raw, VehicleRaw& v, const HudMove* moves, int move_count);
+// point the game is tapped at. `control`: whether the game has one of its own touch controls at a DS pixel (each game's
+// control_at; empty: none). A shot is never a press of one: see shot_clear_of. A finger's tap on a control is the
+// control's, as on the DS.
+using CannonControls = std::function<bool(int x, int y)>;
+CannonOut cannon_frame(CannonAim& aim, CannonRaw raw, VehicleRaw& v, const CannonControls& control = {});
+
+// A shot's touch (`tx`,`ty`, DS pixels, inside the safe box) taken off the game's controls: back along the line to the
+// cannon (`ox`,`oy`) until it is clear, so that the ball keeps its direction and lands a little nearer, as
+// edge_safe_touch does at the screen's edge. The controls are where the game has them: in widescreen they are drawn
+// farther out, but still take their touches there. With no clear place on that line: the clear one nearest to it.
+void shot_clear_of(float ox, float oy, const CannonControls& control, int& tx, int& ty);
 
 // Whose a press of the mouse's left button is while a vehicle's cannon may be aimed with the mouse, decided where it
 // begins and kept until it is let go: the cannon's on the view; the stylus's on the game's own controls (the lever,

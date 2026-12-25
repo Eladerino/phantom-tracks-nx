@@ -308,8 +308,9 @@ In the fight with the Ghost Ship the ship steers itself, but the crosshair, the 
 The Cannon Game (Salvatore's targets) has the same crosshair, Fire and Jump. Nothing is steered there, so either stick
 moves the crosshair, whatever the Free sailing setting, and so do the arrow keys.
 
-The crosshair appears once the ship has its cannon. The mouse still works the lever, Jump, Menu and Route as the
-stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
+The crosshair appears once the ship has its cannon. A shot with it never presses the lever, Jump, Menu or Route: over
+one of them, or right beside the ship, it goes to the nearest place the game takes. The mouse still works the
+lever, Jump, Menu and Route as the stylus does. On releases other than USA and Europe the mouse and the pointer stay the stylus at sea, and Fire shoots
 at the pointer, or straight ahead without one.
 
 On the chart, and on land and dungeon maps, hold A with the pointer or drag the mouse to draw.

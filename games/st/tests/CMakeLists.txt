@@ -258,7 +258,8 @@ target_include_directories(test_touch_zones PRIVATE ${NTR_ENGINE_DIR}/frontend/s
 add_test(NAME touch_zones COMMAND test_touch_zones)
 
 # The train's controls (frontend/src/st_train.cpp): gears with the reverse detent, the queued switch, the whistle, the view.
-add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+add_executable(test_train test_train.cpp ${NTR_GAME_DIR}/frontend/src/st_train.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp ${NTR_ENGINE_DIR}/frontend/src/cannon_aim.cpp
+                         ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_train PRIVATE ${NTR_GAME_DIR}/frontend/src ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME train COMMAND test_train)
 # The Rail Map with buttons (frontend/src/st_rail_route.cpp): the map read back, routes along the rails, the D-pad's stations.

@@ -2077,7 +2077,10 @@ public:
             {
                 std::lock_guard<std::mutex> lock(s_.hud_mutex);
                 const bool moved = wide_layer == 1 && wide_extra > 0;
-                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, moved ? s_.hud.data() : nullptr, moved ? s_.hud_count : 0);
+                // (a shot is never a press of the lever, Jump, Menu or Route)
+                cout = ntr::cannon_frame(cannon_aim_, craw, vraw_, [&](int x, int y) {
+                    return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);
+                });
                 // (the Fire button there: at the pointer, as ever)
                 if (!craw.active && !boat_rb.valid && pointing && (vraw_.buttons & ntr::kVbFire) && !vraw_.aim_valid) {
                     const int sx = int(std::lround(pointer_.x())), sy = int(std::lround(pointer_.y()));
@@ -2101,12 +2104,27 @@ public:
                 if (!(cout.x <= float(-bot_extra) + 1 && vraw_.rx < 0) && !(cout.x >= right - 1 && vraw_.rx > 0)) vraw_.rx = 0;
                 if (!(cout.y <= 1 && vraw_.ry < 0) && !(cout.y >= 190 && vraw_.ry > 0)) vraw_.ry = 0;
             }
-            const ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            ntr::VehicleIntent in = vehicle_.blend(vraw_, 1.0f / 60.0f);
+            if (again_.busy()) in.fire_pressed = false;  // (that shot is still being placed)
             sea_in = in;
             ntr::TouchPoint look;
             boat_.set_invert_view(s_.sea_cam_invert.load());
             boat_.step(in, boat_rb, seq_, look);
             if (boat_.fired()) pulse(ph::assist::kCannonPulse);  // (the Rumble setting: the cannon's shot)
+            {   // (the game took no shot at the crosshair: again a little higher)
+                const bool shot = boat_.fired() && in.aim_valid && cout.active && cout.source != ntr::CannonSource::Mouse &&
+                                  cout.source != ntr::CannonSource::Touch;
+                if (in.jump_pressed || in.map_pressed || in.throttle >= 0 || in.gear_step || (boat_.fired() && !shot)) again_.cancel();
+                int sx = int(in.aim_x), sy = int(in.aim_y);
+                const int64_t ball = shot || again_.watching() ? ph::boat::newest_ball([this](uint32_t a) { return rt_->peek32(a); }) : 0;
+                if (again_.step(shot, sx, sy, ball, seq_.busy())) {
+                    ntr::shot_clear_of(float(lx), float(ly), [&](int x, int y) {
+                        return ph::boat::control_at(x, y, boat_rb.lever, boat_rb.left);
+                    }, sx, sy);
+                    seq_.tap(sx, sy);
+                    if (ph::padhooks::debug()) std::fprintf(stderr, "pad: ship fires again at %d,%d (frame %llu)\n", sx, sy, (unsigned long long)f);
+                }
+            }
             deck_hold_ = (look.on || seq_.busy()) ? kDeckHold : std::max(deck_hold_ - 1, 0);
             // (debug: the right stick pushed at sea and the view not turning - why, once a second while it lasts)
             if (ph::padhooks::debug() && std::hypot(vraw_.rx, vraw_.ry) > 0.5f && !(look.on && !touching)) {
@@ -2140,6 +2158,7 @@ public:
             on_boat_ = true;
         } else if (on_boat_) {  // (off the ship, or its controls turned off: the next trip starts afresh)
             boat_.reset();
+            again_.cancel();
             cannon_aim_.reset();
             cannon_shown_ = false;
             s_.cannon_active = false;
@@ -2787,7 +2806,7 @@ public:
         if (ok) shop_pictures_.reset(), shop_order_.reset(), in_shop_.reset();
         if (ok) ph::hd_text_reset(), ph::dialogue::reset(), menu_sel_.reset(), menu_yield_.reset(), talk_page_.reset(), goron_.reset(), goron_out_ = {};
         if (ok) {  // (the ship's controls start afresh: no tap, lever ask or view touch from before the load)
-            boat_.reset(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
+            boat_.reset(), again_.cancel(), cannon_aim_.reset(), vehicle_.reset(), seq_.cancel(), travel_.cancel(), crane_.reset();
             sphere_.reset();
             cannon_shown_ = false, s_.cannon_active = false;
             on_boat_ = boat_going_ = sea_a_held_ = false;
@@ -4538,6 +4557,7 @@ private:
     bool free_rt_ = false;  // RT was down (the chart: set off)
     bool free_auto_ = false;  // the autopilot's route is under way
     bool launch_was_ = false, helm_logged_ = false;  // as the log last had them (free_sail)
+    ph::boat::ShotAgain again_;     // a shot the game did not take
     ntr::CannonAim cannon_aim_;     // decoupled cannon crosshair (cannon_aim.hpp)
     bool cannon_shown_ = false;
     float cannon_x_ = 128.0f, cannon_y_ = 80.0f;

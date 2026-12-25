@@ -35,6 +35,10 @@ constexpr int kLeverX = 237, kLeverGoY = 97, kLeverStopY = 120;  // the lever's 
 constexpr int kLeverLeftX = 255 - kLeverX;                       // ...left-handed
 constexpr int kJumpX = 128, kJumpY = 183;                        // the jump button
 constexpr int kRouteX = 240, kRouteY = 183;                      // Route: the sea chart
+// Where the buttons along the bottom begin to take touches, two pixels to spare. Measured with taps a pixel nearer each
+// time (USA, 2026-12-24): Menu from y 167 (to x 55), Jump from 169 (from x 108), Route from 170 (from x 208); the lever
+// x 218 on, y 83..136.
+constexpr int kBottomY = 165;
 constexpr int kAheadX = 128, kAheadY = 80;                       // the cannon's shot straight ahead (the Fire button)
 constexpr int kLookStart = 3, kLookMinHold = 12, kLookGap = 4;  // the view: frames asked before it touches, frames it stays down
 constexpr int kLookLeft[2] = {4, 150}, kLookRight[2] = {252, 150}, kLookUp[2] = {128, 4}, kLookDown[2] = {128, 150};
@@ -85,6 +89,35 @@ bool has_cannon(const std::function<uint32_t(uint32_t)>& peek);
 // and lands nearer. A sight inside the box is tapped where it is.
 constexpr int kSightEdge = ntr::kSafeEdge, kSightTop = ntr::kSafeTop;  // the safe box: x 16..239, y 12..191 (vehicle_input.hpp)
 void sight_tap(float ox, float oy, float sx, float sy, int& tx, int& ty);
+
+// The newest ball from the ship's cannon among the game's actors (its id: they only grow), 0 with none, -1 not known (not
+// the USA release).
+int64_t newest_ball(const std::function<uint32_t(uint32_t)>& peek);
+
+// The crosshair can rest where the game takes no shot: on the water beside the ship itself (sailing, all of the screen's
+// lower part; how much depends on the view, 2026-12-24). A ball is there within 5 frames of a tap that was taken. With none, the
+// shot is tapped again higher up, straight above the crosshair, until the game takes it. Not while the cannon is
+// loading (a tap is lost for some 40 frames after a ball), and only for the crosshair of a stick or the keys: a finger
+// or the mouse shows the place itself.
+class ShotAgain {
+public:
+    static constexpr int kWait = 5;     // frames after the tap's end without a ball: not taken
+    static constexpr int kReload = 45;  // frames after a ball in which a tap may be lost to loading
+    static constexpr int kRows[3] = {122, 100, 80};  // where it is tried again (DS pixels; the last always fires)
+    // One frame. `shot`: tapped at (x, y) in this frame; `ball`: newest_ball (looked at only on a shot and while
+    // watching); `tapping`: the tap is still to be made or down. True: tap (x, y) now.
+    bool step(bool shot, int& x, int& y, int64_t ball, bool tapping);
+    bool watching() const { return watch_ > 0; }  // a while after every shot: also one made while loading may fire
+    bool busy() const { return on_; }  // a shot is not answered yet: a new press is this one's
+    void cancel() { on_ = false; }
+
+private:
+    bool on_ = false;
+    int x_ = 0, y_ = 0, quiet_ = 0;
+    int64_t ball_ = 0;           // the newest ball so far
+    int watch_ = 0;
+    int since_ball_ = kReload;
+};
 
 constexpr int kCannonGame = 1;   // the Cannon Game's own sea (sea_minigame): the ship sails itself, no lever, no Route
 constexpr int kShipBattle = 50;  // the course of the fight with Bellum's Ghost Ship (boss_last2)

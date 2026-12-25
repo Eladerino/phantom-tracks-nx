@@ -4,7 +4,9 @@
 #include <cstdint>
 #include <cstdio>
 #include <map>
+#include <utility>
 
+#include "cannon_aim.hpp"
 #include "st_train.hpp"
 
 static int failures = 0;
@@ -543,6 +545,27 @@ static void test_route_and_fire_latch() {
 }
 
 // The mouse on the game's own controls is the stylus: every point the module itself taps is on one, both ways round.
+// The bottom buttons take a tap from y 165 or 166.
+static void test_bottom_row() { CHECK(st::train::control_at(16, 165, false, false) && !st::train::control_at(16, 162, false, false)); }
+
+// A shot is no press of the lever, the cord, the switch, Route or Menu, wherever the crosshair is.
+static void test_shot_off_controls() {
+    for (const bool left : {false, true})
+        for (const bool shown : {false, true}) {
+            const auto control = [&](int x, int y) { return st::train::control_at(x, y, left, shown); };
+            for (int extra : {0, 43, 96})
+                for (int y = 0; y < 192; y += 3)
+                    for (int x = -extra; x <= 255 + extra; x += 3) {
+                        int tx, ty;
+                        ntr::edge_safe_touch(128, 120, float(x), float(y), tx, ty);
+                        const int bx = tx, by = ty;
+                        ntr::shot_clear_of(128, 120, control, tx, ty);
+                        CHECK(!control(tx, ty) && tx >= 16 && tx <= 239 && ty >= 12);
+                        CHECK(control(bx, by) || (tx == bx && ty == by));
+                    }
+        }
+}
+
 static void test_control_at() {
     for (const bool left : {false, true}) {
         const auto at = [&](int x, int y, bool sw = false) { return control_at(left ? 255 - x : x, y, left, sw); };
@@ -558,6 +581,8 @@ static void test_control_at() {
 
 int main() {
     test_control_at();
+    test_shot_off_controls();
+    test_bottom_row();
     test_gear_steps();
     test_gear_quick_presses();
     test_reverse_detent();
