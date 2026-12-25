@@ -35,6 +35,10 @@ public:
         float stick_x = 0, stick_y = 0;     // the stick, -1..1 (y down; 0 if none)
         float right_x = 0, right_y = 0;     // the right stick (0 where it is not the pointer's)
         bool item = false;          // an item is held: B is the item's then, not the back arrow
+        bool draw = false;          // a page drawn or written on: A is the pen, and draws only once it was let go since
+                                    // the page took the pen (the A that opened the page would leave a dot there)
+        bool draw_ready = true;     // ... it takes the pen now (false: still coming up)
+        bool no_back = false;       // the page has no back arrow: B touches nothing
         int wide_extra = 0;         // widescreen pixels each side of the touch screen (the pointer may go there)
     };
 
@@ -54,6 +58,10 @@ public:
         const bool right = std::hypot(in.right_x, in.right_y) > kDead + 0.1f;
         if (!in.can_summon) summoned_ = false;
         else if (right && !in.needed && !summoned_) summoned_ = true, idle_ = 0;
+        if (!in.draw || !draw_was_ || !in.draw_ready) pen_free_ = !in.draw;
+        if (in.draw && in.draw_ready && !((in.held | in.pressed) & KeyA)) pen_free_ = true;
+        if (in.draw && !draw_was_) back_frames_ = 0;  // (nor B's touch on the screen before)
+        draw_was_ = in.draw;
         if (!in.needed && !summoned_) {
             shown_ = false, used_ = false, dpad_frames_ = 0;
             if (!in.back_only) back_frames_ = 0;
@@ -97,8 +105,8 @@ public:
         }
         const float margin = float(std::max(0, in.wide_extra));
         x_ = std::clamp(x_ + dx, -margin, 255.0f + margin), y_ = std::clamp(y_ + dy, 0.0f, 191.0f);
-        if ((in.pressed & KeyB) && !in.item && in.needed) back_frames_ = kBackFrames;
-        if (in.held & KeyA) {
+        if ((in.pressed & KeyB) && !in.item && in.needed && !in.no_back) back_frames_ = kBackFrames;
+        if ((in.held & KeyA) && pen_free_) {
             t.on = true, t.is_ds = false, t.x = int(std::lround(x_)), t.y = int(std::lround(y_));
         } else if (back_frames_ > 0) {
             back_frames_--;
@@ -135,6 +143,8 @@ private:
     int speed_ = 1;
     float x_ = 128.0f, y_ = 96.0f;
     int dpad_frames_ = 0;  // frames the D-pad has been held (the pointer speeds up)
+    bool draw_was_ = false;  // a page to draw on last frame
+    bool pen_free_ = true;   // A may touch (always, but on such a page: see Input::draw)
     int back_frames_ = 0;  // frames left of B's touch on the back arrow
 };
 

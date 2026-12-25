@@ -2826,6 +2826,8 @@ private:
                                : o.marker.kind == Kind::Door    ? "Grab"
                                : o.marker.kind == Kind::Switch  ? "Hit"
                                : o.marker.kind == Kind::Phantom ? "Talk"
+                               : o.marker.kind == Kind::Key     ? "Lift"
+                               : o.marker.kind == Kind::Lock    ? "Place"
                                                                 : "Attack";
             if (seen) {
                 draw_label(bottom, extra, std::clamp(o.marker.sx, left + 26.0f, right - 26.0f), std::clamp(o.marker.sy - 10.0f, 10.0f, 180.0f), verb, true);
@@ -3483,8 +3485,10 @@ private:
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // with the software renderer. Outside Single only Top text on touch's, the top screen without its sprites,
         // so a minimap there can leave out a dialogue box whose words are the subtitles.
+        // (Single: also for a talk over the minimap, only while it lasts: that picture is a whole screen more to draw)
         if (!single) layer_want_.clear();
-        if (view.subtitles && view.layout != Layout::Both && frame.gl_texture && !two_displays) layer_want_.add(ntr::top_without_sprites(frame));
+        if ((view.subtitles || (single && (map_message_.on()))) && view.layout != Layout::Both && frame.gl_texture && !two_displays)
+            layer_want_.add(ntr::top_without_sprites(frame));
         if (count_game_frame) {
             if ((single || layer_want_.count() > 0) && frame.gl_texture) layer_req_.send(*rt_, layer_want_);
             else layer_req_.stop(*rt_);

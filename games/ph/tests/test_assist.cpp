@@ -211,6 +211,70 @@ static void test_back_arrow() {
     for (const uint32_t mode : {0u, 1u, 4u, 17u, 18u, 22u, 44u}) CHECK(!collection_screen(mode));
 }
 
+// The postman's slip, found in the game's memory (as it was on Zauz's Island, USA).
+static void test_letter_slip() {
+    constexpr uint32_t kKeeper = 0x021BA6A0, kMap = 0x021CC97C, kSlip = 0x02295274, kBox = 0x0220C968;
+    std::map<uint32_t, uint32_t> ram = {{0x027E103C, kKeeper}, {kKeeper, kMap}, {kMap + 0x48, kSlip}, {0x027E0C90, kBox}};
+    const auto slip = [&] { return letter_slip([&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; }); };
+    ram[kSlip + 0x588] = 0x5600003C;
+    CHECK(!slip());  // (there, but not up: the postman still talks)
+    ram[kSlip + 0x554] = kBox, ram[kSlip + 0x588] = 0x5601003C;
+    CHECK(slip());
+    ram[0x027E0C90] = kBox + 4;  // another message box
+    CHECK(!slip());
+    ram[0x027E0C90] = kBox, ram[kMap + 0x48] = 0x12345678;  // another map's object, with something else there
+    CHECK(!slip());
+    ram.clear();
+    CHECK(!slip());
+    CHECK(draw_page(59));
+    for (const uint32_t mode : {0u, 1u, 4u, 17u, 54u, 55u, 58u, 60u}) CHECK(!draw_page(mode));
+}
+
+static void test_phantom_sphere() {
+    constexpr uint32_t kItems = 0x021B0000;
+    std::map<uint32_t, uint32_t> ram;
+    const auto at = [&] { return phantom_sphere([&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; }); };
+    ram[0x027E0FB4] = kItems, ram[kItems + 0xB8] = 0x10000;
+    ram[0x0217A460] = 0x100;
+    CHECK(at() == Sphere::None);  // (other code there: not in the battle)
+    ram[0x0217A40C] = 0x021797C8;
+    CHECK(at() == Sphere::Ready);
+    ram[kItems + 0xB8] = 0xFFFF;  // (none charged)
+    CHECK(at() == Sphere::None);
+    ram[kItems + 0xB8] = 0x10000, ram[0x0217A460] = 0;  // (not given yet)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A460] = 0x101;
+    CHECK(at() == Sphere::Open);
+    ram[0x0217A460] = 0x10101;  // (kept shut)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A460] = 0x101, ram[0x0217A44C] = 171;  // (time stands still)
+    CHECK(at() == Sphere::None);
+    ram[0x0217A44C] = 0, ram[0x0217A444] = 1;  // (the drawing just taken)
+    CHECK(at() == Sphere::None);
+}
+
+static void test_draw_spot() {
+    constexpr uint32_t kManager = 0x021B0000, kList = 0x021B1000, kPot = 0x021C0000, kDoor = 0x021C0100, kSign = 0x021C0200;
+    std::map<uint32_t, uint32_t> ram = {
+        {0x027E0F68, kManager}, {kManager + 0xC, kList}, {kManager + 0x10, 4},
+        {kList, kPot}, {kList + 4, 0}, {kList + 8, kDoor}, {kList + 12, kSign},
+        {kPot, 0x02156B28}, {kPot + 8, 11},  // (another kind of object, in a state of the same number)
+        {kDoor, 0x0217AA5C}, {0x0217AA5C + 0x30, 0x02128D20}, {kDoor + 8, 2},
+        {kSign, 0x0217ABB0}, {0x0217ABB0 + 0x80, 0x02174C0C}, {kSign + 8, 0}};
+    const auto spot = [&] { return draw_spot([&](uint32_t a) { return ram.count(a) ? ram[a] : 0u; }); };
+    CHECK(spot() == DrawSpot::None);
+    ram[kDoor + 8] = 10;  // (its "draw the symbol" still being said)
+    CHECK(spot() == DrawSpot::None);
+    ram[kDoor + 8] = 11;
+    CHECK(spot() == DrawSpot::Door);
+    ram[kDoor + 8] = 5, ram[kSign + 8] = 5;
+    CHECK(spot() == DrawSpot::Sign);
+    ram[kManager + 0x10] = 3;  // (the sign is not among the objects any more)
+    CHECK(spot() == DrawSpot::None);
+    ram.clear();
+    CHECK(spot() == DrawSpot::None);
+}
+
 static void test_wall_picture() {
     using W = WallPicture;
     constexpr uint32_t B = W::kKeyB, Select = W::kKeySelect, Down = W::kKeyDown;
@@ -221,6 +285,19 @@ static void test_wall_picture() {
     };
     const std::vector<ntr::ObjRect> shown = {sprite(245, 175, 8, 16, 9), sprite(213, 159, 32, 32, 9), sprite(213, 158, 32, 32, 10),
                                              sprite(245, 158, 8, 32, 10), sprite(-1, 159, 32, 32, 7)};
+    // The number sign: Rewrite across from the arrow, in the arrow's palette. B is the arrow's, the map key nobody's.
+    for (const bool mirrored : {false, true}) {
+        const std::vector<ntr::ObjRect> sign =
+            mirrored ? std::vector<ntr::ObjRect>{sprite(3, 158, 32, 32, 7), sprite(35, 158, 8, 32, 7), sprite(225, 159, 32, 32, 7)}
+                     : std::vector<ntr::ObjRect>{sprite(-1, 159, 32, 32, 7), sprite(213, 158, 32, 32, 7), sprite(245, 158, 8, 32, 7)};
+        W w;
+        W::In in;
+        in.mode = W::kUp, in.objs = &sign, in.no_map = true, in.map_key = true;
+        CHECK(!w.step(in).touch);
+        in.map_key = false, in.held = in.pressed = B;
+        const W::Out o = w.step(in);
+        CHECK(o.touch && (mirrored ? o.x > 224 : o.x < 32) && o.y > 158 && o.keys == B);
+    }
     const auto step = [&](W& w, uint32_t mode, uint32_t held = 0, uint32_t pressed = 0, bool map = false, bool busy = false,
                           const std::vector<ntr::ObjRect>* objs = nullptr) {
         W::In in;
@@ -302,6 +379,9 @@ int main() {
     test_hurt();
     test_map_in_talk();
     test_back_arrow();
+    test_letter_slip();
+    test_draw_spot();
+    test_phantom_sphere();
     test_wall_picture();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);

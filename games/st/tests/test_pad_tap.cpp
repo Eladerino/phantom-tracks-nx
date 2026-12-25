@@ -388,6 +388,31 @@ int main() {
         CHECK(taps == 1);
         CHECK(none(rest(6)));
     }
+    // (the Boss Key by its closed door: on the lock, whichever way he faces or goes; B still puts it down, an open door is a
+    // throw, and a pot is thrown past it)
+    for (const char* what : {"KEYB", "TSUB"}) {
+        const bool key = what[0] == 'K';
+        start(), add_object(), add_actor(what);
+        place(kObjectAt, 2, 1), wr(kObjectAt + 0x210, fcc("DRBK"), 4);
+        wr(st::prompt::kPlayers, 0x02340000, 4), wr(0x02340040, 0x02341000, 4), wr(0x0234132C, 0x02342000, 4);
+        wr(kActorAt + 4, 0, 4), wr(kActorAt + 8, 4915, 4), wr(kActorAt + 12, 0, 4), wr(kActorAt + 0x58, 0x103, 4);
+        CHECK(key ? lands(press(), kLinkX + 32, kLinkY) : lands(press(), kLinkX, kLinkY + 80));
+        CHECK(none(rest(6)));
+        int taps = 0;
+        for (int i = 0; i < 10; i++) buttons(kDown, 0), update(), walks();
+        for (int i = 0; i < 20; i++) {
+            buttons(kDown | (i < 4 ? kA : 0u), i == 0 ? kA : 0u);
+            const Tap at = update();
+            if (!at.down) continue;
+            CHECK(key ? lands(at, kLinkX + 32, kLinkY) : lands(at, kLinkX, kLinkY + 80));
+            taps++;
+        }
+        CHECK(taps == 1 && none(rest(6)));
+        buttons(kB, kB);
+        CHECK(lands(update(), kLinkX, kLinkY + 12) && none(rest(6)));
+        wr(kObjectAt + 0x16, 5, 2);
+        CHECK(lands(press(), kLinkX, kLinkY + 80));
+    }
     // (nor at an enemy off to one side)
     start(), add_enemy(0.8, 1.2);
     const uint32_t pot = kActorAt + 0x800;

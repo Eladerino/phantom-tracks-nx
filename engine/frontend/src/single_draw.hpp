@@ -97,21 +97,26 @@ inline LayerJob top_without_sprites(const Frame& frame) {
 // touch screen, so the now-empty white box does not stay on the minimap (a warning at sea, a talk on the train).
 // Only boxes dialogue_boxes() names, and only with that layer picture in hand (the software renderer, or the
 // first frame: false, and the caller letters the box instead of leaving it empty). True: a box was taken out,
-// so the caller does not letter that screen's text there either.
-inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect& whole, bool smooth,
-                                 const Rect* clip = nullptr) {
+// so the caller does not letter that screen's text there either. (relocated_boxes: those boxes, and the layer picture
+// without them, -1 for none.)
+inline int relocated_boxes(const Frame& frame, std::vector<DialogueBox>& boxes) {
     // The canvases, not the letters: a bubble is drawn before its first letters and stands empty between
     // pages, and finding it by its glyphs let it show for those frames.
     static thread_local std::vector<TextBox> canvases;
     canvases.clear();
     game::text_boxes(0, canvases);
-    std::vector<DialogueBox> boxes = dialogue_boxes(canvases);
     // (and the bubble's own sprites: it fades in before its canvas is made, and goes a frame after it)
-    if (TextBox b; game::top_speech_bubble(b)) boxes.push_back({b.x0, b.y0, b.x1, b.y1});
+    TextBox b;
+    boxes = covered_boxes(canvases, game::top_speech_bubble(b) ? &b : nullptr);
     const int index = boxes.empty() ? -1 : find_layer(frame, top_without_sprites(frame));
     // (a layer picture is made before the screen's fade: in a fade it would stand out, so the box is lettered)
-    if (index < 0 || whole.w <= 0 || whole.h <= 0 || master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f)
-        return false;
+    return master_fade(frame, engine_of_screen(0, frame.wide_layer)) < 1.0f ? -1 : index;
+}
+inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect& whole, bool smooth,
+                                 const Rect* clip = nullptr) {
+    std::vector<DialogueBox> boxes;
+    const int index = relocated_boxes(frame, boxes);
+    if (index < 0 || whole.w <= 0 || whole.h <= 0) return false;
     if (clip) gl.clip(clip);
     const GlPresenter::BentOver bent(gl, clip ? *clip : whole);
     for (const DialogueBox& b : boxes) {
@@ -125,16 +130,27 @@ inline bool hide_relocated_boxes(GlPresenter& gl, const Frame& frame, const Rect
 
 // The Single layout's minimap: the top screen's map (without its parchment margin), framed, at `r`, with that
 // screen's HD text placed on the whole screen and kept to the part shown (single_map_screen_rect). `subtitles`:
-// its dialogue is on the touch screen, so its white box is taken out of the minimap (hide_relocated_boxes) and
-// not lettered there; without that picture the box is lettered rather than left empty.
+// its dialogue is on the touch screen, so its white box is left out of the minimap (relocated_boxes) and not lettered
+// there; without that picture the box is lettered rather than left empty. (Its place is drawn from the other picture
+// in the first place: the minimap is a little see-through, and a patch over it was a brighter band across the map.)
 // `unit`: the window's height; `alpha`: see MiniMapFade.
 inline void draw_single_minimap(GlPresenter& gl, const Frame& frame, const Rect& r, bool subtitles, float unit,
                                 float alpha) {
-    gl.framed_screen(frame, 0, r, unit, alpha, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1);
-    if (alpha < 0.5f) return;  // (its labels are not faded)
     const Rect whole = single_map_screen_rect(r);
-    if (!(subtitles && hide_relocated_boxes(gl, frame, whole, true, &r)))
-        gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
+    std::vector<DialogueBox> boxes;
+    const int index = subtitles ? relocated_boxes(frame, boxes) : -1;
+    Rect inside;
+    if (index >= 0) {  // (more than one: the place of them all)
+        DialogueBox b = boxes[0];
+        for (const DialogueBox& o : boxes)
+            b = {std::min(b.x0, o.x0), std::min(b.y0, o.y0), std::max(b.x1, o.x1), std::max(b.y1, o.y1)};
+        inside = {whole.x + b.x0 / 256.0f * whole.w, whole.y + b.y0 / 192.0f * whole.h, (b.x1 - b.x0) / 256.0f * whole.w,
+                  (b.y1 - b.y0) / 192.0f * whole.h};
+    }
+    gl.framed_screen(frame, 0, r, unit, alpha, false, false, kSingleMapV0, kSingleMapV1, kSingleMapU0, kSingleMapU1,
+                     index >= 0 ? &inside : nullptr, index);
+    if (alpha < 0.5f) return;  // (its labels are not faded)
+    if (index < 0) gl.draw_hd_text(0, whole, 0, nullptr, 0, &r);
 }
 
 // A key hint (his pill): a dark rounded box `h` high with the control's keycap (`key`; none when empty: a tap on it)

@@ -155,6 +155,24 @@ int main() {
         r.go(80, true);
         CHECK(r.g.accepts == 1 && r.g.taps == 1);
     }
+    {  // Whose the hourglass is, the controller's pointer's or this: the player's with the setting off, else only once given up.
+        Run r;
+        CHECK(r.d.by_hand(false) && !r.d.by_hand(true));
+        r.g.judge = false;
+        r.go(1, true);
+        while (r.d.busy()) {
+            CHECK(!r.d.by_hand(true));
+            r.go(1);
+        }
+        CHECK(r.g.v.open && r.d.by_hand(true));
+        r.g.judge = true;
+        r.go(1, true);  // (the button tries again)
+        CHECK(!r.d.by_hand(true));
+        r.go(80);
+        CHECK(r.g.accepts == 1);
+        r.go(500);
+        CHECK(!r.d.by_hand(true));  // (and the next sphere is this one's again)
+    }
     {  // Broken off at every frame, by a blow (closed), the clash (shut) or a load: the pen is up at once, and it works again.
         for (int at = 1; at < 70; at++)
             for (int how = 0; how < 3; how++) {
