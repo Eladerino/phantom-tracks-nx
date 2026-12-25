@@ -901,6 +901,7 @@ struct Shared {
     std::atomic<bool> save_dialog{false};  // the Save question is up (save_flow.hpp): a tap is its answer
     std::atomic<bool> adventure_tap{false};
     std::atomic<int> adventure_tap_x{0}, adventure_tap_y{0};
+    std::atomic<bool> floor_picker{false};        // the temple hall's floor picker may be shown (ph_temple.hpp)
     std::atomic<bool> action_prompt{false};       // Settings::action_prompt (ph_prompt.hpp)
     std::atomic<bool> pause_hd{false};            // the pause screen is up and gets HD buttons (ph_pause.hpp)
     std::atomic<int> prompt_style{0};         // Settings::prompt_style
@@ -2251,6 +2252,7 @@ public:
         }
         if (const uint32_t picker = ph::temple::frame([this](uint32_t a) { return rt_->peek32(a); }, live ? held | pressed : 0u))
             held &= ~picker, pressed &= ~picker;  // (the temple hall's floor picker takes L and R)
+        s_.floor_picker = link_free && !cutscene && !message;  // (its text: not on the stairs, nor in the hourglass's scene)
         // The quick wheel (quick_wheel.hpp): on foot, a controller's own D-pad Down or F on the keyboard opens it (a finger
         // held on the game's own button, below, too); Left / Right on that D-pad take the item before or after without it
         // (the D-pad quick-cycle setting). Never the stick or the keys that walk, nor where the D-pad is a selector's. The
@@ -4046,12 +4048,21 @@ private:
             gl_->fill({bx, by, bw, bh}, 0xA0000000);
             gl_->text(bx + 4 * ui, by + 4 * ui, size, text, 0xFFFFFFFF);
         }
-        if (const std::string pick = ph::temple::picker_text(); !pick.empty()) {  // the lobby's floor picker
-            const ntr::Rect pic = v.top_shown ? v.top : v.bottom;
-            const float size = 14 * ui, tw = size * float(pick.size());
-            const float x = pic.x + std::max(4 * ui, (pic.w - tw) / 2), y = pic.y + 28 * ui;
-            gl_->fill({x - 8 * ui, y - 8 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
-            gl_->text(x, y, size, pick, 0xFFFFFFFF);
+        // The temple hall's floor picker, on the screen Link walks on, under the hearts: a key hint like the minimap's.
+        if (const std::string pick = s_.floor_picker.load() ? ph::temple::picker_text() : std::string();
+            !pick.empty() && !(single && single_.scene != ntr::SingleScene::Field)) {
+            const ntr::Rect pic = v.bottom_shown ? v.bottom : v.top;
+            float bh = std::max(20 * ui, std::min(pic.h, pic.w * 0.75f) * 0.07f), y = pic.y + pic.h * 0.11f;
+            float pw = ntr::hint_pill(*gl_, 0, 0, bh, hint_keys.lr, pick, 1, false);
+            if (pw > pic.w * 0.94f) bh *= pic.w * 0.94f / pw, pw = pic.w * 0.94f;
+            if (pw > 0) {
+                ntr::hint_pill(*gl_, pic.x + (pic.w - pw) / 2, y, bh, hint_keys.lr, pick, 0.95f);
+            } else {  // (no HD font)
+                const float size = std::min(bh * 0.6f, pic.w * 0.9f / float(pick.size())), tw = size * float(pick.size());
+                const float x = pic.x + (pic.w - tw) / 2;
+                gl_->fill({x - size / 2, y - size / 2, tw + size, size * 2}, 0xC0000000);
+                gl_->text(x, y, size, pick, 0xFFFFFFFF);
+            }
         }
         if (s_.sandboxed.load()) {  // Developer: the game is on the sandbox's save, not the player's (always shown)
             const char* const label = "DEV SANDBOX SAVE";
@@ -7326,6 +7337,21 @@ int main(int argc, char** argv) {
                     set(hk.menu.a, ntr::kDsA), set(hk.menu.b, ntr::kDsB), set(hk.menu.l, ntr::kDsL), set(hk.menu.r, ntr::kDsR);
                 }
                 hk.act = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["A"];
+                {  // (L and R by the buttons or keys they are on; a phone without a controller: its on-screen ones)
+                    const auto name = [&](int ds) {
+                        const bool icons = settings.button_icons;
+                        std::string n;
+                        if (pad && settings.pad_mode != 2) n = pad_text_name(pad, settings.buttons.pad[size_t(ds)], icons);
+#ifdef __ANDROID__
+                        else if (icons) n = ntr::icons::ds_button_icon(ds);
+#else
+                        else n = key_text_name(settings.buttons.key[size_t(ds)], icons);
+#endif
+                        return n.empty() ? std::string(ntr::kDsButtonNames[ds]) : n;
+                    };
+                    const std::string l = name(ntr::kDsL), r = name(ntr::kDsR);
+                    hk.lr = l + (ntr::icons::starts_with_icon(l) && ntr::icons::starts_with_icon(r) ? " " : " / ") + r;
+                }
                 hk.back = tc.scheme == ntr::bmg::kTouch ? "" : tc.names["B"];
                 if (!(hk == hint_keys_shown)) {
                     hint_keys_shown = hk;
