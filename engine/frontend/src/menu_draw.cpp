@@ -692,6 +692,7 @@ void Menu::draw(GlPresenter& gl, const MenuState& s, float win_w, float win_h, f
         for (const std::string& l : g.modal_lines) gl.ui_text(g.modal.x + 24 * u, y, 17 * u, l, kText), y += 26 * u;
         std::string verb = tr("OK", "Aceptar");
         if (modal == kAskOverwrite) verb = tr("Save", "Guardar");
+        else if (modal == kAskLoad) verb = tr("Load", "Cargar");
         else if (modal == kAskResetTrophies) verb = tr("Reset", "Reiniciar");
         else if (modal == kAskDevChoice) verb = modal_arg % 16 == 5 ? tr("Delete", "Borrar") : tr("Load", "Cargar");
         else if (const MenuRow* r = find_row(g.rows_data, modal)) verb = r->confirm_verb.empty() ? tr("OK", "Aceptar") : r->confirm_verb;

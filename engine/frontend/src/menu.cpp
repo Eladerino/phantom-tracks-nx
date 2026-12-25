@@ -255,6 +255,10 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
                 tr("? The state saved ", "? El estado guardado ") +
                 s.slot_time[size_t(std::clamp(s.slot, 1, kStateSlots) - 1)] +
                 tr(" is replaced.", " se reemplazará.");
+        else if (modal == kAskLoad)
+            q = tr("Load ", "¿Cargar ") + card_name(state_card(s)) + tr(" (saved ", " (") +
+                s.slot_time[size_t(state_card(s))] +
+                tr(")? What you did since then is lost.", ")? Lo que hiciste desde entonces se pierde.");
         else if (modal == kAskResetTrophies)
             q = tr("Reset every trophy? The ones you unlocked are locked again.",
                    "¿Reiniciar todos los trofeos? Los que conseguiste volverán a bloquearse.");
@@ -539,6 +543,7 @@ MenuResult Menu::answer_modal(MenuState& s) {
     if (modal_pick != 1) return MenuResult::None;
     modal_pick = 0;
     if (m == kAskOverwrite) return MenuResult::SaveState;
+    if (m == kAskLoad) return MenuResult::LoadState;
     if (m == kAskResetTrophies) {
         ach_focus = 0;
         return MenuResult::ResetAchievements;
@@ -577,7 +582,8 @@ MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
         }
         return MenuResult::SaveState;
     }
-    if (key == SDL_SCANCODE_L && used) return MenuResult::LoadState;
+    if (key == SDL_SCANCODE_L && used)  // (one press: it asks. A opens the slot's list, whose Load is a second one)
+        modal = kAskLoad, modal_pick = 0;
     return MenuResult::None;
 }
 
