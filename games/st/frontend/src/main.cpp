@@ -4169,6 +4169,7 @@ private:
         int nf = st::shop::buttons(touch, found);
         if (nf == 0) nf = st::shop::buttons(top, found);  // (the touch screen's engine: the other every other frame)
         const int nb = shop_buttons_.frame(shop_now_.empty() ? 0 : nf, found);
+        const bool held_up = shop_turned_down_.frame(st::shop::ware_raised(shop_now_, rest), nb);  // (Quit alone)
         const bool cont = page && nb == 0 && nf == 0;  // (the item-get pages: no shop button anywhere)
         const bool on = !pointer_.shown() && ((shop_places_.fresh() && !page) || cont);
         if (st::pad_debug() && (int(shop_now_.size()) != last_shop_wares_ || nb != last_shop_buttons_ ||
@@ -4192,7 +4193,6 @@ private:
             out.push_back(s);
             return out;
         }
-        const bool held_up = nb == 1 && st::shop::ware_raised(shop_now_, rest);  // (turned down: Quit alone)
         for (const auto& p : shop_places_.places()) {
             if (nb == 2 || held_up) break;  // (one picked up: the buttons alone)
             ntr::ShopWare s;
@@ -4214,11 +4214,14 @@ private:
         return out;
     }
     // What shop_wares() keeps from frame to frame, forgotten when it is not run or the game is restarted or loaded.
-    void shop_reset() { shop_places_.reset(), shop_rest_.reset(), shop_buttons_.reset(), shop_page_.reset(); }
+    void shop_reset() {
+        shop_places_.reset(), shop_rest_.reset(), shop_buttons_.reset(), shop_page_.reset(), shop_turned_down_.reset();
+    }
     std::vector<st::shop::Ware> shop_now_;
     st::shop::Places shop_places_;
     st::shop::Rest shop_rest_;
     st::shop::ButtonHold shop_buttons_;
+    st::shop::TurnedDown shop_turned_down_;
     st::shop::PageWait shop_page_;
     st::shop::Button shop_arrow_;  // (where the page arrow was last seen)
     int last_shop_wares_ = -1, last_shop_buttons_ = -1;

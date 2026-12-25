@@ -100,6 +100,22 @@ private:
     float y_ = std::numeric_limits<float>::quiet_NaN();
 };
 
+// A purchase turned down: a ware held up with Quit alone below it. As a ware is lifted the Quit of the choosing is still
+// there for a moment, then no button, then Quit and Buy: that first Quit is not one of a refusal. `buttons`: how many
+// are up (ButtonHold).
+class TurnedDown {
+public:
+    bool frame(bool raised, int buttons) {
+        if (!raised) return changed_ = false;
+        if (buttons != 1) changed_ = true;
+        return changed_ && buttons == 1;
+    }
+    void reset() { changed_ = false; }
+
+private:
+    bool changed_ = false;  // the buttons have changed since the ware was lifted
+};
+
 // The counter's close-up, not the shopkeeper's view: its camera looks steeply down (the world's up is mostly towards
 // the camera). Measured in Castle Town's, Whittleton's, Papuchia's, the Goron Village's and Beedle's shops: 0.96 for
 // the close-up in all five, -0.29..0.26 for the other. That the wares all fit on the screen does not tell them apart: in

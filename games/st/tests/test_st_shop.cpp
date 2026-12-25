@@ -108,6 +108,20 @@ void raised() {
     CHECK(!sh::ware_raised(one, rest.frame(one)));  // (first seen raised: nothing to compare with)
 }
 
+// A ware picked up, as the buttons came in the game: the choosing's Quit a moment more, none, then Quit and Buy; Buy
+// refused: Quit alone, until the ware is back on the counter.
+void turned_down() {
+    sh::TurnedDown t;
+    CHECK(!t.frame(false, 1));
+    for (int i = 0; i < 4; i++) CHECK(!t.frame(true, 1));
+    for (int i = 0; i < 8; i++) CHECK(!t.frame(true, 0));
+    CHECK(!t.frame(true, 2));
+    CHECK(t.frame(true, 1) && t.frame(true, 1));
+    CHECK(!t.frame(false, 1));
+    CHECK(!t.frame(true, 1));  // (the next one picked up)
+    CHECK(!t.frame(true, 0) && t.frame(true, 1));  // (refused at once, Buy never shown)
+}
+
 // Their places: taken on the close-up's frames, kept through the other camera's (even where that one has every ware on
 // the screen too, as in the Goron Village), stale after kStale frames without the close-up, gone with the wares.
 void places() {
@@ -176,6 +190,7 @@ void page() {
 int main() {
     wares();
     raised();
+    turned_down();
     places();
     buttons();
     page();
