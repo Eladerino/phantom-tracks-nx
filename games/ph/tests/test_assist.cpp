@@ -213,13 +213,31 @@ static void test_back_arrow() {
 
 // The shipyard's and the Treasure Teller's pages, and B's way out of them. The sprites are the game's, as it drew them (USA).
 static void test_talk_page() {
-    for (const uint32_t mode : {19u, 20u, 21u, 26u, 31u}) CHECK(talk_page(mode));
-    for (const uint32_t mode : {0u, 1u, 4u, 24u, 25u, 27u, 28u, 29u, 33u, 55u}) CHECK(!talk_page(mode));
     const auto sprite = [](float x, float y, float w, float h, int palette) {
         ntr::ObjRect o;
         o.x0 = x, o.y0 = y, o.x1 = x + w, o.y1 = y + h, o.palette = palette;
         return o;
     };
+    const std::vector<ntr::ObjRect> none;
+    const std::vector<ntr::ObjRect> yard = {sprite(-1, 159, 32, 32, 8), sprite(63, 124, 64, 32, 6), sprite(127, 124, 64, 32, 6)};
+    const std::vector<ntr::ObjRect> teller = {sprite(88, 160, 64, 32, 2), sprite(152, 160, 16, 32, 2)};
+    // Beedle's shop with a ware held up (Buy, Quit), the same touch screen, 26.
+    const std::vector<ntr::ObjRect> shop = {sprite(208, 129, 32, 64, 15), sprite(144, 129, 64, 64, 15), sprite(16, 129, 64, 64, 15),
+                                            sprite(16, 160, 64, 32, 14), sprite(176, 160, 64, 32, 14), sprite(74, 160, 64, 32, 14),
+                                            sprite(118, 160, 64, 32, 14), sprite(118, 130, 64, 32, 14)};
+    for (const uint32_t mode : {19u, 20u, 21u, 31u}) CHECK(TalkPage().step(true, mode, none, false));
+    for (const uint32_t mode : {0u, 1u, 4u, 24u, 25u, 27u, 28u, 29u, 33u, 55u}) CHECK(!TalkPage().step(true, mode, yard, false));
+    CHECK(TalkPage().step(true, 26, yard, false) && TalkPage().step(true, 26, teller, false));
+    // The shop's is no page, by its sprites and by its wares (a player was stuck there: neither A nor B did a thing).
+    CHECK(!TalkPage().step(true, 26, shop, true) && !TalkPage().step(true, 26, shop, false));
+    CHECK(!TalkPage().step(true, 26, teller, true) && !TalkPage().step(true, 26, none, false) && !TalkPage().step(false, 26, yard, false));
+    {  // Known, it stays while its sprites slide; a part's page and back; then the talk goes on, and the next shop is none.
+        TalkPage p;
+        CHECK(!p.step(true, 26, none, false) && p.step(true, 26, yard, false) && p.step(true, 26, none, false));
+        CHECK(p.step(true, 21, none, false) && p.step(true, 26, none, false));
+        CHECK(!p.step(true, 27, none, false) && !p.step(true, 26, shop, false));
+        CHECK(p.step(true, 26, yard, false) && !p.step(true, 26, shop, true) && !p.step(true, 26, shop, false));
+    }
     int x = 16, y = 180;
     // The shipyard's first page and the parts: the red arrow, where B taps anyway.
     CHECK(!page_exit(26, {sprite(-1, 159, 32, 32, 8), sprite(63, 124, 64, 32, 6), sprite(127, 124, 64, 32, 6)}, x, y));
