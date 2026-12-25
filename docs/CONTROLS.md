@@ -480,9 +480,10 @@ Fixed keys, both games, while the program menu is closed:
 
 In the program menu: arrows move and step values, Enter or Space chooses, Esc goes back, F1
 closes from anywhere, PageUp and PageDown change tab, Home and End jump to the ends. On Save
-States, S saves and L loads. On Trophies, S cycles the filter and Delete opens Icons and
+States, S saves and L loads (L asks first; F8, while you play, does not). On Trophies, S cycles the filter and Delete opens Icons and
 reset. The mouse hovers, clicks and scrolls there too. On a gamepad the menu follows your map:
-A chooses, B goes back, Start closes, L and R change tab, X and Y save and load a state.
+A chooses, B goes back, Start closes, L and R change tab, X and Y save and load a state
+(Y asks first).
 
 The minimap can be dragged, resized by its corner or the wheel, and clicked to swap screens.
 
