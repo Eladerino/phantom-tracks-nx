@@ -145,14 +145,17 @@ or drags (hold to draw), B taps the back arrow. **Virtual stylus**, under Contro
 - **Off:** never, but on the two Phantom Hourglass pages with no way back but the pen (below). Other screens without a
   button scheme then need touch or the mouse, but B still taps the back arrow.
 
+The shipyard, the Treasure Teller, and in Spirit Tracks Alfonzo's train cars and Linebeck's trades are played with the pointer
+too. B goes back as the page's own arrow or Quit does.
+
 The setting is only about the controller's pointer: a finger and the mouse are always the stylus.
 
 **Input mode**, also under Controls:
 
 - **Auto** (the default) is right for keyboard, controller and touch. On a PC the keys alone play conversation choices,
   shops, the menu bars and Spirit Tracks' held blocks, as a controller does. The pointer comes only with a controller
-  connected, and on the Collection's pages (letters, stamps, treasure, spirits) once a direction key is pressed: A
-  opens, B goes back. A phone with no controller is played by touch.
+  connected, and on the Collection's pages (letters, stamps, treasure, spirits) and the shops' below once a direction key is
+  pressed: A opens, B goes back. A phone with no controller is played by touch.
 - **Controller:** the same, and the pointer is there with no controller connected too.
 - **Touch:** no pointer, no item aiming, and no buttons for choices, shops, menu bars, held blocks and Phantom
   Hourglass's fishing: those are touched or clicked.

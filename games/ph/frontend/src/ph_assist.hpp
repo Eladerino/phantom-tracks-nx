@@ -156,6 +156,28 @@ private:
 constexpr bool back_arrow(uint32_t mode) { return mode == 4 || mode == 17 || (mode >= 19 && mode <= 21) || mode == 44; }
 constexpr bool collection_screen(uint32_t mode) { return mode >= 19 && mode <= 21; }  // (of those: the Collection's pages)
 
+// The pages of things to tap that a conversation holds up: the shipyard's (Customize and View Ship, then the parts, on
+// the Collection's own page) and the Treasure Teller's (what to sell). They are played as the Collection is, with the
+// pointer, though the talk goes on all the while; what looks like answers there (the Teller's two tabs) is tapped, too.
+constexpr bool talk_page(uint32_t mode) { return mode == 26 || collection_screen(mode); }
+// Where B leaves such a page, or one of the Collection's, when that is not the red back arrow in the corner: a page under
+// another (a part, a treasure) has a blue one a little higher, and the Treasure Teller's have a Quit at the bottom, the
+// last of the buttons there. False: neither is up.
+inline bool page_exit(uint32_t mode, const std::vector<ntr::ObjRect>& objs, int& x, int& y) {
+    constexpr int kBlueArrow = 12, kButtons = 2;  // (the palettes)
+    const ntr::ObjRect* found = nullptr;
+    for (const ntr::ObjRect& o : objs) {
+        if (o.affine || o.h() != 32) continue;
+        if (collection_screen(mode) && o.w() == 32 && o.palette == kBlueArrow && o.x0 >= -8 && o.x0 <= 8 && o.y0 >= 120 && o.y0 <= 150)
+            found = &o;
+        else if (mode == 26 && o.w() == 64 && o.palette == kButtons && o.y0 >= 152 && o.y0 <= 168 && (!found || o.x0 > found->x0))
+            found = &o;
+    }
+    if (!found) return false;
+    x = int(found->x0 + found->x1) / 2, y = int(found->y0 + found->y1) / 2;
+    return true;
+}
+
 // The postman's delivery slip, signed by hand: a field to write in, OK and Rewrite, on the touch screen. The game holds it
 // up as a message box in the middle of the postman's talk, so the pointer stayed away as in any conversation, and A, which
 // then taps the middle of the screen, left a dot in the field at best. The slip (made on the islands with a mailbox)

@@ -1770,6 +1770,8 @@ public:
         if (scene && s_.choice_select.load()) scene_wait_ = true;
         else if ((pressed & ntr::Pointer::kDpad) || std::hypot(stick_x, stick_y) > 0.5f || link_free || item || (message_box && !scene_box_))
             scene_wait_ = false;
+        else if (st::menus::ui_shop_page(touch_mode))
+            scene_wait_ = false;  // (a shop's page of things to tap: at once, the talk brought it up)
         else if ((pressed & ntr::KeyB) && st::menus::ui_back_arrow(touch_mode))
             scene_wait_ = false;  // (B is the back arrow's: a controller leaves a screen with no stick pushed first)
         const bool settled = !s_.choice_select.load() || (scene_quiet_ >= kSceneSettle && !scene_wait_);
