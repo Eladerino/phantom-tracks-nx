@@ -3464,7 +3464,12 @@ private:
 
     // Shows the frame (and the FPS counter, a note, the PC's menu): prepared on the game thread, then rendered, here
     // or on the presenter thread (Switch, present_thread.hpp) while the game thread goes on with the next frame.
-
+    // The game has faded its screens to white (MASTER_BRIGHT: 1 in the top bits, up; 16 is all the way).
+    static bool game_white(const ntr::Frame& f) {
+        for (const uint16_t mb : f.master_bright)
+            if (mb >> 14 == 1 && (mb & 31) >= 16) return true;
+        return false;
+    }
     void draw(const ntr::Frame& frame, bool count_game_frame = true) {
 #ifdef __SWITCH__
         if (presenter_.started()) presenter_.begin_frame(view_present_thread());
