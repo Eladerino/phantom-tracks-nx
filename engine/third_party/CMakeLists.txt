@@ -1025,23 +1025,10 @@ ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 
 # RTC.cpp: the fork's rtc_batch block that stood here is a verbatim duplicate of the block above
 # (same three patches, already applied); it is not applied twice.
-file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp spu_src)  # (compose on the earlier block's output)
-string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
-ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
-  "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
-ffcc_patch(spu_src SPU.cpp "    NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n"
-  "    if (!FfccSpuInner) NDS.ScheduleEvent(Event_SPU, true, MixInterval, 0, MixInterval >> 1);\n}\n")
-ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
-# SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's 8 kHz mic
-# auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7 busy-polls). The device
-# answers inside Write, so finishing the transfer there changes no data the ARM7 reads. Setting spi_instant.
-file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp spi_src)  # (compose on the earlier block's output)
-string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
-ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
-  "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
-ffcc_patch(spi_src SPI.cpp "    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n"
-  "    if (FfccSpiInstant && dev == SPIDevice_TSC) // ffcc patch (spi_instant): done at once\n    {\n        TransferDone(0);\n        return;\n    }\n\n    // SPI transfers one bit per cycle -> 8 cycles per byte\n    u32 delay = 8 * (8 << (Cnt & 0x3));\n")
-ffcc_write_patched(spi_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp)
+# SPU.cpp / SPI.cpp: the fork's spu_batch and spi_instant blocks that stood here are likewise
+# already applied by the blocks above (upstream carries both patch sets in its own blocks, the
+# FfccSpuBatch/FfccSpuInner Mix wrapper and reschedule guard, and the FfccSpiInstant WriteData
+# fast path); they are not applied twice.
 
 # ARM.cpp: the --arm7-pc probe (runtime/src/arm7_pc_probe.hpp). ARMv4::JumpTo (the ARM7's; ARMv5::JumpTo is the
 # ARM9's and stays as it is) calls FfccArm7JumpHook with R[15] before the jump and the final target (bit 0 = Thumb,
