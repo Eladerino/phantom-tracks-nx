@@ -780,8 +780,7 @@ void GlPresenter::backdrop(const ntr::Frame& frame, int layer, const Rect& where
     const unsigned from = from_held ? held_tex_[layer] : frame.gl_texture;
     glActiveTexture(GL_TEXTURE0);
     glBindTexture(GL_TEXTURE_2D_ARRAY, from);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_WIDTH, &w);
-    glGetTexLevelParameteriv(GL_TEXTURE_2D_ARRAY, 0, GL_TEXTURE_HEIGHT, &h);
+    texture_size(w, h);  // (GLES has no glGetTexLevelParameteriv: on Switch w/h stay 0 and the blur is skipped)
     int x0 = 0, x1 = w;
     if (frame.wide_extra > 0 && !wide) {  // (the DS's 256 pixels, the middle ones)
         x0 = w * frame.wide_extra / (256 + 2 * frame.wide_extra);
