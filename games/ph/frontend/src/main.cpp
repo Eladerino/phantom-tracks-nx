@@ -96,6 +96,7 @@
 #include "log_file.hpp"
 #include "last_input.hpp"
 #include "minimap.hpp"
+#include "retro_ui.hpp"
 #include "touch_poll.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
@@ -1290,6 +1291,18 @@ struct Shared {
         std::lock_guard<std::mutex> lock(note_mutex);
         return SDL_GetTicks() < note_until ? note : std::string();
     }
+    ntr::RetroAchievements retro;  // the player's RetroAchievements account (the Switch's, so far)
+    // The Trophies tab's list: the site's when it is loaded (each with its local trophy's icon, by title), else our own.
+    ntr::AchievementsSnapshot trophies() const {
+        ntr::AchievementsSnapshot own = achievements.snapshot();
+        if (!retro.active()) return own;
+        ntr::AchievementsSnapshot site = retro.snapshot();
+        for (ntr::AchievementView& v : site.items) {
+            const auto same = std::find_if(own.items.begin(), own.items.end(), [&](const ntr::AchievementView& o) { return o.title == v.title; });
+            v.number = same != own.items.end() ? same->number : v.number + 100;
+        }
+        return site;
+    }
 
     // The cartridge save memory as the game last wrote it.
     std::mutex save_mutex;
@@ -1373,6 +1386,7 @@ public:
         menu_sel_.reset(), menu_yield_.reset();
         goron_.reset(), goron_game_ = {}, goron_out_ = {};
         s_.achievements.on_state_loaded();
+        s_.retro.restarted();
     }
 
     // Android, back from the background: the window has a new surface, and the presenter takes it (its old one is gone:
@@ -1397,6 +1411,7 @@ public:
 
     bool on_frame(const ntr::Frame& frame) override {
         const uint64_t f = ++frames_;
+        if (rt_) s_.retro.tick(*rt_, !s_.sandboxed.load());  // (nothing is earned on the dev save)
         if (rt_ && !s_.sandboxed.load()) s_.achievements.tick(*rt_, SDL_GetTicks());  // (not on the dev save)
         last_ = frame;
         have_last_ = true;
@@ -3123,6 +3138,7 @@ public:
         if (!ok && why.rfind("made with another ROM", 0) == 0)
             why += ". Migrate in the launcher (Settings, Game files) brings its progress over";
 #endif
+        if (ok) s_.retro.restarted();
         if (slot == kResumeSlot) return s_.say(ok ? "Continued from where you left off" : "Could not continue: " + why);
         if (ntr::is_autosave(slot)) return s_.say(ok ? "Autosave loaded" : "Autosave not loaded: " + why);
         if (slot == kDebugSlot) return s_.say(ok ? "Debug state loaded" : "Debug state not loaded: " + why);
@@ -4587,7 +4603,7 @@ private:
 #endif
             std::fprintf(stderr, "trophy icons from %s\n", (s_.state_dir.parent_path() / "trophy-icons").string().c_str());
         }
-        s_.achievements.draw_toast(*gl_, w, h, ui, SDL_GetTicks(), [this](int number, float x, float y, float size) {
+        if (!s_.retro.active()) s_.achievements.draw_toast(*gl_, w, h, ui, SDL_GetTicks(), [this](int number, float x, float y, float size) {
             const int cell = number >= 0 && size_t(number) < toast_icon_cell_.size() ? toast_icon_cell_[size_t(number)] : -1;
             if (cell < 0 || toast_icon_cols_ <= 0 || toast_icon_rows_ <= 0) return false;
             // (half a pixel in from the cell's edges, so the next cell's never show when it is scaled)
@@ -4598,6 +4614,7 @@ private:
                                (cx + in) * cu, (cy + in) * cv, (cx + 1 - in) * cu, (cy + 1 - in) * cv);
             return true;
         });
+        if (ntr::RetroToast t; s_.retro.toast(SDL_GetTicks(), t)) ntr::draw_retro_toast(*gl_, t, w, ui);
         if (quick_wheel_.is_open()) {
             ph::adventure::draw_wheel(*gl_, s_.adventure_art, adv_uploaded_, quick_wheel_, quick_wheel_slots_, w, h, hint_keys.menu);
             if (!wheel_shot_.empty()) {  // (a scripted run's picture of it: the window)
@@ -4730,7 +4747,8 @@ private:
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
                 ms.dev = s_.dev_menu.dev;
             }
-            if (menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = s_.achievements.snapshot();
+            if (menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = s_.trophies();
+            ms.retro = s_.retro.status();
             ms.game = ntr::MenuGame::PhantomHourglass;
 #ifdef PH_BUILD_LABEL
             ms.build = PH_BUILD_LABEL;
@@ -4819,6 +4837,7 @@ private:
         };
         if (hold() && have_last_) {
             while (hold()) {
+                if (rt_) s_.retro.idle(*rt_);
                 if (gl_) draw(last_, false);
                 SDL_Delay(gl_ ? 1 : 16);
             }
@@ -6474,6 +6493,7 @@ int main(int argc, char** argv) {
             if (ch >= 'A' && ch <= 'Z') ch = char(ch - 'A' + 'a');
         save_path = data_dir / "saves" / (lower_code + ".sav");
     }
+    const std::string retro_hash = ntr::retro_rom_hash(rom);
     PH_BOOT_STEP("load game module");
     ntr::GameCode code;
     std::string error, module_rom;  // (module_rom: the module's ROM SHA-1; PH checks the game code, below)
@@ -6682,6 +6702,18 @@ int main(int argc, char** argv) {
     PH_BOOT_STEP("achievements");
     shared.achievements.load(data_dir / "saves" / "achievements.txt", read_only_save || testing);
     ph::live_achievements.store(&shared.achievements);
+    if (!read_only_save && !testing) {
+        ntr::RetroOptions ra;
+        ra.dir = data_dir / "retroachievements";
+        ra.rom_hash = retro_hash;
+#ifdef NTR_RETRO_VERSION
+        ra.version = NTR_RETRO_VERSION;
+#endif
+        ra.http = ntr::retro_http();
+        ra.write = [](const fs::path& file, const std::vector<uint8_t>& bytes) { return write_file_atomic(file, bytes); };
+        ra.say = [&shared](const std::string& note) { shared.say(note, 4000); };
+        shared.retro.start(std::move(ra));
+    }
     Host host(shared, window, audio, std::move(script), exit_after, unpaced);
     host.set_start_slot(migration.slot);
     // (a benchmark, --exit-after-frames without a script, may start from the resume state: --continue)
@@ -6974,7 +7006,8 @@ int main(int argc, char** argv) {
             ms.dev.flag_diff = dev_tools.has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
         }
-        if (menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = shared.achievements.snapshot();
+        if (menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = shared.trophies();
+        ms.retro = shared.retro.status();
         ms.game = ntr::MenuGame::PhantomHourglass;
 #ifdef PH_BUILD_LABEL
         ms.build = PH_BUILD_LABEL;
@@ -7066,6 +7099,9 @@ int main(int argc, char** argv) {
         ntr::pad::unpaced = ms.unpaced;  // (not saved: every start is paced again)
         settings.minimap = ms.minimap, settings.minimap_hints = ms.minimap_hints;
         settings.one_camera = ms.one_camera, settings.single_one_camera = ms.single_one_camera;
+        if (r == ntr::MenuResult::Retro) {
+            if (const std::string note = ntr::retro_row(shared.retro); !note.empty()) shared.say(note);
+        }
         if (r == ntr::MenuResult::PulseLid) {  // "Close the DS": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -8939,6 +8975,7 @@ int main(int argc, char** argv) {
 
     shared.quit = true;
     SDL_WaitThread(thread, nullptr);
+    shared.retro.stop();
     ph::live_achievements.store(nullptr);
 #ifdef __ANDROID__
     if (lifecycle_watch_registered) SDL_RemoveEventWatch(watch_android_lifecycle, &shared);

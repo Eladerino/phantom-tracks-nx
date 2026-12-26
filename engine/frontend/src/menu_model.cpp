@@ -114,6 +114,24 @@ std::string binding_text(const ButtonMap& m, int ds, bool keys, const std::array
     return t;
 }
 
+// The RetroAchievements row's help: how it stands, then what it does.
+std::string retro_help(const RetroView& v) {
+    std::string t;
+    switch (v.state) {
+        case RetroView::SigningIn: t = "Connecting...\n\n"; break;
+        case RetroView::Ready: t = "Signed in as " + v.user + ". The Trophies tab shows the set.\n\n"; break;
+        case RetroView::UnknownRom: t = "Signed in as " + v.user + ", but there is no set for this ROM. A patched ROM isn't on the site's list.\n\n"; break;
+        case RetroView::Offline: t = "No connection. It keeps trying.\n\n"; break;
+        case RetroView::Refused: t = "The sign-in was refused. Check your name and password.\n\n"; break;
+        default: break;
+    }
+    if (v.waiting > 0)
+        t += std::to_string(v.waiting) + (v.waiting == 1 ? " achievement is" : " achievements are") +
+             " waiting for a connection to be sent.\n\n";
+    return t + "Earns this game's achievements on your retroachievements.org account (softcore, so save states are fine). "
+               "Your password is only used to sign in and is not kept.";
+}
+
 void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
     const bool ph = s.game == MenuGame::PhantomHourglass;
     {
@@ -238,6 +256,18 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                 "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
         vol.section = tr("AUDIO", "AUDIO");
         out.push_back(std::move(vol));
+    }
+    if (s.retro.here()) {
+        const bool in = s.retro.signed_in();
+        MenuRow r = action(kRowRetro, "game.retroachievements", "RetroAchievements", in ? "Sign out" : "Sign in",
+                           retro_help(s.retro));
+        r.section = "ACHIEVEMENTS";
+        if (in) {
+            r.danger = true;
+            r.confirm = "Sign out of RetroAchievements? What you earned stays on your account.";
+            r.confirm_verb = "Sign out";
+        }
+        out.push_back(std::move(r));
     }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
@@ -1192,6 +1222,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowMinimap: s.minimap = c == 1; break;
         case kRowMinimapHints: s.minimap_hints = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
+        case kRowRetro: return s.retro.here() ? MenuResult::Retro : MenuResult::None;
         case kRowMinimapEdit:
             if (!minimap_edit_available(s.minimap, s.layout)) return MenuResult::None;
             return MenuResult::MinimapEdit;

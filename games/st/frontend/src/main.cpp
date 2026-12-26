@@ -95,6 +95,7 @@
 #include "log_file.hpp"
 #include "last_input.hpp"
 #include "minimap.hpp"
+#include "retro_ui.hpp"
 #include "touch_poll.hpp"
 #include "ntr/rom.hpp"
 #include "ntr/runtime.hpp"
@@ -1260,6 +1261,7 @@ struct Shared {
         std::lock_guard<std::mutex> lock(note_mutex);
         return SDL_GetTicks() < note_until ? note : std::string();
     }
+    ntr::RetroAchievements retro;  // the player's RetroAchievements account (the Switch's, so far)
 
     // The cartridge save memory as the game last wrote it.
     std::mutex save_mutex;
@@ -1340,6 +1342,7 @@ public:
         prompt_chooser_.reset(), prompt_ = {};
         shop_sel_.reset(), shop_reset(), menu_sel_.reset(), menu_yield_.reset();
         direct_reset(), zelda_.reset(), zelda_out_ = {}, zelda_here_ = false;
+        s_.retro.restarted();
     }
 
     // Android, back from the background: the window has a new surface, and the presenter takes it (its old one is gone:
@@ -1364,6 +1367,7 @@ public:
 
     bool on_frame(const ntr::Frame& frame) override {
         const uint64_t f = ++frames_;
+        if (rt_) s_.retro.tick(*rt_, !s_.sandboxed.load());  // (nothing is earned on the dev save)
         last_ = frame;
         have_last_ = true;
         // --frame-time: the present time for this frame (the copy plus draw/swap); the runtime reads it after
@@ -3002,6 +3006,7 @@ public:
         if (!ok && why.rfind("made with another ROM", 0) == 0)
             why += ". Migrate in the launcher (Settings, Game files) brings its progress over";
 #endif
+        if (ok) s_.retro.restarted();
         if (slot == kResumeSlot) return s_.say(ok ? "Continued from where you left off" : "Could not continue: " + why);
         if (ntr::is_autosave(slot)) return s_.say(ok ? "Autosave loaded" : "Autosave not loaded: " + why);
         if (slot == kDebugSlot) return s_.say(ok ? "Debug state loaded" : "Debug state not loaded: " + why);
@@ -4185,6 +4190,7 @@ private:
         if (s_.adventure_open.load())
             st::showcase::draw(*gl_, s_.adventure_art, showcase_uploaded_, showcase_, showcase_inv_, showcase_scene_, w,
                                h, hint_keys.menu);
+        if (ntr::RetroToast t; s_.retro.toast(SDL_GetTicks(), t)) ntr::draw_retro_toast(*gl_, t, w, ui);
 #ifndef __ANDROID__
         if (menu_open) {
             // The slots' pictures, read again when a slot changed. (On a thread of its own, as the trophy icons below: this
@@ -4272,6 +4278,8 @@ private:
                 std::lock_guard<std::mutex> lock(s_.dev_menu_mutex);
                 ms.dev = s_.dev_menu.dev;
             }
+            ms.retro = s_.retro.status();
+            if (ms.retro.state == ntr::RetroView::Ready && menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = s_.retro.snapshot();
             ms.game = ntr::MenuGame::SpiritTracks;
 #ifdef ST_BUILD_LABEL
             ms.build = ST_BUILD_LABEL;
@@ -4360,6 +4368,7 @@ private:
         };
         if (hold() && have_last_) {
             while (hold()) {
+                if (rt_) s_.retro.idle(*rt_);
                 if (gl_) draw(last_, false);
                 SDL_Delay(gl_ ? 1 : 16);
             }
@@ -5979,6 +5988,7 @@ int main(int argc, char** argv) {
     st::prompt::set_release(known->game_code, known->revision);
     const bool zelda_ok = st::zelda::usable(known->game_code, known->revision);  // (Phantom Zelda: the USA release's)
     st::set_ptbr_glyph_remap(known->region && std::strstr(known->region, "PT-BR") != nullptr);
+    const std::string retro_hash = ntr::retro_rom_hash(rom);
     ST_BOOT_STEP("load game module");
     ntr::GameCode code;
     std::string error, module_rom;
@@ -6206,6 +6216,18 @@ int main(int argc, char** argv) {
         if (!dev_tools.warp(to, warp_map_arg, warp_entrance_arg, ntr::dev::WarpMode::Armed, why))
             return error_box("--warp: " + why), 2;
         dev_pick.warp = to, dev_pick.warp_room = warp_map_arg, dev_pick.warp_entrance = warp_entrance_arg;
+    }
+    if (!read_only_save && !testing) {
+        ntr::RetroOptions ra;
+        ra.dir = data_dir / "retroachievements";
+        ra.rom_hash = retro_hash;
+#ifdef NTR_RETRO_VERSION
+        ra.version = NTR_RETRO_VERSION;
+#endif
+        ra.http = ntr::retro_http();
+        ra.write = [](const fs::path& file, const std::vector<uint8_t>& bytes) { return write_file_atomic(file, bytes); };
+        ra.say = [&shared](const std::string& note) { shared.say(note, 4000); };
+        shared.retro.start(std::move(ra));
     }
     Host host(shared, window, audio, std::move(script), exit_after, unpaced);
     host.set_start_slot(migration.slot);
@@ -6495,6 +6517,8 @@ int main(int argc, char** argv) {
             ms.dev.flag_diff = ntr::game::dev_tools()->has_flag_diff();
             ms.dev.flag_changes = dev_pick.flag_changes;
         }
+        ms.retro = shared.retro.status();
+        if (ms.retro.state == ntr::RetroView::Ready && menu.on_tab(ntr::MenuTab::Trophies)) ms.achievements = shared.retro.snapshot();
         ms.game = ntr::MenuGame::SpiritTracks;
 #ifdef ST_BUILD_LABEL
         ms.build = ST_BUILD_LABEL;
@@ -6610,6 +6634,9 @@ int main(int argc, char** argv) {
         settings.action_prompt = ms.action_prompt;
         settings.prompt_style = ms.prompt_style;
         settings.flip_grip = ms.flip_grip;
+        if (r == ntr::MenuResult::Retro) {
+            if (const std::string note = ntr::retro_row(shared.retro); !note.empty()) shared.say(note);
+        }
         if (r == ntr::MenuResult::PulseLid) {  // "Close the DS": back to the game, the DS shut for a moment
             menu.open = false;
             ntr::pulse_lid_close();
@@ -8479,6 +8506,7 @@ int main(int argc, char** argv) {
 
     shared.quit = true;
     SDL_WaitThread(thread, nullptr);
+    shared.retro.stop();
 #ifdef __ANDROID__
     if (lifecycle_watch_registered) SDL_RemoveEventWatch(watch_android_lifecycle, &shared);
 #endif

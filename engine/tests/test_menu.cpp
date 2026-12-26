@@ -1325,6 +1325,28 @@ void spanish_ui() {
     MenuState s;
     CHECK(build_rows(s, MenuTab::Game, MenuPage::Main, -1)[0].label == "Resume");
 }
+// The RetroAchievements row: only where it is there; signing out asks first; the site's trophies can't be reset here.
+void retro_row() {
+    const auto row = [](const MenuState& s) {
+        for (const MenuRow& r : build_rows(s, MenuTab::Game, MenuPage::Main))
+            if (r.id == kRowRetro) return r;
+        return MenuRow{};
+    };
+    for (const MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+        MenuState s{};
+        s.game = game;
+        CHECK(row(s).id == -1 && choose_row(kRowRetro, 0, s) == MenuResult::None);
+        s.retro.state = RetroView::SignedOut;
+        CHECK(row(s).verb == "Sign in" && !row(s).danger && choose_row(kRowRetro, 0, s) == MenuResult::Retro);
+        s.retro = {RetroView::Ready, "Alek", 2};
+        CHECK(row(s).verb == "Sign out" && row(s).danger);
+        CHECK(row(s).help.find("Signed in as Alek") != std::string::npos && row(s).help.find("2 achievements are waiting") != std::string::npos);
+        s.achievements.total_count = 3, s.achievements.unlocked_count = 1;
+        CHECK(!menu_detail::trophy_entries(s)[2].enabled);
+        s.retro.state = RetroView::SignedOut;
+        CHECK(menu_detail::trophy_entries(s)[2].enabled);
+    }
+}
 
 int main(int argc, char** argv) {
     load_font();
@@ -1343,6 +1365,7 @@ int main(int argc, char** argv) {
     old_rows_kept();
     choices();
     carried_rows();
+    retro_row();
     input();
     repeat();
     mouse();
