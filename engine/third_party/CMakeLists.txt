@@ -983,7 +983,7 @@ ffcc_write_patched(gpu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU.cpp)
 # if it ever does). Indented anchors were tried first and silently matched only the deeper site (a substring
 # match: a 16-space anchor fits inside a 20-space line); the count check below turns any other match count
 # into a loud configure failure instead.
-file(READ ${MS}/NDS.cpp nds_src)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp nds_src)  # (the block above already patched this file: compose on its output, never re-read the pristine source)
 string(REPLACE "\r\n" "\n" nds_src "${nds_src}")
 ffcc_patch(nds_src NDS.cpp "#include \"NDS.h\"\n"
   "#include \"NDS.h\"\n#include <chrono> // ffcc patch: the frame-time event timers' clock (FfccTick)\n")
@@ -1028,7 +1028,7 @@ ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 # RTC.cpp / SPU.cpp: event batching (settings rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut the
 # ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most N-1 ticks
 # late; RTC ticks only batch while no RTC interrupt mode is on (StatusReg2 INT1/INT2 off). 1 = melonDS's behaviour.
-file(READ ${MS}/RTC.cpp rtc_src)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp rtc_src)  # (compose on the earlier block's output)
 string(REPLACE "\r\n" "\n" rtc_src "${rtc_src}")
 ffcc_patch(rtc_src RTC.cpp "namespace melonDS\n{\n"
   "namespace melonDS\n{\n\nint FfccRtcBatch = 1; // ffcc patch (rtc_batch)\n")
@@ -1037,7 +1037,7 @@ ffcc_patch(rtc_src RTC.cpp "    s32 sysclock = 33513982 + TimerError;\n    s32 d
 ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++;\n"
   "void RTC::ClockTimer(u32 param)\n{\n    for (u32 ffcc_i = 1; ffcc_i < param; ffcc_i++) // ffcc patch (rtc_batch): the batch's earlier ticks\n    {\n        ClockCount++;\n        if (!(ClockCount & 0x7FFF)) CountSecond();\n        else if ((ClockCount & 0x7FFF) == 4) State.IRQFlag &= ~0x01;\n        ProcessIRQ(1);\n    }\n    ClockCount++;\n")
 ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
-file(READ ${MS}/SPU.cpp spu_src)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp spu_src)  # (compose on the earlier block's output)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
 ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
   "int FfccSpuBatch = 1; // ffcc patch (spu_batch)\nstatic bool FfccSpuInner = false;\n\nvoid SPU::Mix(u32 spucycles)\n{\n    if (FfccSpuBatch > 1 && !FfccSpuInner) // ffcc patch (spu_batch): N samples per event\n    {\n        FfccSpuInner = true;\n        const int ffcc_n = FfccSpuBatch;\n        for (int ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++) Mix(spucycles);\n        FfccSpuInner = false;\n        NDS.ScheduleEvent(Event_SPU, true, MixInterval * ffcc_n, 0, MixInterval >> 1);\n        return;\n    }\n")
@@ -1047,7 +1047,7 @@ ffcc_write_patched(spu_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp)
 # SPI.cpp: instant transfers to the touchscreen controller (device 2: touch and the mic). PH runs the SDK's 8 kHz mic
 # auto-sampler all game (~400 SPI bytes a frame, each a 128-cycle Event_SPITransfer the ARM7 busy-polls). The device
 # answers inside Write, so finishing the transfer there changes no data the ARM7 reads. Setting spi_instant.
-file(READ ${MS}/SPI.cpp spi_src)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPI.cpp spi_src)  # (compose on the earlier block's output)
 string(REPLACE "\r\n" "\n" spi_src "${spi_src}")
 ffcc_patch(spi_src SPI.cpp "void SPIHost::WriteData(u8 val)\n{\n"
   "bool FfccSpiInstant = false; // ffcc patch (spi_instant)\n\nvoid SPIHost::WriteData(u8 val)\n{\n")
@@ -1273,7 +1273,7 @@ endforeach()
 
 # ARM.cpp: opt-in interpreter attribution census (engine/runtime/src/interp_census.hpp), gated by
 # FfccInterpCensus.ctx (null by default). Kept out of NDS.h/ARM.h so no other melonDS TU changes layout or ABI.
-file(READ ${MS}/ARM.cpp arm_src)
+file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/ARM.cpp arm_src)  # (compose on the earlier block's output)
 string(REPLACE "\r\n" "\n" arm_src "${arm_src}")
 ffcc_patch(arm_src ARM.cpp "namespace melonDS\n{\n"
   "namespace melonDS\n{\n\n// ffcc patch: interpreter attribution census\nstruct FfccInterpCensusTap {\n    void* ctx = nullptr;\n    void (*execute)(void* ctx, u32 cpu, u32 entry_pc, u64 instructions) = nullptr;\n};\nFfccInterpCensusTap FfccInterpCensus{};\n")
