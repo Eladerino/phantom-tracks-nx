@@ -410,7 +410,7 @@ constexpr PieceRecipe kPhPieces[] = {
 // speech bubble. A list bar's left end shows a letter, so it is cut off and the right end, turned around, put there.
 #define ST_LETTER "English/Screen/Layout/LetterM.bin"
 #define ST_CMN "English/Screen/Layout/CmnM.bin"
-#define ST_SELECT "English/Screen/Layout/SelectM.bin"
+#define ST_SELECT "Screen/Layout/SelectM.bin"
 constexpr PieceRecipe kStPieces[] = {
     {kPieceRowLit, ST_LETTER, "letterm", 13, 0, 40, 0, 0, 0, 2, 12, 4, 120, true, kFixNone, 0},
     {kPieceRow, ST_LETTER, "letterm", 10, 0, 40, 0, 0, 0, 2, 12, 4, 120, true, kFixNone, 0},
