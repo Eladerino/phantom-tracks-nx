@@ -3508,6 +3508,7 @@ private:
         bool story = false;   // the story view (story_now)
         bool single = false;  // the Single layout, and whether it shows the seam camera's picture
         bool seam = false;
+        bool far_view = false, eye_intro = false;  // prepare's far camera / Crayk intro verdicts, drawn in render
         bool in_shop = false;
         // What the touch screen's overlays show (the input half writes these for the next frame meanwhile):
         bool lit = false, shop_lit = false, shop_flat = false, aim_active = false;
@@ -4095,6 +4096,7 @@ private:
         ffcc_union_probe =
             !ffcc_seam_union && union_off_ && want_boss_cam && ntr::seam_view().k == 1 && !union_test_off ? 1 : 0;
         prep.single = single, prep.seam = seam;
+        prep.far_view = far_view, prep.eye_intro = eye_intro;
         prep.hud_missing = hud_missing(frame);
         // The layer renders the scene draws from (single_layers.hpp), asked for the next frame, once a game frame; none
         // with the software renderer. Outside Single only Top text on touch's, the top screen without its sprites,
@@ -4182,6 +4184,7 @@ private:
         }
         const bool single = prep.single && !two_displays;
         const bool seam = prep.seam && single;
+        const bool far_view = prep.far_view, eye_intro = prep.eye_intro;
         gl_->begin(w, h);
         gl_->set_screen_filter(
             ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
@@ -4473,7 +4476,7 @@ private:
         }
         // A message at sea is left out of the chart (the game does not draw it there: ph_text.hpp) while the chart is the
         // small map beside a scene that shows its words. Asked all along, not from its first word: no frame has the box.
-        ph::set_message_left_out(course_at_sea() && !v.top_shown && v.bottom_shown && !two_displays && !in_shop && frame.gl_texture &&
+        ph::set_message_left_out(course_at_sea() && !v.top_shown && v.bottom_shown && !two_displays && !prep.in_shop && frame.gl_texture &&
                                  (single ? single_.mini_shown && single_.scene == ntr::SingleScene::Field && !message_.shown
                                          : view.subtitles));
         // Frames per second: the game's frames shown, counted over a second.
@@ -5322,8 +5325,9 @@ int SDLCALL game_thread(void* p) {
         std::fprintf(stderr, "video: OpenGL %s%s\n", gl.version().c_str(), gl.gpu_ok() ? "" : " (no GPU renderer)");
         ntr::log::set_gpu("OpenGL " + gl.version() + (gl.gpu_ok() ? "" : " (no GPU renderer)"));
         a->host->set_gl(&gl);
-        gl.set_sprite_atlas(a->shared->showcase);
-        gl.set_rom_font(a->shared->font);
+        // (No sprite atlas or ROM font to hand the presenter: upstream removed the Showcase panel and with it
+        // every consumer of GlPresenter::sprite/rom_text, so Shared no longer builds them. The fork's two setup
+        // lines went with the merge's other showcase losses; these were their last remains.)
         // (Deko is exempt from this force: it runs on its own deko3d device, not on this GL context,
         // so the presenter's gpu_ok() — "the runtime's GPU renderer can run on this context" — says
         // nothing about it. The runtime's apply_video fallback check is the authority for Deko, and
@@ -5580,6 +5584,40 @@ uint32_t stick_dirs(SDL_Gamepad* pad) {
     // in D-pad mode. Removed.)
     const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
     uint32_t b = 0;
+    if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
+        const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
+        if (x < -d) b |= ntr::KeyLeft;
+        if (x > d) b |= ntr::KeyRight;
+        if (y < -d) b |= ntr::KeyUp;
+        if (y > d) b |= ntr::KeyDown;
+    }
+    return b;
+}
+
+// `stick`: the left stick is the analog stick (ph_stick.hpp), not the D-pad. `boat`: on the ship, its own buttons
+// (vehicle_binds.hpp) are not the DS buttons. (The fork's own definition, Switch-proven; the merge dropped it while
+// keeping its callers, and upstream's pad_down-based one stays untaken, as the merge recorded.)
+uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* boat = nullptr) {
+    if (!pad) return 0;
+    uint32_t b = 0;
+    for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
+        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i)) &&
+            !(boat && ntr::vehicle_pad_bits(*boat, ntr::VehicleSet::Boat, i)))
+            b |= pad_button_bit(m, i);
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384 &&
+        !(boat && ntr::vehicle_pad_bits(*boat, ntr::VehicleSet::Boat, ntr::kPadLeftTrigger)))
+        b |= pad_button_bit(m, ntr::kPadLeftTrigger);
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 &&
+        !(boat && ntr::vehicle_pad_bits(*boat, ntr::VehicleSet::Boat, ntr::kPadRightTrigger)))
+        b |= pad_button_bit(m, ntr::kPadRightTrigger);
+    if (stick) return b;
+    const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+    // (No Y flip here: SDL_GetGamepadAxis LEFTY is standard polarity on the Switch — the
+    // driver negates libnx's positive-up sticks.y (SDL_sysjoystick.c:594, pinned c329016c),
+    // so stick-up reads negative and y < -d below gives KeyUp, like PC SDL. The d6af4a9
+    // "y = -y" rested on the false premise that stick-up reads +1; it mapped up to KeyDown
+    // in D-pad mode. Removed.)
+    const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
     if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
         const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
         if (x < -d) b |= ntr::KeyLeft;
@@ -6575,8 +6613,8 @@ int main(int argc, char** argv) {
     const SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #endif
     PH_BOOT_STEP("create window");
-    SDL_Window* window = SDL_CreateWindow(kTitle, window_arg_w > 0 ? window_arg_w : kW * scale,
-                                          window_arg_h > 0 ? window_arg_h : kH * scale, window_flags);
+    SDL_Window* window = SDL_CreateWindow(kTitle, window_arg_w > 0 ? window_arg_w : win_w,
+                                          window_arg_h > 0 ? window_arg_h : win_h, window_flags);
 
     if (!window) return error_box(std::string("Cannot open a window: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(window, kW, kH);
