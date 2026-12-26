@@ -12,6 +12,14 @@ namespace ntr {
 // Auto (chosen dynamically from what the game shows, AutoView).
 enum class Layout { Bottom, Top, Both, Single, Auto };
 
+// A tall window keeps the picture at its top, clear of the phone's on-screen controls. The Switch has none: held
+// upright (flip_grip.hpp) the picture is in the middle.
+#ifdef __SWITCH__
+constexpr bool kTallAtTop = false;
+#else
+constexpr bool kTallAtTop = true;
+#endif
+
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
     bool contains(float px, float py) const { return px >= x && py >= y && px < x + w && py < y + h; }
@@ -69,7 +77,7 @@ inline Views compute_views(float win_w, float win_h, Layout layout, bool stretch
     const float h = kH * scale, tw = top_w * scale, bw = bottom_w * scale;
     // (A tall window -- the phone held upright -- has the picture at the top, a small margin under the camera, and the
     // on-screen controls under it; DsPad.java follows this.)
-    const bool tall = win_h > win_w * 1.25f;
+    const bool tall = kTallAtTop && win_h > win_w * 1.25f;
     const float tx = (win_w - tw) / 2, bx = (win_w - bw) / 2;
     const float y = tall ? std::max(0.0f, std::min((win_h - content_h * scale) / 2, win_h * 0.035f))
                          : (win_h - content_h * scale) / 2;
@@ -262,7 +270,7 @@ inline Views compute_flute_views(float win_w, float win_h, bool stretch = false,
     const float content_w = std::max(top_w, bottom_w);
     const float scale = std::max(0.0f, std::min(win_w / content_w, win_h / kContentH));
     const float th = kTopH * scale, bh = kBotH * scale, tw = top_w * scale, bw = bottom_w * scale;
-    const bool tall = win_h > win_w * 1.25f;
+    const bool tall = kTallAtTop && win_h > win_w * 1.25f;
     const float tx = (win_w - tw) / 2.0f, bx = (win_w - bw) / 2.0f;
     const float y = tall ? std::max(0.0f, std::min((win_h - kContentH * scale) / 2.0f, win_h * 0.035f))
                          : (win_h - kContentH * scale) / 2.0f;
@@ -296,7 +304,7 @@ inline Views compute_story_views(float win_w, float win_h) {
     float pic_h = std::max(0.0f, win_h - band_h - 2.5f * m), pic_w = pic_h * 256.0f / 192.0f;
     if (pic_w > win_w) pic_w = win_w, pic_h = win_w * 192.0f / 256.0f;
     const float block_h = pic_h + 0.5f * m + band_h;
-    const bool tall = win_h > win_w * 1.25f;  // (as compute_views: the phone held upright keeps it at the top)
+    const bool tall = kTallAtTop && win_h > win_w * 1.25f;  // (as compute_views: the phone held upright keeps it at the top)
     float y = (win_h - block_h) / 2.0f;
     if (tall) y = std::max(0.0f, std::min(y, win_h * 0.035f));
     v.bottom = {(win_w - pic_w) / 2.0f, y, pic_w, pic_h};

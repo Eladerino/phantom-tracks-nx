@@ -36,7 +36,8 @@ SDL_Scancode MenuRepeat::step(int want, uint64_t now_ms) {
 
 Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) const {
     Geometry g;
-    const float u = g.u = unit_for(win_w, win_h);
+    const bool upright = s.flip_grip != 0 && win_h > win_w;  // (docked, the picture is not turned)
+    const float u = g.u = unit_for(win_w, win_h, upright);
     g.narrow = win_w / u < 860.0f || win_h > win_w;
     if (g.narrow) {
         g.panel = {0, 0, win_w, win_h};
@@ -52,7 +53,7 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     g.footer = {p.x, p.y + p.h - kFooterH * u, p.w, kFooterH * u};
     const float body_top = g.tabs_bar.y + g.tabs_bar.h + 12 * u, body_bottom = g.footer.y - 10 * u;
     if (g.narrow) {
-        const float help_h = std::max(110 * u, (body_bottom - body_top) * 0.3f);
+        const float help_h = std::max(110 * u, (body_bottom - body_top) * (upright && current() == MenuTab::States ? 0.42f : 0.3f));
         g.rows = {p.x + pad, body_top, p.w - 2 * pad, body_bottom - body_top - help_h - 10 * u};
         g.help = {p.x + pad, g.rows.y + g.rows.h + 10 * u, p.w - 2 * pad, help_h};
     } else {

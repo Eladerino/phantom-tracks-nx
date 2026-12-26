@@ -208,7 +208,7 @@ void options(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits
         c.text(x + w / 2, y + 37, 25, sides[i].first, kWhite, 1);
         hits.push_back({x, y, w, 56, sides[i].second});
     }
-    constexpr float kLeft = 470, kRight = 1232, kValue = 880, kRow = 36;
+    constexpr float kLeft = 470, kRight = 1232, kValue = 880, kRow = 33;
     float y = 16;
     for (size_t i = 0; i < v.rows.size(); i++) {
         const OptionRow& r = v.rows[i];
@@ -220,10 +220,10 @@ void options(Canvas& c, const Art& art, const View& v, std::vector<HitBox>& hits
         const bool on = int(i) == v.option;
         const Colour ink = on ? kInk : kWhite;
         if (on) c.box(kLeft, y, kRight - kLeft, kRow, kRow / 2, light);
-        c.text(kLeft + 20, y + 26, 23, r.name, on ? kInk : kSoft);
-        c.text((kValue + kRight) / 2, y + 26, 23, fitted(c, 23, r.value, kRight - kValue - 90), ink, 1);
-        if (r.less) c.text(kValue + 22, y + 27, 27, "\u2039", ink, 1);
-        if (r.more) c.text(kRight - 22, y + 27, 27, "\u203A", ink, 1);
+        c.text(kLeft + 20, y + 24.5f, 23, r.name, on ? kInk : kSoft);
+        c.text((kValue + kRight) / 2, y + 24.5f, 23, fitted(c, 23, r.value, kRight - kValue - 90), ink, 1);
+        if (r.less) c.text(kValue + 22, y + 25.5f, 27, "\u2039", ink, 1);
+        if (r.more) c.text(kRight - 22, y + 25.5f, 27, "\u203A", ink, 1);
         hits.push_back({kLeft, y, kValue - kLeft, kRow, Hit::Row, int(i)});
         hits.push_back({kValue, y, (kRight - kValue) / 2, kRow, Hit::Less, int(i)});
         hits.push_back({(kValue + kRight) / 2, y, (kRight - kValue) / 2, kRow, Hit::More, int(i)});

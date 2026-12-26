@@ -1121,11 +1121,19 @@ struct MenuLayoutTest {
     }
     static void run() {
         stepper_clicks();
-        const float sizes[][2] = {{1280, 720}, {1920, 1080}, {2560, 1080}, {800, 1280}, {960, 540}, {3840, 2160}, {1024, 768}, {700, 600}};
+        // (the third: the Flip Grip setting. Turned, 720 x 1280, the text is as large as at 1280 x 720; docked, no change)
+        const float sizes[][3] = {{1280, 720}, {1920, 1080}, {2560, 1080}, {800, 1280}, {960, 540}, {3840, 2160}, {1024, 768}, {700, 600},
+                                  {720, 1280, 1}, {720, 1280, 2}, {1920, 1080, 1}};
+        CHECK(menu_detail::unit_for(720, 1280, true) == menu_detail::unit_for(1280, 720) && menu_detail::unit_for(720, 1280) == 0.72f);
         for (const auto& wh : sizes)
             for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks})
                 for (bool pad : {true, false}) {
                     MenuState s = full_state(game);
+                    s.flip_grip = int(wh[2]);
+                    {
+                        Menu m;
+                        CHECK(m.geometry(s, wh[0], wh[1]).u == menu_detail::unit_for(wh[0], wh[1], wh[2] != 0 && wh[1] > wh[0]));
+                    }
                     while (s.achievements.items.size() < 67) s.achievements.items.push_back(s.achievements.items.back());
                     s.achievements.total_count = 67, s.achievements.unlocked_points = 185, s.achievements.total_points = 610;
                     Menu m;

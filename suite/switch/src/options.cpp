@@ -38,6 +38,8 @@ const std::vector<Setting>& settings_list() {
         {"3D frame rate", "frame_rate", {{"The game's own", "0"}, {"60", "1"}}, 0, "60 is smoother, a frame later, and more work."},
         {"FPS counter", "fps", {{"Off", ""}, {"Top left", "0"}, {"Top right", "1"}, {"Bottom left", "2"}, {"Bottom right", "3"}}, 2,
          "Frames a second, in a corner of the picture."},
+        {"Flip Grip", "flip_grip", {{"Off", "0"}, {"Left end up", "1"}, {"Right end up", "2"}}, 0,
+         "The console held upright: both screens, turned. Pick the end that is up."},
     };
     return list;
 }
@@ -217,12 +219,15 @@ bool Options::change(int game, int row, int by) {
     }
     if (row == 1) return volume = std::clamp(volume + by, 0, 10), save();
     if (row == 2) return start = round(start, 3), save();
-    if (row == 9) return sounds = round(sounds, 3), save();
-    if (row == 10) return continue_picture[game] = !continue_picture[game], save();
-    if (row == 11) return splash_fade = !splash_fade, save();
-    if (row == 12) return replay_requested = true, true;
+    if (row == 10) return sounds = round(sounds, 3), save();
+    if (row == 11) return continue_picture[game] = !continue_picture[game], save();
+    if (row == 12) return splash_fade = !splash_fade, save();
+    if (row == 13) return replay_requested = true, true;
     const Setting& s = settings_list()[size_t(row - kOwnRows)];
     const std::string value = s.choices[size_t(round(chosen(settings(game), s), int(s.choices.size())))].second;
+    // (on: both screens, as the games' own menu does it; Screen can still change that)
+    if (std::string(s.key) == "flip_grip" && chosen(settings(game), s) == 0)
+        return write_settings(settings(game), {{s.key, value}, {"layout", "both"}});
     if (std::string(s.key) != "fps") return write_settings(settings(game), {{s.key, value}});
     if (value.empty()) return write_settings(settings(game), {{"fps", "0"}});
     return write_settings(settings(game), {{"fps", "1"}, {"fps_corner", value}});

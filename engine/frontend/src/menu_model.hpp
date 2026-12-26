@@ -102,6 +102,7 @@ struct MenuState {
     bool adventure_menu = true;   // the game's Menu button, Select and the bar's Collection open one menu with tabs
     bool rumble = false;       // the controller rumbles when Link is hurt
     bool action_prompt = false;  // Speak / Read / Lift / Open over what is in front of Link
+    int flip_grip = 0;           // Switch: the picture turned for the console held upright (flip_grip.hpp): 0 Off, 1 Left end up, 2 Right end up
     int prompt_style = 0;        // ... its look (prompt::Style, action_prompt.hpp)
     // Both games: the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp).
     // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
@@ -198,7 +199,7 @@ enum MenuRowId {
     kRowSailSpeed, kRowSeaCam, kRowFreeSailing, kRowFreeCam, kRowRumble, kRowActionPrompt, kRowButtonText, kRowButtonIcons,
     kRowZeldaMove, kRowKeyZelda, kRowTwoScreen, kRowPromptStyle, kRowAdventureMenu,
     kRowVsync, kRowAutosave,
-    kRowMouse, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
+    kRowMouse, kRowFlipGrip, kRowScreenFilter, kRowFilterStrength, kRowMasterVolume, kRowQuickCycle, kRowFishing, kRowGoron, kRowLockOn, kRowAutoHourglass,
     kRowVehicleButtons,  // (Controls: an Info row pointing at the launcher's Controller Mapping, F-11)
     kRowSailingCalls,
     kMenuRowCount

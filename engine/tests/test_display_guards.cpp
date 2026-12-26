@@ -4,6 +4,7 @@
 #include <cstdio>
 
 #include "display_guard.hpp"
+#include "flip_grip.hpp"
 
 static int failures = 0;
 #define CHECK(cond) \
@@ -11,8 +12,53 @@ static int failures = 0;
         if (!(cond)) std::fprintf(stderr, "%d: CHECK failed: %s\n", __LINE__, #cond), failures++; \
     } while (0)
 
+// Flip Grip: the shader's turn, the scissor's and the touch screen's must agree, or a tap lands beside what is drawn.
+static void check_flip_grip() {
+    using namespace ntr;
+    CHECK(effective_turn(1, true) == ScreenTurn::LeftUp && effective_turn(2, true) == ScreenTurn::RightUp);
+    CHECK(effective_turn(0, true) == ScreenTurn::None && effective_turn(7, true) == ScreenTurn::None);
+    CHECK(effective_turn(1, false) == ScreenTurn::None && effective_turn(2, false) == ScreenTurn::None);  // docked
+    const float dw = 1280, dh = 720;  // the display
+    // The picture's top middle is at the end that is up.
+    CHECK(to_picture(ScreenTurn::LeftUp, dw, dh, 0, 360) == std::make_pair(360.0f, 0.0f));
+    CHECK(to_picture(ScreenTurn::RightUp, dw, dh, 1280, 360) == std::make_pair(360.0f, 0.0f));
+    for (const ScreenTurn t : {ScreenTurn::None, ScreenTurn::LeftUp, ScreenTurn::RightUp}) {
+        int w = 1280, h = 720;
+        turn_size(t, w, h);
+        CHECK(t == ScreenTurn::None ? w == 1280 && h == 720 : w == 720 && h == 1280);
+        // What the vertex shader does with a picture point, then the viewport: the display's pixel.
+        const auto drawn = [&](float x, float y) {
+            float nx = x / float(w) * 2 - 1, ny = 1 - y / float(h) * 2;
+            if (const float k = turn_uniform(t); k != 0) {
+                const float was = nx;
+                nx = k * ny, ny = -k * was;
+            }
+            return std::make_pair((nx + 1) / 2 * dw, (1 - ny) / 2 * dh);
+        };
+        const auto near = [](float a, float b) { return a - b < 0.01f && b - a < 0.01f; };
+        for (float x = 0; x <= float(w); x += 60)
+            for (float y = 0; y <= float(h); y += 80) {
+                const auto [px, py] = drawn(x, y);
+                const auto [bx, by] = to_picture(t, dw, dh, px, py);
+                CHECK(near(bx, x) && near(by, y));
+            }
+        // A clip box covers just what is drawn in it.
+        const int x = 30, y = 200, cw = 100, ch = 50;  // (top down)
+        const ScissorBox b = turn_scissor(t, w, h, {x, h - (y + ch), cw, ch});
+        const auto p = drawn(float(x), float(y)), q = drawn(float(x + cw), float(y + ch));
+        const float left = p.first < q.first ? p.first : q.first, right = p.first < q.first ? q.first : p.first;
+        const float top = p.second < q.second ? p.second : q.second, bottom = p.second < q.second ? q.second : p.second;
+        CHECK(near(float(b.x), left) && near(float(b.x + b.w), right));
+        CHECK(near(dh - float(b.y + b.h), top) && near(dh - float(b.y), bottom));
+    }
+    // Both screens as wide as the upright console: 2.8x the DS's.
+    const Views v = compute_views(720, 1280, Layout::Both);
+    CHECK(v.top.w == 720 && v.top.h == 540 && v.bottom.w == 720 && v.bottom.y == v.top.y + 540);
+}
+
 int main() {
     using namespace ntr;
+    check_flip_grip();
     // Widescreen: every renderer, both platforms, every extra the games ask for (16:10, 16:9, 21:9, both screens).
     for (const int asked : {0, 26, 43, 96, 213, 320}) {
         for (const Renderer r : {Renderer::Software, Renderer::OpenGL, Renderer::Compute, Renderer::Deko})

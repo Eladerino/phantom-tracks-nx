@@ -46,7 +46,7 @@ public:
     bool splash_seen = false, splash_fade = false;  // the intro once; reduced motion is a fade
     bool replay_requested = false;  // not saved: the Replay intro row, taken by main
 
-    static constexpr int kRows = 13, kMusicRow = 0;
+    static constexpr int kRows = 14, kMusicRow = 0;
     std::vector<OptionRow> rows(int game) const;
     // The next (by = 1) or the one before (-1) in a row, saved at once. false when it could not be saved.
     bool change(int game, int row, int by);

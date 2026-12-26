@@ -44,7 +44,10 @@ inline const char* game_title(const MenuState& s) {
 }
 
 // The design's unit: 1 at 1280 x 720 (the Switch), larger windows larger, within limits.
-inline float unit_for(float w, float h) { return std::clamp(std::min(w / 1280.0f, h / 720.0f), 0.72f, 2.4f); }
+// `upright`: a picture turned for the Flip Grip, whose 720 x 1280 is the same display at the same distance, so 1 there too.
+inline float unit_for(float w, float h, bool upright = false) {
+    return std::clamp(upright ? std::min(w / 720.0f, h / 1280.0f) : std::min(w / 1280.0f, h / 720.0f), 0.72f, 2.4f);
+}
 
 // The Trophies tab's filters, in order: all, the locked ones, the unlocked ones (Menu::ach_filter).
 inline std::vector<const AchievementView*> filtered(const AchievementsSnapshot& snap, int filter) {
