@@ -3185,6 +3185,7 @@ private:
         ntr::Views views{};
         bool flute_single = false;
         bool single = false, seam = false;  // the Single layout, and whether it shows the seam camera's picture
+        bool far_view = false;  // prepare's far camera verdict, drawn in render
         bool map_quiet = false;  // (the player has not moved Link for a second: the minimap's cutscene check)
         // What the touch screen's overlays show (the input half writes these for the next frame meanwhile):
         bool lit = false, shop_lit = false, shop_flat = false, aim_active = false;
@@ -3833,6 +3834,7 @@ private:
             else layer_req_.stop(*rt_);
         }
         prep.single = single, prep.seam = seam;
+        prep.far_view = far_view;
         // (The minimap is hidden while the game shows no HUD for half a second: cutscenes. But Spirit Tracks
         // slides its Menu button away while Link moves, so while the player moves him, by the stick, the D-pad or the
         // touch screen, and for a second after, a missing HUD is not a cutscene: the minimap stayed hidden while running.)
@@ -3914,6 +3916,7 @@ private:
         const bool flute_single = prep.flute_single && !two_displays;
         const bool single = prep.single && !two_displays;
         const bool seam = prep.seam && single;
+        const bool far_view = prep.far_view;
         gl_->begin(w, h);
         gl_->set_screen_filter(
             ntr::ScreenFilter(std::clamp(view.screen_filter, 0, ntr::kScreenFilterCount - 1)),
@@ -5134,6 +5137,40 @@ uint32_t stick_dirs(SDL_Gamepad* pad) {
     return b;
 }
 
+// `stick`: the left stick is the analog stick, not the D-pad. `train`: on the train, its own buttons
+// (vehicle_binds.hpp) are not the DS buttons. (The fork's own definition, Switch-proven; the merge dropped
+// it while keeping its callers, and upstream's pad_down-based one stays untaken, as the merge recorded.)
+uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* train = nullptr) {
+    if (!pad) return 0;
+    uint32_t b = 0;
+    for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
+        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i)) &&
+            !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, i)))
+            b |= pad_button_bit(m, i);
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384 &&
+        !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, ntr::kPadLeftTrigger)))
+        b |= pad_button_bit(m, ntr::kPadLeftTrigger);
+    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 &&
+        !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, ntr::kPadRightTrigger)))
+        b |= pad_button_bit(m, ntr::kPadRightTrigger);
+    if (stick) return b;
+    const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
+    // (No Y flip here: SDL_GetGamepadAxis LEFTY is standard polarity on the Switch — the
+    // driver negates libnx's positive-up sticks.y (SDL_sysjoystick.c:594, pinned c329016c),
+    // so stick-up reads negative and y < -d below gives KeyUp, like PC SDL. The d6af4a9
+    // "y = -y" rested on the false premise that stick-up reads +1; it mapped up to KeyDown
+    // in D-pad mode. Removed.)
+    const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
+    if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
+        const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
+        if (x < -d) b |= ntr::KeyLeft;
+        if (x > d) b |= ntr::KeyRight;
+        if (y < -d) b |= ntr::KeyUp;
+        if (y > d) b |= ntr::KeyDown;
+    }
+    return b;
+}
+
 #ifdef __SWITCH__
 // Phase J input instrumentation. Every line goes to stderr (on Switch, the
 // sdmc:/switch/st-recomp/stderr.log redirect from Phase I). One line per
@@ -6108,8 +6145,8 @@ int main(int argc, char** argv) {
     const SDL_WindowFlags window_flags = SDL_WINDOW_RESIZABLE | SDL_WINDOW_HIGH_PIXEL_DENSITY | SDL_WINDOW_OPENGL;
 #endif
     ST_BOOT_STEP("create window");
-    SDL_Window* window = SDL_CreateWindow(kTitle, window_arg_w > 0 ? window_arg_w : kW * scale,
-                                          window_arg_h > 0 ? window_arg_h : kH * scale, window_flags);
+    SDL_Window* window = SDL_CreateWindow(kTitle, window_arg_w > 0 ? window_arg_w : win_w,
+                                          window_arg_h > 0 ? window_arg_h : win_h, window_flags);
 
     if (!window) return error_box(std::string("Cannot open a window: ") + SDL_GetError()), 1;
     SDL_SetWindowMinimumSize(window, kW, kH);
