@@ -11,6 +11,7 @@ add_library(ntr_runtime STATIC
   src/gx_match.cpp
   src/gx_stream.cpp
   src/layer_jobs.cpp
+  src/local_wireless.cpp
   src/melon_platform.cpp
   src/savestate.cpp
   src/sched.cpp
