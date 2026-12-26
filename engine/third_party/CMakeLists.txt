@@ -965,6 +965,13 @@ ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
 # with all four, and their upper half went away: a black bar over his eyes, bombs without a body.
 ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
   "int FfccRenderTiming = 0;\nalignas(8) u8 FfccTexKept[4][128 * 1024]; // ffcc patch: what a texture slot last held\nbool FfccTexKeptOn[4] = {};\nstatic void ffcc_keep_texture(u32 slot, u32 mapped, u32 bankmask, const u8* bank)\n{\n    if (mapped != bankmask) return; // (another bank is still there)\n    memcpy(FfccTexKept[slot], bank, sizeof FfccTexKept[slot]);\n    FfccTexKeptOn[slot] = true;\n}\n")
+# Before the 3D of a frame is drawn: the blended scene made meanwhile on its own thread is put in (gx_stream.cpp).
+# (Restored: the sync merge dropped these two patches while keeping the runtime side, gx_hook.hpp's
+# declaration and gx_stream.cpp's registration, so FfccGxRenderHook had no definition at link.)
+ffcc_patch(gpu_src GPU.cpp "        static FfccSeamSkip ffcc_seam_st = "
+  "        if (FfccGxRenderHook) FfccGxRenderHook(FfccGxCommandHookContext); // ffcc patch\n        static FfccSeamSkip ffcc_seam_st = ")
+ffcc_patch(gpu_src GPU.cpp "int FfccRenderTiming = 0;\n"
+  "int FfccRenderTiming = 0;\nvoid (*FfccGxRenderHook)(void* context) = nullptr; // ffcc patch\nextern void* FfccGxCommandHookContext;\n")
 ffcc_patch(gpu_src GPU.cpp "            VRAMMap_Texture[oldofs] &= ~bankmask;\n"
   "            ffcc_keep_texture(oldofs & 3, VRAMMap_Texture[oldofs & 3], bankmask, VRAM[bank]); // ffcc patch\n            VRAMMap_Texture[oldofs] &= ~bankmask;\n")
 ffcc_patch(gpu_src GPU.cpp "    memset(VRAMMap_Texture, 0, sizeof(VRAMMap_Texture));\n"
