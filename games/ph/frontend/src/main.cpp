@@ -2915,7 +2915,12 @@ public:
             in.back = ntr::pad::overlay_back.exchange(false);
             if (!scripted && s_.adventure_tap.exchange(false)) {
                 int w = 0, h = 0;
-                SDL_GetWindowSizeInPixels(window_, &w, &h);
+                int flip_grip = 0;
+                {
+                    std::lock_guard<std::mutex> lock(s_.view_mutex);
+                    flip_grip = s_.view.flip_grip;
+                }
+                ntr::picture_size(window_, flip_grip, w, h);
                 const adv::Fit fit = adv::fit(w, h);
                 in.tap = true;
                 in.tap_x = fit.to_canvas_x(s_.adventure_tap_x.load());

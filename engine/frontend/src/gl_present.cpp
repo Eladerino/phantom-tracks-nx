@@ -87,7 +87,7 @@ uniform vec4 uRect;
 uniform float uRadius;
 uniform float uBorder;
 uniform float uFade;
-uniform vec2 uView;  // (the vertex shader's: window size, for uMode 6's gl_FragCoord flip)
+
 // uMode 8's backdrop, a on the left and b on the right: as it is, as the floor's haze darkens it, or with a fish's white
 // jet over it.
 bool is_backdrop(vec3 c, vec3 a, vec3 b) {
@@ -128,8 +128,7 @@ void main() {
         oColor = (uSwap == 1 ? c.bgra : c) * vColor;
     }
     else if (uMode == 6) {
-        vec2 px = vec2(gl_FragCoord.x, uView.y - gl_FragCoord.y);
-        vec2 d = max(uRect.xy - px, px - uRect.zw);
+        vec2 d = max(uRect.xy - vPos, vPos - uRect.zw);
         float dist = length(max(d, 0.0));
         oColor = vec4(vColor.rgb, vColor.a * (1.0 - smoothstep(0.0, uRadius, dist)));
     }
