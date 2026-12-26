@@ -369,6 +369,8 @@ static void test_touch_poll() {
     // More than the most: the rest are left out.
     frame(std::vector<PolledFinger>(TouchPoll::kMax + 4));
     CHECK(log.size() >= 2);
+}
+
 // Over a text box: up at once, down only once the box has had time to close, counted in the game's own frames.
 void test_text_lift() {
     TextLift t;
