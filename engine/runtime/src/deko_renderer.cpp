@@ -635,9 +635,8 @@ void DekoRenderer::render_screen(int ystart, int yend) {
     const DkScissor sc{0, (uint32_t)ystart * scale_, screen_w(), (uint32_t)(yend - ystart) * scale_};
     dkCmdBufSetScissors(cmd, 0, &sc, 1);
 
-    // Capture-aux: if the VRAM display source is a capture block, Slice 1
-    // has no capture texture to bind — log loudly once and fall back to
-    // the AuxInputTex path (the GL binds the capture block's texture).
+    // A VRAM display (or capture source B) of a bank that holds a display
+    // capture reads the capture's texture, not the CPU's copy of the VRAM.
     int vramcap = -1;
     if (aux_usage_mask_ & (1 << 0)) {
         uint32_t vrambank = (dispcnt_a_ >> 18) & 0x3;
@@ -645,12 +644,6 @@ void DekoRenderer::render_screen(int ystart, int yend) {
             vramcap = GPU.GetCaptureBlock_LCDC(vrambank << 17);
     }
     aux0_vram_cap_ = vramcap;  // the capture pass reads it as source B
-    if (vramcap != -1 && !vramcap_logged_) {
-        vramcap_logged_ = true;
-        spike_log("VRAM-display source is a capture block (vramcap %d) — the final pass cannot show captures yet, using AuxInputTex",
-                  vramcap);
-        vramcap = -1;
-    }
 
     if (!GPU.ScreensEnabled) {
         dkCmdBufClearColorFloat(cmd, 0, 0xF, 0, 0, 0, 1);
@@ -669,8 +662,9 @@ void DekoRenderer::render_screen(int ystart, int yend) {
     final_pass_config_.uBrightModeB = (master_brightness_b_ >> 14) & 0x3;
     final_pass_config_.uBrightFactorA = std::min(master_brightness_a_ & 0x1F, 16);
     final_pass_config_.uBrightFactorB = std::min(master_brightness_b_ & 0x1F, 16);
-    // uAuxLayer/uAuxColorFactor are unused: the FinalFS selects the aux
-    // texture by uDispModeA (2 = VRAM, 3 = FIFO).
+    // uAuxLayer: the capture bank (as uint -1: plain VRAM). uAuxColorFactor is
+    // unused: the FinalFS selects by uDispModeA (2 = VRAM, 3 = FIFO).
+    final_pass_config_.uAuxLayer = vramcap == -1 ? ~0u : (uint32_t)vramcap >> 2;
 
     // Aux upload (the GL uploads the whole aux textures per span) from
     // this slot's staging, then the barrier that makes the copies and the
@@ -712,6 +706,8 @@ void DekoRenderer::render_screen(int ystart, int yend) {
                         dkMakeTextureHandle(2, 0));
     dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kFinalAuxFIFO,
                         dkMakeTextureHandle(3, 0));
+    dkCmdBufBindTexture(cmd, DkStage_Fragment, deko_tex::kFinalAuxCap,
+                        dkMakeTextureHandle(kPDescCap256, 0));
     dkCmdBufBindUniformBuffer(cmd, DkStage_Fragment, deko_ub::kFinalPassConfig, cfg,
                               sizeof(DekoFinalPassConfig));
     bind_final_pass_state();
@@ -888,6 +884,9 @@ void DekoRenderer::VBlank() {
     }
     slot_ = next;
     gpu_epoch_++;
+    // (Each frame's lines ask for the aux inputs again. The core never calls
+    // VBlankEnd, so without this one use uploaded them every frame after.)
+    aux_usage_mask_ = 0;
     dkCmdBufClear(cmd_[slot_]);
     dkCmdBufAddMemory(cmd_[slot_], cmdmem_[slot_], 0, kCmdBufSize - kCmdSlack);
     if (diag_window) {
@@ -914,9 +913,7 @@ void DekoRenderer::VBlank() {
 }
 
 void DekoRenderer::VBlankEnd() {
-    // GL verbatim. (The core never calls this at pin 906e9eb, so the mask
-    // is sticky in practice — the same as the GL: once a display mode uses
-    // the aux textures, the upload runs for every later span.)
+    // GL verbatim, but the core never calls it: VBlank() resets the mask.
     aux_usage_mask_ = 0;
 }
 

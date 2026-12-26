@@ -754,9 +754,8 @@ constexpr const char* kCompositorFsSrc =
 // down), expands with the soft ExpandColor (v<<2)|(v>>4) — NOT the GL's
 // (v<<2)|(v>>6) — and R/B-swaps so the staging bytes are BGRA like the
 // software renderer's output. VRAM/FIFO display uses the integer
-// conversion without the bit-15 green LSB. uAuxLayer/uAuxColorFactor are
-// unused in Slice 1 (the mode selects the Aux texture; capture-aux is
-// Slice 3).
+// conversion without the bit-15 green LSB. uAuxLayer: the capture bank a
+// VRAM display shows, or -1 for plain VRAM (uAuxColorFactor is unused).
 constexpr const char* kFinalFsSrc =
     "#version 320 es\n"
     "precision highp int;\n"
@@ -766,6 +765,8 @@ constexpr const char* kFinalFsSrc =
     "layout(binding = 1) uniform usampler2D u_main_b;\n"
     "layout(binding = 2) uniform usampler2D u_aux_vram;\n"
     "layout(binding = 3) uniform usampler2D u_aux_fifo;\n"
+    "precision highp usampler2DArray;\n"
+    "layout(binding = 4) uniform usampler2DArray u_aux_cap;\n"
     "layout(std140, binding = 0) uniform ubFinalPassConfig {\n"
     "    uvec4 uScreenSwap[48];\n"
     "    int uScaleFactor;\n"
@@ -806,6 +807,8 @@ constexpr const char* kFinalFsSrc =
     "        output_main = ivec3(63);\n"
     "    } else if (uDispModeA == 1) {\n"
     "        output_main = col_main;\n"
+    "    } else if (uDispModeA == 2 && uAuxLayer >= 0) {\n"
+    "        output_main = ivec3(texelFetch(u_aux_cap, ivec3(coord.x, line, uAuxLayer), 0).rgb) >> 2;\n"
     "    } else {\n"
     "        uint w;\n"
     "        if (uDispModeA == 2) {\n"

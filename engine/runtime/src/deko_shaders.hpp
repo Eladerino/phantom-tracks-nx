@@ -102,6 +102,7 @@ constexpr uint32_t kFinalMainA = 0;
 constexpr uint32_t kFinalMainB = 1;
 constexpr uint32_t kFinalAuxVRAM = 2;
 constexpr uint32_t kFinalAuxFIFO = 3;
+constexpr uint32_t kFinalAuxCap = 4;    // the captures, for a VRAM display of one
 }  // namespace deko_tex
 
 class DekoShaders {

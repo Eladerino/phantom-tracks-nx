@@ -381,6 +381,7 @@ void DekoRenderer3D::build_polygons() {
         const Polygon* p = rp.data;
         const bool outlined = better && has_outline(p);
         const uint32_t first = v;
+        // (Returns the vertex: vout is uncached memory, which is slow to read back.)
         auto put = [&](uint32_t j) {
             const Vertex* vt = p->Vertices[j];
             uint32_t z = (uint32_t)p->FinalZ[j];
@@ -410,9 +411,11 @@ void DekoRenderer3D::build_polygons() {
             o.texels[2] = rp.texels[0].last, o.texels[3] = rp.texels[1].last;
             vout[v++] = o;
             if (outlined) {
-                o.z = ntr::outline_depth(o.z, p->WBuffer);
-                outline_.push_back(o);
+                Vtx far = o;
+                far.z = ntr::outline_depth(o.z, p->WBuffer);
+                outline_.push_back(far);
             }
+            return o;
         };
 
         rp.first_index = idx;
@@ -434,11 +437,12 @@ void DekoRenderer3D::build_polygons() {
             // coordinates averaged perspective-correctly through 1/W), then a fan of one triangle per edge.
             const uint32_t n = p->NumVertices;
             v++;  // (the centre goes first, filled in once the corners are out)
+            Vtx c;
             uint32_t cx = 0, cy = 0;
             float cw = 0, cz = 0, cr = 0, cg = 0, cb = 0, cs = 0, ct = 0;
             for (uint32_t j = 0; j < n; j++) {
-                put(j);
-                const Vtx& o = vout[v - 1];
+                const Vtx o = put(j);
+                if (j == 0) c = o;  // (attr, tex word and alpha as the corners')
                 cx += o.x, cy += o.y;
                 const float fw = float(std::max<melonDS::s32>(p->FinalW[j], 1)) * float(n);
                 cw += 1.0f / fw;
@@ -456,7 +460,6 @@ void DekoRenderer3D::build_polygons() {
             iout[idx++] = (uint16_t)(first + 1);
             cw = 1.0f / cw;
             cz = p->WBuffer ? cz * cw : cz / float(n);
-            Vtx c = vout[first + 1];  // (attr, tex word and alpha as the corners')
             c.x = (uint16_t)(cx / n);
             c.y = (uint16_t)(cy / n);
             c.z = (uint32_t)cz;
@@ -620,6 +623,7 @@ void DekoRenderer3D::bind_frame_state() {
 // ---------------------------------------------------------------------------
 
 void DekoRenderer3D::update_clear_bitmap() {
+    if (!clear_bitmap_dirty_) return;
     std::vector<uint32_t> tmp(256 * 256);
     if (clear_bitmap_dirty_ & 1) {
         const auto* vram = reinterpret_cast<const uint16_t*>(&GPU.VRAMFlat_Texture[0x40000]);
