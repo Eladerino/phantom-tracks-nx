@@ -23,6 +23,7 @@
 #include "ntr/hash.hpp"
 #include "ntr/log_redaction.hpp"
 #include "ntr/rom.hpp"
+#include "ntr/wireless_hooks.hpp"
 #include "runtime_internal.hpp"
 #include "sched_owner.hpp"
 #include "sched_shadow.hpp"
@@ -731,6 +732,7 @@ void RuntimeImpl::end_frame() {
     // lid-open IRQ is raised every frame until the DS wakes: a lid opened just before the game went to sleep (a tap
     // shorter than its sleep handshake) still wakes it, as the hardware's lid switch would.
     const bool asleep = (n.CPUStop & melonDS::CPUStop_Sleep) != 0;
+    ntr::step_wireless_evidence_frame();  // (netplay evidence tooling: installs its MP hooks once, only when gated on)
     const bool pulse = ntr::step_lid_pulse_frame();
     if (const bool closed = ntr::lid_closed() || pulse; closed != n.IsLidClosed() || (asleep && !closed))
         n.SetLidClosed(closed);
