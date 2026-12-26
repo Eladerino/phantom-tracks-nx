@@ -503,15 +503,7 @@ struct Settings {
 #endif
     int slot = 1;         // the save state slot chosen (1-12)
     int fps_corner = 1;   // the FPS counter's corner of the picture (0 top left, 1 top right, 2 bottom left, 3 bottom right)
-    // The analog stick moves Link (a gamepad's left stick, the phone's on-screen stick). On Switch it is on by
-    // default: there is no keyboard to open the menu with, so a fresh install would otherwise have no way to move
-    // Link with the left stick at all. The menu row still lets the player pick D-pad mode; a saved settings.ini
-    // (stick=0 or stick=1) always wins over this default.
-#ifdef __SWITCH__
-    bool stick = true;
-#else
-    bool stick = false;
-#endif
+    bool stick = false;   // the analog stick moves Link (a gamepad's left stick, the phone's on-screen stick)
     bool wide = false;    // widescreen, 16:9 (a test; GPU and Compute renderers)
     int wide_mode = 1;    // 1: 16:9, 2: 21:9, 3: 16:10
 #ifdef __SWITCH__
