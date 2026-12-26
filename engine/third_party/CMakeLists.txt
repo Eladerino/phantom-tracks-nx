@@ -1018,24 +1018,13 @@ endif()
 # (The two sync-interval patches that stood here in the fork are already applied by the block above:
 # its kMaxIterationCycles patch defines FfccMaxIterationCycles alongside NtrSched, and its NextTarget
 # patch reads it. Applying the fork's pair again would redefine the variable and miss its anchor.)
-# mic_fast: the runtime (runtime.cpp, MicFast) samples the silent microphone natively for PH and sets this; the ARM7
-# timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Setting mic_fast.
-ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
-  "bool FfccMicIrqOff = false; // ffcc patch (mic_fast)\n\nvoid NDS::SetIRQ(u32 cpu, u32 irq)\n{\n    if (FfccMicIrqOff && cpu == 1 && irq == IRQ_Timer3) return; // ffcc patch (mic_fast)\n")
+# mic_fast: the fork's SetIRQ patch that stood here is already applied by the block above (its
+# SetIRQ patch carries the same FfccMicIrqOff definition and guard); a second application would
+# redefine the flag.
 ffcc_write_patched(nds_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/NDS.cpp)
 
-# RTC.cpp / SPU.cpp: event batching (settings rtc_batch, spu_batch). ~548 RTC + ~547 SPU events a frame each cut the
-# ARM7 into another slice. Batching N ticks/samples per event runs the same code in the same order, at most N-1 ticks
-# late; RTC ticks only batch while no RTC interrupt mode is on (StatusReg2 INT1/INT2 off). 1 = melonDS's behaviour.
-file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp rtc_src)  # (compose on the earlier block's output)
-string(REPLACE "\r\n" "\n" rtc_src "${rtc_src}")
-ffcc_patch(rtc_src RTC.cpp "namespace melonDS\n{\n"
-  "namespace melonDS\n{\n\nint FfccRtcBatch = 1; // ffcc patch (rtc_batch)\n")
-ffcc_patch(rtc_src RTC.cpp "    s32 sysclock = 33513982 + TimerError;\n    s32 delay = sysclock >> 15;\n    TimerError = sysclock & 0x7FFF;\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, 0);\n"
-  "    // ffcc patch (rtc_batch): N ticks per event while no RTC interrupt mode is on\n    const u32 ffcc_n = (FfccRtcBatch > 1 && !(State.StatusReg2 & 0x4F)) ? u32(FfccRtcBatch) : 1;\n    s32 delay = 0;\n    for (u32 ffcc_i = 0; ffcc_i < ffcc_n; ffcc_i++)\n    {\n        s32 sysclock = 33513982 + TimerError;\n        delay += sysclock >> 15;\n        TimerError = sysclock & 0x7FFF;\n    }\n\n    NDS.ScheduleEvent(Event_RTC, !first, delay, 0, ffcc_n);\n")
-ffcc_patch(rtc_src RTC.cpp "void RTC::ClockTimer(u32 param)\n{\n    ClockCount++;\n"
-  "void RTC::ClockTimer(u32 param)\n{\n    for (u32 ffcc_i = 1; ffcc_i < param; ffcc_i++) // ffcc patch (rtc_batch): the batch's earlier ticks\n    {\n        ClockCount++;\n        if (!(ClockCount & 0x7FFF)) CountSecond();\n        else if ((ClockCount & 0x7FFF) == 4) State.IRQFlag &= ~0x01;\n        ProcessIRQ(1);\n    }\n    ClockCount++;\n")
-ffcc_write_patched(rtc_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/RTC.cpp)
+# RTC.cpp: the fork's rtc_batch block that stood here is a verbatim duplicate of the block above
+# (same three patches, already applied); it is not applied twice.
 file(READ ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/SPU.cpp spu_src)  # (compose on the earlier block's output)
 string(REPLACE "\r\n" "\n" spu_src "${spu_src}")
 ffcc_patch(spu_src SPU.cpp "void SPU::Mix(u32 spucycles)\n{\n"
