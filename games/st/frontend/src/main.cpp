@@ -5137,38 +5137,15 @@ uint32_t stick_dirs(SDL_Gamepad* pad) {
     return b;
 }
 
-// `stick`: the left stick is the analog stick, not the D-pad. `train`: on the train, its own buttons
-// (vehicle_binds.hpp) are not the DS buttons. (The fork's own definition, Switch-proven; the merge dropped
-// it while keeping its callers, and upstream's pad_down-based one stays untaken, as the merge recorded.)
+// `stick`: the left stick is the analog stick (st_stick.hpp), not the D-pad. `train`: on the train, its own buttons
+// (vehicle_binds.hpp) are not the DS buttons.
 uint32_t gamepad_buttons(SDL_Gamepad* pad, bool stick, const ntr::ButtonMap& m, const ntr::VehicleBinds* train = nullptr) {
     if (!pad) return 0;
     uint32_t b = 0;
-    for (int i = 0; i < SDL_GAMEPAD_BUTTON_COUNT; i++)
-        if (SDL_GetGamepadButton(pad, SDL_GamepadButton(i)) &&
-            !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, i)))
+    for (int i = 0; i < ntr::kPadCount; i++)  // (LT and RT among them)
+        if (ntr::pad_down(pad, i) && !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, i)))
             b |= pad_button_bit(m, i);
-    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFT_TRIGGER) > 16384 &&
-        !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, ntr::kPadLeftTrigger)))
-        b |= pad_button_bit(m, ntr::kPadLeftTrigger);
-    if (SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) > 16384 &&
-        !(train && ntr::vehicle_pad_bits(*train, ntr::VehicleSet::Train, ntr::kPadRightTrigger)))
-        b |= pad_button_bit(m, ntr::kPadRightTrigger);
-    if (stick) return b;
-    const float x = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX) / 32767.0f;
-    // (No Y flip here: SDL_GetGamepadAxis LEFTY is standard polarity on the Switch — the
-    // driver negates libnx's positive-up sticks.y (SDL_sysjoystick.c:594, pinned c329016c),
-    // so stick-up reads negative and y < -d below gives KeyUp, like PC SDL. The d6af4a9
-    // "y = -y" rested on the false premise that stick-up reads +1; it mapped up to KeyDown
-    // in D-pad mode. Removed.)
-    const float y = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY) / 32767.0f;
-    if (std::hypot(x, y) > 0.35f) {  // the nearest of eight directions
-        const float d = 0.38268343f * std::hypot(x, y);  // sin(22.5 degrees)
-        if (x < -d) b |= ntr::KeyLeft;
-        if (x > d) b |= ntr::KeyRight;
-        if (y < -d) b |= ntr::KeyUp;
-        if (y > d) b |= ntr::KeyDown;
-    }
-    return b;
+    return stick ? b : b | stick_dirs(pad);
 }
 
 #ifdef __SWITCH__
