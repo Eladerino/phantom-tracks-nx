@@ -11,6 +11,7 @@
 
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
+#include "ntr/wireless_hooks.hpp"
 #include "st_stick.hpp"
 
 #include <algorithm>
@@ -398,6 +399,55 @@ bool select_release(const std::string& game_code, int revision) {
     return true;
 }
 
+// Wireless evidence (netplay investigation test tool): the `before` hooks on overlay 20's WM library in
+// config/bkie/hooks.txt. Each logs the call to the PT_WM_LOG evidence log (engine/runtime/src/wireless_evidence.cpp)
+// and returns; the recompiled body runs untouched. With PT_WM_LOG unset, wireless_evidence_enabled() is false and
+// every hook returns at once. The line carries the guest cycle count (the DS frame is ~560,190 cycles) and the
+// entry registers, so a recorded Battle session shows which WM entry points fired, in which order, and how often:
+// the DataSharing family against the standard MP/port family is the distinction the evidence run exists to make.
+namespace {
+void st_wm_log(const char* name, NtrCpu* c) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    char line[192];
+    std::snprintf(line, sizeof line, "wm %s cycles=%lld r0=%08x r1=%08x r2=%08x r3=%08x", name,
+                  (long long)c->cycles, c->r[0], c->r[1], c->r[2], c->r[3]);
+    ntr::wireless_evidence_log(line);
+}
+}  // namespace
+#define ST_WM_HOOK(hook, guest) \
+    extern "C" void hook(NtrCpu* c) { st_wm_log(guest, c); }
+ST_WM_HOOK(st_wm_initialize, "WM_Initialize")
+ST_WM_HOOK(st_wm_set_parent_parameter, "WM_SetParentParameter")
+ST_WM_HOOK(st_wm_start_parent, "WM_StartParent")
+ST_WM_HOOK(st_wm_start_scan, "WM_StartScan")
+ST_WM_HOOK(st_wm_start_connect, "WM_StartConnectEx")
+ST_WM_HOOK(st_wm_set_game_info, "WM_SetGameInfo")
+ST_WM_HOOK(st_wm_end, "WM_End")
+ST_WM_HOOK(st_wm_start_data_sharing, "WM_StartDataSharing")
+ST_WM_HOOK(st_wm_step_data_sharing, "WM_StepDataSharing")
+ST_WM_HOOK(st_wm_end_data_sharing, "WM_EndDataSharing")
+ST_WM_HOOK(st_wm_get_shared_data_addr, "WM_GetSharedDataAddress")
+ST_WM_HOOK(st_wm_ds_receive_data, "WmDataSharingReceiveData")
+ST_WM_HOOK(st_wm_start_key_sharing, "WM_StartKeySharing")
+ST_WM_HOOK(st_wm_end_key_sharing, "WM_EndKeySharing")
+ST_WM_HOOK(st_wm_start_mp, "WM_StartMP")
+ST_WM_HOOK(st_wm_start_mp_ex, "WM_StartMPEx")
+ST_WM_HOOK(st_wm_set_mp_data_to_port, "WM_SetMPDataToPortEx")
+ST_WM_HOOK(st_wm_end_mp, "WM_EndMP")
+ST_WM_HOOK(st_wm_set_port_callback, "WM_SetPortCallback")
+ST_WM_HOOK(st_wm_read_mp_data, "WM_ReadMPData")
+ST_WM_HOOK(st_wm_receive_fifo, "WmReceiveFifo")
+#undef ST_WM_HOOK
+// WMi_SendCommand: every WM call ends up sending its command buffer to the ARM7 through here; the buffer's
+// first word is logged with it (the command code lives there), as the catch-all beside WmReceiveFifo.
+extern "C" void st_wm_send_command(NtrCpu* c) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    char line[224];
+    std::snprintf(line, sizeof line, "wm WMi_SendCommand cycles=%lld r0=%08x cmd[0]=%08x r1=%08x r2=%08x r3=%08x",
+                  (long long)c->cycles, c->r[0], ntr_rd32(c, c->r[0]), c->r[1], c->r[2], c->r[3]);
+    ntr::wireless_evidence_log(line);
+}
+
 void* find_hook(const char* name) {
     static const struct {
         const char* name;
@@ -460,6 +510,28 @@ void* find_hook(const char* name) {
         {"st_flute_screen", reinterpret_cast<void*>(&st_flute_screen)},
         {"st_duet_update", reinterpret_cast<void*>(&st_duet_update)},
         {"st_duet_judge", reinterpret_cast<void*>(&st_duet_judge)},
+        {"st_wm_initialize", reinterpret_cast<void*>(&st_wm_initialize)},
+        {"st_wm_set_parent_parameter", reinterpret_cast<void*>(&st_wm_set_parent_parameter)},
+        {"st_wm_start_parent", reinterpret_cast<void*>(&st_wm_start_parent)},
+        {"st_wm_start_scan", reinterpret_cast<void*>(&st_wm_start_scan)},
+        {"st_wm_start_connect", reinterpret_cast<void*>(&st_wm_start_connect)},
+        {"st_wm_set_game_info", reinterpret_cast<void*>(&st_wm_set_game_info)},
+        {"st_wm_end", reinterpret_cast<void*>(&st_wm_end)},
+        {"st_wm_start_data_sharing", reinterpret_cast<void*>(&st_wm_start_data_sharing)},
+        {"st_wm_step_data_sharing", reinterpret_cast<void*>(&st_wm_step_data_sharing)},
+        {"st_wm_end_data_sharing", reinterpret_cast<void*>(&st_wm_end_data_sharing)},
+        {"st_wm_get_shared_data_addr", reinterpret_cast<void*>(&st_wm_get_shared_data_addr)},
+        {"st_wm_ds_receive_data", reinterpret_cast<void*>(&st_wm_ds_receive_data)},
+        {"st_wm_start_key_sharing", reinterpret_cast<void*>(&st_wm_start_key_sharing)},
+        {"st_wm_end_key_sharing", reinterpret_cast<void*>(&st_wm_end_key_sharing)},
+        {"st_wm_start_mp", reinterpret_cast<void*>(&st_wm_start_mp)},
+        {"st_wm_start_mp_ex", reinterpret_cast<void*>(&st_wm_start_mp_ex)},
+        {"st_wm_set_mp_data_to_port", reinterpret_cast<void*>(&st_wm_set_mp_data_to_port)},
+        {"st_wm_end_mp", reinterpret_cast<void*>(&st_wm_end_mp)},
+        {"st_wm_set_port_callback", reinterpret_cast<void*>(&st_wm_set_port_callback)},
+        {"st_wm_read_mp_data", reinterpret_cast<void*>(&st_wm_read_mp_data)},
+        {"st_wm_receive_fifo", reinterpret_cast<void*>(&st_wm_receive_fifo)},
+        {"st_wm_send_command", reinterpret_cast<void*>(&st_wm_send_command)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;

@@ -127,3 +127,33 @@ ov093 0216b040 before  st_zelda_step_pre          # func_ov093_0216b060
 ov093 0216b040 after   st_zelda_step_post         # ...the same function
 ov093 0216b5ec instead st_zelda_pathdraw          # func_ov093_0216b60c
 ov093 021691c0 instead st_zelda_pathmark          # func_ov093_021691e0
+
+# Wireless evidence (netplay investigation test tool; engine/runtime/src/wireless_evidence.cpp): `before` hooks on
+# overlay 20's WM library, the DS wireless API the game itself calls. Each hook only logs the call (name, guest
+# cycles, r0-r3) to the PT_WM_LOG evidence log and returns; the recompiled body then runs untouched. With
+# PT_WM_LOG unset the hooks return at once. Together they answer which wireless mode a game mode uses: the
+# DataSharing family (WM_StartDataSharing / WM_StepDataSharing / ...) against the standard MP/port family
+# (WM_StartMP / WM_SetMPDataToPortEx / ...), with WmReceiveFifo (every indication back from the ARM7) and
+# WMi_SendCommand (every command to the ARM7) as the catch-alls. BKIE (USA) only so far.
+ov020 020cf8c8 before st_wm_initialize            # WM_Initialize
+ov020 020cf9bc before st_wm_set_parent_parameter  # WM_SetParentParameter
+ov020 020cfb50 before st_wm_start_parent          # WM_StartParent
+ov020 020cfba4 before st_wm_start_scan            # WM_StartScan
+ov020 020cfe28 before st_wm_start_connect         # WM_StartConnectEx
+ov020 020d10d8 before st_wm_set_game_info         # WM_SetGameInfo
+ov020 020cf978 before st_wm_end                   # WM_End
+ov020 020d04e4 before st_wm_start_data_sharing    # WM_StartDataSharing
+ov020 020d0770 before st_wm_step_data_sharing     # WM_StepDataSharing
+ov020 020d0724 before st_wm_end_data_sharing      # WM_EndDataSharing
+ov020 020d0fb0 before st_wm_get_shared_data_addr  # WM_GetSharedDataAddress
+ov020 020d0d90 before st_wm_ds_receive_data       # WmDataSharingReceiveData
+ov020 020d1034 before st_wm_start_key_sharing     # WM_StartKeySharing
+ov020 020d1050 before st_wm_end_key_sharing       # WM_EndKeySharing
+ov020 020d0208 before st_wm_start_mp              # WM_StartMP
+ov020 020d0164 before st_wm_start_mp_ex           # WM_StartMPEx
+ov020 020d0334 before st_wm_set_mp_data_to_port   # WM_SetMPDataToPortEx
+ov020 020d046c before st_wm_end_mp                # WM_EndMP
+ov020 020cf1e8 before st_wm_set_port_callback     # WM_SetPortCallback
+ov020 020cf44c before st_wm_read_mp_data          # WM_ReadMPData
+ov020 020ced74 before st_wm_receive_fifo          # WmReceiveFifo
+ov020 020ceb58 before st_wm_send_command          # WMi_SendCommand (also logs the command buffer's first word)
