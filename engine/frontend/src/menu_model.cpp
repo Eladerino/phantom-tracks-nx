@@ -401,7 +401,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
                              : tr("A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
                             "one camera, the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).",
                             "Un jefe en ambas pantallas: como indica Pantalla, o como una sola imagen amplia con "
-                            "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL).",
+                            "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL)."),
                          std::vector<bool>(two_enabled.begin(), two_enabled.end())));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", tr("Fullscreen", "Pantalla completa"), s.fullscreen,
