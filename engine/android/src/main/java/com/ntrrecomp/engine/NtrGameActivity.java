@@ -107,6 +107,12 @@ public class NtrGameActivity extends SDLActivity {
         final int texFilter = ScopedPrefs.getTexFilter(prefs);
         args.add("--textures");
         args.add(ScopedPrefs.TEX_FILTER_ARGS[texFilter]);
+        args.add("--screen-filter");
+        args.add(ScopedPrefs.SCREEN_FILTER_ARGS[ScopedPrefs.getScreenFilter(prefs)]);
+        args.add("--filter-strength");
+        args.add(String.valueOf(ScopedPrefs.getFilterStrength(prefs)));
+        args.add("--volume");
+        args.add(String.valueOf(ScopedPrefs.getMasterVolume(prefs)));
         args.add("--fixes");
         args.add(String.valueOf(Math.max(0, Math.min(3, prefs.getInt("fixes", 0)))));
         args.add("--language");
@@ -117,6 +123,7 @@ public class NtrGameActivity extends SDLActivity {
             args.add("--frame-rate");
             args.add(ScopedPrefs.FRAME_RATE_ARGS[frameRate]);
         }
+        if (prefs.getBoolean("smooth_cuts", false)) args.add("--smooth-cuts");
         final int cinemaBars = ScopedPrefs.getCinemaBars(prefs);
         final int cinemaDof = ScopedPrefs.getCinemaDof(prefs);
         if (cinemaBars > 0 || cinemaDof > 0) {
@@ -222,7 +229,9 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetSmooth(prefs.getBoolean("smooth", false));
         NativeInput.nativeSetHdText(prefs.getBoolean("hd_text", false));
         NativeInput.nativeSetSubtitles(prefs.getBoolean("subtitles", false));
-        NativeInput.nativeSetOneCamera(prefs.getBoolean("one_camera", false));
+        NativeInput.nativeSetMinimapHints(prefs.getBoolean("minimap_hints", true));
+        NativeInput.nativeSetOneCamera(false, prefs.getBoolean("one_camera", false));
+        NativeInput.nativeSetOneCamera(true, prefs.getBoolean("single_one_camera", true));
         NativeInput.nativeSetPadPlay(prefs.getBoolean("pad_play", true));
         if (c.trainControls) GameMenu.sendTrainOptions(prefs);
         if (c.trainControls) NativeInput.nativeSetZeldaMove(prefs.getInt("zelda_move", 0));  // (Phantom Zelda)
@@ -234,8 +243,18 @@ public class NtrGameActivity extends SDLActivity {
         NativeInput.nativeSetAimMode(prefs.getInt("aim_mode", 0));
         NativeInput.nativeSetAimSpeed(prefs.getInt("aim_speed", 2));
         NativeInput.nativeSetItemHold(prefs.getInt("item_hold", 0));
+        NativeInput.nativeSetLockOn(prefs.getBoolean("lock_on", false));
+        NativeInput.nativeSetQuickCycle(prefs.getBoolean("quick_cycle", true));
         NativeInput.nativeSetPointerSpeed(prefs.getInt("pointer_speed", 1));
+        NativeInput.nativeSetVirtualStylus(prefs.getInt("virtual_stylus", 1));
         NativeInput.nativeSetChoiceSelect(prefs.getBoolean("choice_select", true));
+        {
+            final String lang = prefs.getString("language", "auto");
+            NativeInput.nativeSetUiSpanish("es".equals(lang)
+                    || ("auto".equals(lang) && "es".equals(java.util.Locale.getDefault().getLanguage())));
+        }
+        NativeInput.nativeSetStartHold(prefs.getBoolean("start_hold", false));
+        NativeInput.nativeSetClockHour(prefs.getInt("clock", -1));
         if (c.trainControls) NativeInput.nativeSetFluteAutoDuet(pad.autoDuet());
         if (c.trainControls) NativeInput.nativeSetFluteAutoBlow(pad.autoBlow());
         final InputManager inputs = (InputManager) getSystemService(INPUT_SERVICE);
@@ -254,14 +273,24 @@ public class NtrGameActivity extends SDLActivity {
             NativeInput.nativeSetKeyMap(prefs.getString("key_map", ""));
         }
         NativeInput.nativeSetTextures(ScopedPrefs.getTexFilter(prefs));
+        NativeInput.nativeSetScreenFilter(ScopedPrefs.getScreenFilter(prefs), ScopedPrefs.getFilterStrength(prefs));
+        NativeInput.nativeSetMasterVolume(ScopedPrefs.getMasterVolume(prefs));
         NativeInput.nativeSetFrameRate(ScopedPrefs.getFrameRate(prefs));
+        NativeInput.nativeSetAutosave(prefs.getInt("autosave", 0));
+        NativeInput.nativeSetSmoothCuts(prefs.getBoolean("smooth_cuts", false));
         NativeInput.nativeSetCinema(ScopedPrefs.getCinemaBars(prefs), ScopedPrefs.getCinemaDof(prefs));
         if (c.boatControls) {
             NativeInput.nativeSetSailSpeed(prefs.getInt("sail_speed", 0));
             NativeInput.nativeSetSeaCamInvert(prefs.getBoolean("sea_cam_invert", false));
-            NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));
+            NativeInput.nativeSetFishingAssist(prefs.getBoolean("fishing_assist", false));
+            NativeInput.nativeSetAutoHourglass(prefs.getBoolean("auto_hourglass", false));
+            NativeInput.nativeSetGoronDirect(prefs.getBoolean("goron_direct", false));
+            NativeInput.nativeSetFreeSailing(prefs.getBoolean("free_sailing", true));
+            NativeInput.nativeSetSailingCalls(prefs.getBoolean("sailing_calls", false));
             NativeInput.nativeSetRumble(prefs.getBoolean("rumble", false));
         }
+        NativeInput.nativeSetAdventureMenu(prefs.getBoolean("adventure_menu", true));  // (both games)
+        NativeInput.nativeSetFreeCam(prefs.getBoolean("free_cam", false));  // (both games)
         NativeInput.nativeSetActionPrompt(prefs.getBoolean("action_prompt", false));  // (both games)
         NativeInput.nativeSetPromptStyle(ScopedPrefs.getPromptStyle(prefs));  // (both games)
         NativeInput.nativeSetButtonText(prefs.getBoolean("button_text", false));  // (both games)
@@ -277,6 +306,7 @@ public class NtrGameActivity extends SDLActivity {
         if (portrait()) pad.setScreen(NativeInput.SCREEN_BOTH);
         // (The Single layout is kept from last time, as a way to play; the others start on the touch screen.)
         else if (prefs.getInt("screen", 0) == NativeInput.SCREEN_SINGLE) pad.setScreen(NativeInput.SCREEN_SINGLE);
+        else if (prefs.getInt("screen", 0) == NativeInput.SCREEN_AUTO) pad.setScreen(NativeInput.SCREEN_AUTO);
         dual = new DualDisplay(this, prefs);
         clearBarBackgrounds();
         hideSystemBars();
@@ -436,7 +466,7 @@ public class NtrGameActivity extends SDLActivity {
 
     /* A gamepad or keyboard drives the game through SDL; the touch controls step aside until the screen is touched.
      * Select + Start (either first) opens or closes the menu, as on PC; while it is open the controller drives it. */
-    private boolean startDown, selectDown;
+    private boolean startDown, selectDown, r3Down;
     private int menuStickDirection;  // the stick's or hat's last direction in the menu (dx * 3 + dy)
     private boolean startAlone;      // Start went down in the menu without Select: its release closes the menu
     // L3 (as on PC): let go within L3_HOLD_MS, the other screen; held that long, the minimap on / off.
@@ -448,9 +478,35 @@ public class NtrGameActivity extends SDLActivity {
         if (menu == null || !menu.isOpen()) pad.toggleMinimap();
     };
 
+    private boolean overlayBackDown;  // (the Back press that closed the adventure menu: its release is kept too)
+    private boolean phoneBackDown;    // the phone's Back went down here: its release is a Back press
+
     @Override
     public boolean dispatchKeyEvent(KeyEvent event) {
+        // Back while a menu the game draws is open (the adventure menu) closes it. Here, before SDL takes the key
+        // (SDLSurface keeps a keyboard's Back for itself: onBackPressed() is not reached).
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && (menu == null || !menu.isOpen())) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN && event.getRepeatCount() == 0) {
+                overlayBackDown = NativeInput.nativeOverlayBack();
+                if (overlayBackDown) return true;
+            } else if (overlayBackDown) {
+                if (event.getAction() == KeyEvent.ACTION_UP) overlayBackDown = false;
+                return true;
+            }
+        }
         final boolean controller = fromController(event);
+        // Any other Back of the phone's (its button or its gesture), for the same reason: onBackPressed() from here, on
+        // the release, as Android does. A controller's Back is a button of its own (Select on some), and a mouse's right
+        // button can come as Back: SDL's, as before.
+        if (event.getKeyCode() == KeyEvent.KEYCODE_BACK && !controller && !event.isFromSource(InputDevice.SOURCE_MOUSE)) {
+            if (event.getAction() == KeyEvent.ACTION_DOWN) {
+                if (event.getRepeatCount() == 0) phoneBackDown = true;
+            } else if (event.getAction() == KeyEvent.ACTION_UP && phoneBackDown) {
+                phoneBackDown = false;
+                if (!event.isCanceled()) onBackPressed();
+            }
+            return true;
+        }
         if (pad != null && event.getKeyCode() != KeyEvent.KEYCODE_BACK && controller) pad.hideForController();
         if (controller && menu != null) {
             final int key = event.getKeyCode();
@@ -460,14 +516,16 @@ public class NtrGameActivity extends SDLActivity {
             if (select) selectDown = down;
             if (down && event.getRepeatCount() == 0 && ((start && selectDown) || (select && startDown))) {
                 startAlone = false;
+                NativeInput.nativeMenuChord();  // (the first of the two waits there: not the game's either)
                 if (menu.isOpen()) menu.close();
                 else menu.open();
                 // (The chord is the menu's: its second button never reaches the game. Its key up, later, does, which
                 // changes nothing there.)
                 return true;
             }
+            if (key == KeyEvent.KEYCODE_BUTTON_THUMBR) r3Down = down;
             if (key == KeyEvent.KEYCODE_BUTTON_THUMBL && pad != null) {  // L3, as on PC: a tap the other screen, a hold the minimap
-                if (down && event.getRepeatCount() == 0 && !menu.isOpen()) {
+                if (down && event.getRepeatCount() == 0 && !menu.isOpen() && !r3Down) {  // (not with R3 held: a shout)
                     l3Waiting = true;
                     pad.postDelayed(l3Hold, L3_HOLD_MS);
                 } else if (!down && l3Waiting) {
@@ -578,6 +636,7 @@ public class NtrGameActivity extends SDLActivity {
             menu.back();
             return;
         }
+        if (NativeInput.nativeOverlayBack()) return;  // (and a menu the game draws: the adventure menu)
         if (pad != null && pad.isEditing()) {  // and the layout editor (keeping what was moved)
             pad.stopEditing();
             return;
@@ -588,8 +647,8 @@ public class NtrGameActivity extends SDLActivity {
                 // (A migration (Migrate in the launcher) writes no Continue point: only the in-game save carries over.)
                 .setMessage(getIntent() != null && getIntent().getIntExtra(EXTRA_MIGRATE_SLOT, 0) > 0
                         ? "Did you save in the game (Menu, Save)? That save is what carries over to your current ROM: "
-                          + "Start game loads it. (No Continue point is kept from this migration.)"
-                        : "Continue on the start screen picks up from here next time. (The game's own save "
+                          + "Play loads it. (No Resume point is kept from this migration.)"
+                        : "Resume on the start screen picks up from here next time. (The game's own save "
                           + "holds only what you saved in the game.)")
                 .setPositiveButton("Quit", (d, w) -> quitWithResume())
                 .setNegativeButton("Keep playing", null)

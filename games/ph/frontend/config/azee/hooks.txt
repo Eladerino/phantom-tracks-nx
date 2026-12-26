@@ -14,6 +14,13 @@ main 0200dd04 replace ntr_nitro_save_context   # OS_SaveContext
 main 0200dd50 replace ntr_nitro_load_context   # OS_LoadContext
 main 0200dc98 replace ntr_nitro_init_context   # OS_InitContext
 
+# The ARM7's OS functions (engine/tools/arm7_seeds.py --hooks; used with NTR_ARM7=recomp)
+arm7 037fc5b4 replace ntr_arm7_save_context    # ARM7 OS_SaveContext
+arm7 037fc5e8 replace ntr_arm7_load_context    # ARM7 OS_LoadContext
+arm7 037fc548 replace ntr_arm7_init_context    # ARM7 OS_InitContext
+arm7 037fb4b0 replace ntr_arm7_irq_handler     # ARM7 OS_IrqHandler
+arm7 03805bf0 at ntr_arm7_nested_switch =012fff10 # nested interrupts: on to the thread switch
+
 # Widescreen (a test): the projection's aspect ratio, in NitroSDK's G3i_PerspectiveW_ (r2 = aspect, 0x1555 = 4:3;
 # matched by its use of the hardware divider, every perspective scene goes through it).
 main 02005bfc before ph_perspective_aspect      # G3i_PerspectiveW_
@@ -58,6 +65,9 @@ ov015 0218567c at     ph_freecam_angle_1_1 =e1d112f6
 ov000 020b0c3c at     ph_freecam_screen_angle =e59d1038  # PlayerControl::func_ov00_020b0b0c: a sword swing's direction, a fast one: ldr r1, [sp, #0x38]
 ov000 020b0c84 at     ph_freecam_screen_angle =e1d6e0f0  # ...and a slow one: ldrsh lr, [r6]
 ov005 0210ef08 at     ph_freecam_screen_angle =e1a00800  # LinkStateDamage: rubbing to get free: mov r0, r0, lsl #16
+# Link frozen (LinkStateDamage::vfunc_1c): the start of that branch, every tick. Not the read above: it is only reached once a
+# turn of the stylus was counted (PlayerControl::func_020b12ec), so mashing would wait for a rub to start rubbing.
+ov005 0210ee5c at     ph_rub_frozen           =e1d602f4  # ldrsh r0, [r6, #0x24] (its ticks frozen)
 ov000 020b0718 at     ph_freecam_grab_angle =e92d43f8    # PlayerControl::func_ov00_020b0778: a touch beside a thing Link holds: push {r3-r9, lr}
 # Temple of the Ocean King floor checkpoints and the developer warp (frontend/src/ph_temple.cpp, ph_warp.cpp).
 ov000 0208033c instead ph_find_exit             # MapBase::FindExit
@@ -72,6 +82,7 @@ main 020331c0 before  ph_text_clear            # UnkStruct_02032f0c::vfunc_10 (C
 main 020294c4 before  ph_text_clear_area       # NNS_G2dCharCanvasClearArea
 main 020296e0 instead ph_text_draw_char        # NNS_G2dCharCanvasDrawChar
 main 0203e16c before  ph_text_obj_draw         # UnkStruct_0203dae0::Draw
+ov000 020d12c4 instead ph_text_sea_draw =e92d4078  # a message over the sea chart: its bubble and words (left out while they are shown elsewhere): push {r3-r6, lr}
 main 020249dc before  ph_text_oam_flush        # NNS_G2dApplyOamManagerToProxy
 
 # Button actions (frontend/src/ph_pad_hooks.cpp): Link's moves on the buttons, where the game reads the stylus.
@@ -80,12 +91,17 @@ ov000 020b0d74 at      ph_pad_slash             # PlayerControl::func_ov00_020b0
 ov000 020a9480 at      ph_pad_spin              # TouchGesture::Update: strb r1, [r0, #4] (the circle)
 ov000 020aec04 at      ph_pad_roll              # LinkStateRoll::vfunc_20: bl (the stylus asks for a roll)
 ov000 020b7938 at      ph_pad_interact          # PlayerControl::func_ov000_020b7924: strh r1, [r4, #0x62]
+ov000 020b043c instead ph_pad_throw             # PlayerControl::func_ov000_020b049c (is what he carries thrown, and where to?)
+ov000 020b0588 instead ph_pad_put               # PlayerControl::func_ov000_020b05e8 (is it put down, and where?)
+ov000 020ab958 before  ph_pad_release           # LinkStateInteract::func_ov00_020ab9b8 (what he throws leaves his hands: does it go in its place?)
+ov000 020b1364 instead ph_pad_post              # PlayerControl::func_ov00_020b13c4 (on a post: is the stylus held away, to hop down?)
 main  0203a474 at      ph_pad_dialog            # a message: ldrh r1, [r0, #0x34] (its touch)
 ov039 021821e4 before  ph_rub_clash             # GOCT (Bellum on the Ghost Ship's deck): the RUB! clash, each tick
 ov027 021703e0 before  ph_rub_clash             # PRLD (Jolene aboard the ship): the RUB! clash, each tick
 ov035 021816ac before  ph_rub_clash             # RYDM: its RUB! clash, each tick
 ov035 021824c0 before  ph_rub_clash             # RYDM: ...and its other one
 ov031 0217ed3c before  ph_shop_ware             # ActorShopItemBase::vfunc_14: a shop's ware, each frame (shop selector)
+ov014 0213f2d8 before  ph_pad_face              # PlayerLink::func_ov014_0213f37c, after Link's update (locked on: the way he looks)
 ov005 0210b0e4 at      ph_pad_push      =ebfe958b  # LinkStateInteract, a block held: bl PlayerControl::func_020b0778 (arrows)
 ov005 0210b284 at      ph_pad_push_hold =ebfe95f2  # LinkStateInteract, a push step: bl PlayerControl::CheckNotTouching
 ov005 0210bbc8 at      ph_pad_lever     =ebfe92d2  # LinkStateFollow, a pull lever held: bl PlayerControl::func_020b0778 (arrows)
@@ -107,3 +123,16 @@ ov014 0214414c at      ph_keys_screens2_right   # tst r0, #0x11          (the pa
 # loaded, and every message looked up through its record.
 main 020372ac before  ph_bmg_load              # BMGGroups::func_020372f0 (Load: this, BMGFileIndex, heap)
 main 02037214 before  ph_bmg_entry             # BMGFileInfo::func_02037258 (GetEntryINF1: this, message)
+
+# Fast travel (frontend/src/ph_fast_travel.hpp): the Cyclone Slate's object, seen as it updates, and the frog it read
+# from the symbol drawn, about to be stored (r8): the one chosen in the menu while its warp is on, nothing otherwise.
+ov015 0217e5cc before ph_slate_update =e92d4070  # the Slate's update: push {r4-r6, lr}
+ov015 0217ec70 at     ph_slate_frog   =e584801c  # its reading state: str r8, [r4, #0x1c]
+
+# The fog of the north-west sea (frontend/src/ph_fog.hpp): its count of the gates the ship crosses sees the whole way
+# sailed, with Faster sailing and backing up too.
+ov015 0214f954 before ph_fog_before =e92d4ff8    # the count: push {r3-r11, lr}
+ov015 0214f954 after  ph_fog_after
+
+# Linebeck's sailing calls (frontend/src/ph_sea_calls.hpp): "Hard turn to port!" and such, by their number.
+ov015 021859f0 instead ph_sea_call =e92d4038    # push {r3-r5, lr}

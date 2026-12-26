@@ -142,6 +142,21 @@ inline std::vector<ChoiceBox> find_answers(const std::vector<ChoiceBox>& boxes, 
     return a;
 }
 
+// Whether `answers` (find_answers' result) answer a message on the touch screen: a text box nearly as wide as the screen
+// (kMessageWidth) under all of them. For a question the game asks outside its conversations (Spirit Tracks' "Save your
+// progress?", where Link counts as free), told from a menu's labels.
+constexpr float kMessageWidth = 160.0f;
+inline bool answers_a_message(const std::vector<ChoiceBox>& boxes, const std::vector<ChoiceBox>& answers) {
+    if (answers.empty()) return false;
+    for (const ChoiceBox& m : boxes) {
+        if (m.w() < kMessageWidth) continue;
+        bool above = true;
+        for (const ChoiceBox& a : answers) above &= a.cy() < m.y0;
+        if (above) return true;
+    }
+    return false;
+}
+
 // The highlight on answer `b` (DS pixels) as drawn on the touch screen shown at `screen` (`extra`: its wide pixels
 // each side; `moves`: the HUD clusters the widescreen moved, the answer going with its cluster): a light fill and a
 // frame, dark edged as the pointer's ring. Up to kHighlightRects rectangles to fill in order; returns how many.
@@ -188,6 +203,21 @@ inline ChoiceBox message_box(const std::vector<ChoiceBox>& touch_screen) {
     return best;
 }
 
+// A message on the touch screen outside any conversation or cutscene, with Link held still: he holds up what he got (a
+// treasure, a chest's item, one handed over). Nothing else is played there, so A or B turns its page wherever the
+// player's buttons play messages at all, with no pointer needed for it.
+struct HeldMessage {
+    bool message = false;       // a message's box is on the touch screen
+    bool link_free = false;     // Link may walk
+    bool conversation = false;  // a conversation or a cutscene: A has its pages already
+    bool other_screen = false;  // a map, a full-screen page with a back arrow, a menu bar, the flute: played otherwise
+};
+inline bool held_message(const HeldMessage& m) {
+    return m.message && !m.link_free && !m.conversation && !m.other_screen;
+}
+// Its keys for ChoiceSelect::step, which knows A: B is an A there.
+inline uint32_t held_message_keys(uint32_t keys) { return (keys & KeyB) ? (keys & ~uint32_t(KeyB)) | KeyA : keys; }
+
 class ChoiceSelect {
 public:
     static constexpr uint32_t kMove = KeyUp | KeyDown | KeyLeft | KeyRight;
@@ -207,12 +237,13 @@ public:
     // One frame. `answers`: find_choices' result now (empty: none, or the selector not wanted); the player's DS
     // buttons; the stick (-1..1, y down). `message`: a message to turn the page of with A when there are no answers
     // (in a cutscene, where there is no pointer: A taps it, and the game does not also see that A), or none.
+    // `last_first`: new answers start on the last one ("No": a question that may erase a file).
     Out step(const std::vector<ChoiceBox>& answers, uint32_t held, uint32_t pressed, float stick_x = 0,
-             float stick_y = 0, const ChoiceBox* message = nullptr) {
+             float stick_y = 0, const ChoiceBox* message = nullptr, bool last_first = false) {
         Out o;
         if (!answers.empty()) {
             if (answers.size() != answers_.size()) {  // (new answers: the first one, A not yet)
-                index_ = 0, arm_ = kArmFrames;
+                index_ = last_first ? int(answers.size()) - 1 : 0, arm_ = kArmFrames;
                 swallow_ |= held & kKeys;  // (a key already held is not a press here)
             }
             answers_ = answers, lost_ = 0;

@@ -140,7 +140,7 @@ static void test_keys() {
 }
 
 // place() moves it even while it is up, and it stays where it was put: the frontend puts it on Link as an
-// item comes out, however the pointer came up (Fix N) - a draw must not start from where it rested.
+// item comes out, however the pointer came up - a draw must not start from where it rested.
 static void test_place_while_shown() {
     Pointer p;
     Pointer::Input in = idle(true);
@@ -153,7 +153,69 @@ static void test_place_while_shown() {
     CHECK(!t.on && p.x() == 64.0f && p.y() == 50.0f);
 }
 
+// A page to draw or write on: A held draws where the pointer goes and lifts when let go; the A that opened the page leaves
+// no dot, however long it is held; B taps no arrow on a page without one.
+static void test_draw() {
+    Pointer p;
+    Pointer::Input in = idle(true);
+    in.can_summon = false, in.draw = in.no_back = true, in.draw_ready = false;
+    in.held = in.pressed = ntr::KeyA;
+    CHECK(!p.step(in).on && p.shown());
+    in.pressed = 0;
+    for (int i = 0; i < 20; i++) CHECK(!p.step(in).on);
+    in.draw_ready = true;  // (it takes the pen, A still down)
+    for (int i = 0; i < 20; i++) CHECK(!p.step(in).on);
+    in.held = 0;
+    CHECK(!p.step(in).on);
+    p.place(100.0f, 90.0f);
+    in.held = in.pressed = ntr::KeyA;
+    CHECK(p.step(in).on);
+    in.pressed = 0, in.stick_x = 1.0f;
+    int last = 100;
+    for (int i = 0; i < 10; i++) {
+        const Pointer::Touch t = p.step(in);
+        CHECK(t.on && t.x > last && t.x - last <= 6 && t.y == 90);  // (a line, not a dot)
+        last = t.x;
+    }
+    in.held = 0;
+    CHECK(!p.step(in).on && p.x() > float(last));  // (lifted: it moves on without drawing)
+    in.stick_x = 0, in.pressed = in.held = ntr::KeyB;
+    CHECK(!p.step(in).on);
+    in.no_back = false;
+    CHECK(p.step(in).on);
+    // The next page asks for a new press again; a page not drawn on does not.
+    in = idle(true);
+    p.step(in);
+    in.held = ntr::KeyA;
+    CHECK(p.step(in).on);
+    in.draw = true;
+    CHECK(!p.step(in).on);
+}
+
+// Virtual stylus Off: never shown, never touching but for B, which taps the back arrow on a screen that has one.
+static void test_back_only() {
+    Pointer p;
+    Pointer::Input in = idle(false);
+    in.back_only = true, in.can_summon = false, in.held = in.pressed = ntr::KeyA;
+    CHECK(!p.step(in).on && !p.shown());
+    in.held = in.pressed = ntr::KeyB;
+    Pointer::Touch t = p.step(in);
+    CHECK(t.on && t.is_ds && t.x == Pointer::kBackX && t.y == Pointer::kBackY && !p.shown());
+    in.pressed = 0;
+    int taps = 1;
+    for (int i = 0; i < 10; i++) taps += p.step(in).on;
+    CHECK(taps == Pointer::kBackFrames);
+    in.pressed = ntr::KeyB;
+    p.step(in);
+    in.back_only = false, in.pressed = 0;
+    CHECK(!p.step(in).on);  // (the screen gone: the tap ends with it)
+    in.pressed = ntr::KeyB;
+    CHECK(!p.step(in).on);  // (in play)
+}
+
 int main() {
+    test_back_only();
+    test_draw();
     test_place_while_shown();
     test_summon_idle();
     test_summon_b();

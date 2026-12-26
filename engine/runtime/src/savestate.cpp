@@ -10,11 +10,18 @@
 // on the interpreter (it is in the middle of a function) until the functions on its stack return; every call it
 // makes meanwhile runs recompiled, so in practice only the few instructions between calls are interpreted.
 #include <cstring>
+#include <memory>
 
 #include "NDSCart.h"
 #include "Savestate.h"
+#include "arm7core.hpp"
+#include "context_search.hpp"
+#include "gx_hook.hpp"
 #include "ntr/nitro.h"
 #include "runtime_internal.hpp"
+#include "sched_owner.hpp"
+#include "sched_shadow.hpp"
+#include "spi_shadow.hpp"
 
 namespace ntr {
 
@@ -23,7 +30,7 @@ namespace {
 constexpr u32 kStateMagic = 0x5354524Eu;  // "NTRS"
 constexpr u32 kStateVersion = 2;         // 2: melonDS's part packed (1: as it is)
 constexpr u32 kStateVersionMarked = 3;   // 3: as 2, then a word of marks (kStateSandbox...); only for a state with marks
-constexpr u32 kCtxPcPlus4 = 0x40;         // OSContext: the PC + 4 (nitro.cpp)
+constexpr u32 kCtxPcPlus4 = kOsContextPcPlus4;  // OSContext: the PC + 4 (nitro.cpp)
 constexpr int kSaveGiveUpFrames = 300;     // about five seconds without a moment to take the state
 
 struct Writer {
@@ -126,19 +133,9 @@ void RuntimeImpl::request_load_state(std::vector<uint8_t> state) {
     load_requested_ = true;
 }
 
-// The OSContext whose PC slot holds `token` (+ 4): the one word in main RAM with that value, else 0 (none, or more
-// than one: not sure which).
+// The OSContext whose PC slot holds `token` (+ 4), else 0 (none, or more than one: not sure which).
 u32 RuntimeImpl::find_token_context(u32 token) {
-    const u32 want = token + 4;
-    const u32* ram = reinterpret_cast<const u32*>(nds->MainRAM);
-    const size_t words = (size_t(nds->MainRAMMask) + 1) / 4;
-    u32 found = 0;
-    for (size_t i = 0; i < words; i++) {
-        if (ram[i] != want) continue;
-        if (found) return 0;
-        found = 0x02000000u + u32(i * 4) - kCtxPcPlus4;
-    }
-    return found;
+    return find_os_context(reinterpret_cast<const u32*>(nds->MainRAM), (size_t(nds->MainRAMMask) + 1) / 4, token + 4);
 }
 
 // OS_SaveContext: the thread's state is all in its OSContext, the real PC being `lr`.
@@ -191,12 +188,17 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
         if (!found) return;
     }
 
+    if (arm7_ && !arm7_->begin_save()) return;  // (recompiled, it can be saved only while idle, which it mostly is)
+
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (sched_owner_) sched_owner_->push_mirror();
     nds->ARM9Timestamp = u64(cpu.cycles);
     if (gx_) gx_->settle();  // (not a blended scene's polygon list)
-    melonDS::Savestate st(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for all of it)
-    if (!nds->DoSavestate(&st) || st.Error) {
+    const auto st = std::make_shared<melonDS::Savestate>(24u << 20);  // (melonDS keeps 16 MB of main RAM: room for it all)
+    const bool saved = nds->DoSavestate(st.get()) && !st->Error;
+    if (arm7_) arm7_->end_save();
+    if (!saved) {
         log("state: melonDS could not save its state\n");
         host.on_state_saved({});
         return;
@@ -218,18 +220,43 @@ void RuntimeImpl::try_save_state(u32 next_ctx) {
     w.u32v(next_ctx);
     w.u32v(u32(fixups.size()));
     for (const Fixup& x : fixups) w.u32v(x.ctx), w.u32v(x.slot);
+    // The textures a scene still uses in slots whose memory was taken away (gx_hook.hpp, FfccTexKept). After the rest: a
+    // build that does not know them reads the state all the same.
+    std::vector<u8> kept;
+    u32 kept_slots = 0;
+    for (u32 i = 0; i < 4; i++) {
+        if (nds->GPU.VRAMMap_Texture[i] || !melonDS::FfccTexKeptOn[i]) continue;
+        kept_slots |= 1u << i;
+        kept.insert(kept.end(), melonDS::FfccTexKept[i], melonDS::FfccTexKept[i] + sizeof melonDS::FfccTexKept[i]);
+    }
 
-    std::vector<u8> out;
-    Writer o{out};
-    o.u32v(kStateMagic);
-    o.u32v(state_flags_ ? kStateVersionMarked : kStateVersion);  // (no marks: the format other builds read)
-    o.u32v(cart_id());
-    o.u32v(u32(rt.size()));
-    const std::vector<u8> melon = pack(static_cast<const u8*>(st.Buffer()), st.Length());
-    o.u32v(u32(melon.size()));
-    if (state_flags_) o.u32v(state_flags_);
-    out.insert(out.end(), rt.begin(), rt.end());
-    out.insert(out.end(), melon.begin(), melon.end());
+    // (all by value: it may run on another thread, later)
+    auto file = [st, rt = std::move(rt), kept = std::move(kept), kept_slots, flags = state_flags_, id = cart_id()]() mutable {
+        if (kept_slots) {
+            Writer k{rt};
+            const std::vector<u8> packed = pack(kept.data(), kept.size());
+            k.u32v(kept_slots), k.u32v(u32(packed.size()));
+            rt.insert(rt.end(), packed.begin(), packed.end());
+            kept_slots = 0;  // (asked twice, it is there already)
+        }
+        std::vector<u8> out;
+        Writer o{out};
+        o.u32v(kStateMagic);
+        o.u32v(flags ? kStateVersionMarked : kStateVersion);  // (no marks: the format other builds read)
+        o.u32v(id);
+        o.u32v(u32(rt.size()));
+        const std::vector<u8> melon = pack(static_cast<const u8*>(st->Buffer()), st->Length());
+        o.u32v(u32(melon.size()));
+        if (flags) o.u32v(flags);
+        out.insert(out.end(), rt.begin(), rt.end());
+        out.insert(out.end(), melon.begin(), melon.end());
+        return out;
+    };
+    if (host.pack_state_later()) {
+        log("state: taken at frame %llu (%zu threads parked)\n", (unsigned long long)frames_, fixups.size());
+        return host.on_state_taken(std::move(file));
+    }
+    std::vector<u8> out = file();
     log("state: saved at frame %llu (%zu threads parked, %zu KB)\n", (unsigned long long)frames_, fixups.size(),
         out.size() / 1024);
     host.on_state_saved(std::move(out));
@@ -290,6 +317,7 @@ bool RuntimeImpl::load_state_now(std::string& error) {
         return error = "melonDS could not load the save state", false;
     }
     loading_state = false;
+    if (arm7_) arm7_->reset_for_load();
 
     for (u32& v : cpu.r) v = r.u32v();
     cpu.n = r.u32v(), cpu.z = r.u32v(), cpu.c = r.u32v(), cpu.v = r.u32v(), cpu.q = r.u32v(), cpu.cpsr_ctrl = r.u32v();
@@ -310,6 +338,20 @@ bool RuntimeImpl::load_state_now(std::string& error) {
         fixups.emplace_back(ctx, r.u32v());
     }
     if (!r.ok) fatal("save state: the runtime's part is cut short (the console was loaded already)");
+    std::memset(melonDS::FfccTexKeptOn, 0, sizeof melonDS::FfccTexKeptOn);
+    if (r.at < r.n) {
+        const u32 slots = r.u32v(), len = r.u32v();
+        std::vector<u8> kept;
+        size_t at = 0;
+        if (r.ok && len <= r.n - r.at && unpack(r.p + r.at, len, kept))
+            for (u32 i = 0; i < 4; i++) {
+                constexpr size_t n = sizeof melonDS::FfccTexKept[0];
+                if (!(slots & (1u << i)) || at + n > kept.size()) continue;
+                std::memcpy(melonDS::FfccTexKept[i], kept.data() + at, n);
+                melonDS::FfccTexKeptOn[i] = true;
+                at += n;
+            }
+    }
 
     // melonDS's clock is in the state's ARM9 speed: convert it to the one in use.
     nds->ARM9ClockShift = shift;
@@ -332,13 +374,19 @@ bool RuntimeImpl::load_state_now(std::string& error) {
     fibers_.push_back({fiber_create(1u << 20, &RuntimeImpl::boot_main, this), 0, true, false});
 
     // The renderer starts afresh from the loaded VRAM and 3D state; the input latch too.
-    video_applied_ = false;
-    apply_video(video_);
+    restart_video();
     latch_ = InputLatch{};
     keys_read_ = false;
     frames_unread_ = 0;
     save_requested_ = false;
     save_wait_frames_ = 0;
+    if (melonDS::SchedEvent& rtc = nds->sched_list()[Sched::kEventRtc];
+        Sched::restart_rtc(nds->ARM7Timestamp, rtc.Timestamp, rtc.FuncID, rtc.Param, *nds->sched_mask()))
+        log("state: its clock had stopped (saved by an older build after a sleep): started again\n");
+    if (sched_owner_) sched_owner_->pull_mirror();
+    if (sched_shadow_) sched_shadow_->seed(nds->sched_list(), *nds->sched_mask());
+    if (spi_native_) spi_native_->sync_from_nds();
+    if (spi_shadow_) spi_shadow_->sync_from_nds(nds.get());
     log("state: loaded (%u threads to resume)\n", count);
     return true;
 }
@@ -386,10 +434,7 @@ void RuntimeImpl::interpret_resume(u32 pc) {
             dump_state();
             fatal("resumed thread left guest code at %08x (cpsr %08x), resumed at %08x", at, arm.CPSR, pc);
         }
-        const u64 saved_target = nds->ARM9Target;
-        nds->ARM9Target = nds->ARM9Timestamp + 1;
-        arm.Execute<melonDS::CPUExecuteMode::Interpreter>();
-        nds->ARM9Target = saved_target;
+        nds->step_arm9();
         interp_steps_++;
         if (arm.Halted) fatal("resumed thread halted the CPU at %08x", at);
         const u32 next = pc_of() | ((arm.CPSR >> 5) & 1);

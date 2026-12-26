@@ -167,6 +167,20 @@ void lines() {
     CHECK(ntr::find_answers({kQuestion, kGood, kYeah}, {}, 0, true).size() == 2);
 }
 
+// A question outside a conversation (Spirit Tracks's "Save your progress?"): the answers over a message's wide box
+// are its answers; a menu's labels, with no such box or one that is not under them, are not.
+void outside_conversation() {
+    const ChoiceBox message{16, 147, 240, 187}, yes{145, 98, 199, 119}, no{145, 125, 199, 146};
+    const std::vector<ChoiceBox> both = ntr::find_answers({message, yes, no}, {}, 0, true);
+    CHECK(both.size() == 2);
+    CHECK(ntr::answers_a_message({message, yes, no}, both));
+    CHECK(!ntr::answers_a_message({message, yes, no}, {}));          // (a message alone: "Saving...")
+    CHECK(!ntr::answers_a_message({yes, no}, both));                 // labels alone
+    CHECK(!ntr::answers_a_message({{100, 147, 200, 187}, yes, no}, both));  // over a narrow box
+    CHECK(!ntr::answers_a_message({{16, 4, 240, 24}, yes, no}, both));      // under a title
+    CHECK(!ntr::answers_a_message({{16, 110, 240, 130}, yes, no}, both));   // beside one, not all above it
+}
+
 // A cutscene's message, no answers: A taps it (the game not seeing that A), the D-pad stays the game's.
 void message() {
     ChoiceSelect c;
@@ -191,6 +205,33 @@ void message() {
     // No message: A is the game's.
     ChoiceSelect e;
     CHECK(e.step({}, ntr::KeyA, ntr::KeyA).keys == 0);
+}
+
+// A treasure held up, in no conversation: A and B both turn its page, with no pointer.
+void item_message() {
+    ntr::HeldMessage h;
+    h.message = true;
+    CHECK(ntr::held_message(h));
+    h.link_free = true;  // (a sign's or a label's box while Link walks: not one)
+    CHECK(!ntr::held_message(h));
+    h.link_free = false, h.conversation = true;
+    CHECK(!ntr::held_message(h));
+    h.conversation = false, h.other_screen = true;  // (the Collection's letters, a map, the menu bar)
+    CHECK(!ntr::held_message(h));
+    CHECK(!ntr::held_message({}));
+    CHECK(ntr::held_message_keys(ntr::KeyB | ntr::KeyUp) == (ntr::KeyA | ntr::KeyUp));
+    CHECK(ntr::held_message_keys(ntr::KeyA) == ntr::KeyA && ntr::held_message_keys(0) == 0);
+    const ChoiceBox m = ntr::message_box({kQuestion});
+    for (const uint32_t key : {uint32_t(ntr::KeyA), uint32_t(ntr::KeyB)}) {
+        ChoiceSelect c;
+        const uint32_t k = ntr::held_message_keys(key);
+        const ChoiceSelect::Out o = c.step({}, k, k, 0, 0, &m);  // (at once, nothing pushed first)
+        CHECK(o.touch && o.x == 128 && o.y == 156);
+        for (int i = 1; i < ChoiceSelect::kTapFrames; i++) CHECK(c.step({}, k, 0, 0, 0, &m).touch);
+        CHECK(!c.step({}, k, 0, 0, 0, &m).touch);  // (held: one page)
+        c.step({}, 0, 0, 0, 0, &m);
+        CHECK(c.step({}, k, k, 0, 0, &m).touch);  // (the next page)
+    }
 }
 
 // A conversation that stays open while the player taps around (a shop): the games pass no message while the pointer is
@@ -218,12 +259,27 @@ void pointer_in_conversation() {
     o = e.step(answers(), ntr::KeyA, ntr::KeyA, 0, 0, nullptr);
     CHECK(o.active && (o.keys & ntr::KeyA));
 }
+// A question that may erase a file: it starts on the last answer ("No"), and Up still reaches the first.
+void starts_on_the_last() {
+    ChoiceSelect c;
+    const int last = int(answers().size()) - 1;
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);
+    CHECK(last > 0 && c.index() == last);
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);  // (still up: it stays where the player has it)
+    c.step(answers(), ntr::KeyUp, ntr::KeyUp, 0, 0, nullptr, true);
+    CHECK(c.index() == last - 1);
+    c.step(answers(), 0, 0, 0, 0, nullptr, true);
+    CHECK(c.index() == last - 1);
+}
 }  // namespace
 
 int main() {
+    starts_on_the_last();
     message();
+    item_message();
     pointer_in_conversation();
     lines();
+    outside_conversation();
     find();
     select_and_tap();
     stick();

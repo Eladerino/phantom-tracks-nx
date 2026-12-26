@@ -6,9 +6,11 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <vector>
 
 #include "hd_text.hpp"
+#include "ntr/runtime.hpp"
 #include "obj_rect.hpp"
 
 struct NtrCpu;
@@ -27,9 +29,13 @@ using ntr::HdGlyph;
 
 // Which release the game is (its variables are elsewhere in each): before it runs.
 void set_text_release(bool europe);
-void set_hd_text_enabled(bool enabled);
+// HD text itself, and Top text on touch: the second only records the letters the DS drew, for the subtitles, and
+// never takes the DS's own letters away (with HD text off a speech bubble keeps them, subtitles or not).
+void set_hd_text_enabled(bool enabled, bool subtitles = false);
 // Enabled, and not paused.
 bool hd_text_enabled();
+// Top text on touch is recording (and not paused): the top screen's words can be shown as subtitles.
+bool subtitles_recorded();
 // The game draws its own letters for now, whatever the setting (a shop in the Single layout, whose page shows the game's
 // own message box).
 void set_hd_text_paused(bool paused);
@@ -41,6 +47,12 @@ const stbtt_fontinfo* hd_font_info();
 // Clear tracked canvases and visible draw lists (call after loading a save state).
 void hd_text_reset();
 
+// The text recorded in the tracked canvases, for a save state: with HD text on the game never draws it into the DS's
+// memory, so a state alone would bring its boxes back empty. hd_text_restore() puts back what hd_text_save() gave
+// (after hd_text_reset); false if the data is not from this build's format.
+std::vector<uint8_t> hd_text_save();
+bool hd_text_restore(const std::vector<uint8_t>& data);
+
 // Two-screen 3D (main.cpp): engine A draws on both screens on alternate frames and each screen shows its last picture
 // from engine A; engine B's text (a copy of that frame) is then not shown, each screen keeps engine A's.
 void set_dual_screen_3d(bool on);
@@ -51,6 +63,13 @@ struct TextBox {
     float x0, y0, x1, y1;
 };
 void text_boxes(int layer, std::vector<TextBox>& out);
+// The top screen's speech bubble (its sprites, obj_rect.hpp) while HD text or Top text on touch is on: false when none.
+bool top_speech_bubble(TextBox& out);
+// A message over the sea chart left out of the game's own picture of the top screen (its bubble, words and arrow), while
+// its words are shown elsewhere: the DS draws no sprite under a see-through one, so the bubble took the ship, the
+// harbours and the player's marks off the chart. Its words are still in hd_text_draw_list and text_boxes.
+void set_message_left_out(bool on);
+bool message_left_out();  // there is one now, and it is
 // The lines of text in those boxes this frame (each: its characters' extent, DS pixels), HD text on or off: the
 // choice selector finds answers written as lines of one box (choice_select.hpp).
 void text_lines(int layer, std::vector<TextBox>& out);
@@ -59,6 +78,11 @@ void text_lines(int layer, std::vector<TextBox>& out);
 // set_touch_objs(true) (a controller and the setting on). `seq`: the snapshot's number, new with each flush.
 void set_touch_objs(bool on);
 void touch_objs(int layer, std::vector<ntr::ObjRect>& out, uint32_t& seq);
+
+// At each frame's end, before it is drawn: shows the words that belong to this picture, and works out the next one's from the
+// sprites that are in place for it, less what other sprites cover (hd_cover.hpp). `video16`: Runtime::video16.
+// `a_on_top`: engine A is on the top screen in this picture.
+void hd_text_frame(const std::function<uint16_t(uint32_t)>& video16, const ntr::Frame& frame, bool a_on_top);
 
 // Copy the glyphs currently visible on `layer` (0 = top screen, 1 = bottom screen).
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out);
@@ -72,5 +96,6 @@ void ph_text_clear(NtrCpu* c);
 void ph_text_clear_area(NtrCpu* c);
 int ph_text_draw_char(NtrCpu* c);
 void ph_text_obj_draw(NtrCpu* c);
+int ph_text_sea_draw(NtrCpu* c);
 void ph_text_oam_flush(NtrCpu* c);
 }

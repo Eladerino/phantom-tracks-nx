@@ -1,4 +1,6 @@
 // TouchSeq (frontend/src/touch_seq.hpp): taps and drags played out frame by frame, first in the touch chain.
+#include <algorithm>
+#include <cmath>
 #include <cstdio>
 #include <vector>
 
@@ -133,6 +135,31 @@ void test_from_ds_inverts_to_ds() {
     }
 }
 
+// The pointer's mark (aim_hud.cpp) at every edge and corner of the touch screen, 4:3 to 21:9, in any place in the
+// window: all of it is on the picture, it is not moved where it already is, and the touch point is not changed.
+void test_keep_inside() {
+    for (const int extra : {0, 26, 43, 96}) {
+        for (const ntr::Rect r : {ntr::Rect{0, 0, 256.0f + 2 * extra, 192}, ntr::Rect{140, 31.5f, (256.0f + 2 * extra) * 5.6f, 192 * 5.6f}}) {
+            const float reach = 6.0f * std::max(1.0f, r.h / 192.0f);
+            for (const float dx : {float(-extra), 0.0f, 128.0f, 255.0f, 255.0f + extra}) {
+                for (const float dy : {0.0f, 96.0f, 191.0f}) {
+                    float px = 0, py = 0;
+                    ntr::from_ds(r, extra, dx, dy, px, py);
+                    float cx = px, cy = py;
+                    ntr::keep_inside(r, reach, cx, cy);
+                    CHECK(cx - reach >= r.x - 0.01f && cx + reach <= r.x + r.w + 0.01f);
+                    CHECK(cy - reach >= r.y - 0.01f && cy + reach <= r.y + r.h + 0.01f);
+                    CHECK(std::abs(cx - px) <= reach + 0.01f && std::abs(cy - py) <= reach + 0.01f);  // (still over the touch)
+                    if (dx == 128.0f && dy == 96.0f) CHECK(cx == px && cy == py);
+                }
+            }
+        }
+    }
+    float x = 3, y = 3;  // (a picture smaller than the mark: left alone)
+    ntr::keep_inside(ntr::Rect{0, 0, 5, 5}, 6, x, y);
+    CHECK(x == 3 && y == 3);
+}
+
 }  // namespace
 
 int main() {
@@ -143,6 +170,7 @@ int main() {
     test_refused_steps();
     test_drag_not_broken_by_live_touch();
     test_from_ds_inverts_to_ds();
+    test_keep_inside();
     if (failures) std::fprintf(stderr, "%d failure(s)\n", failures);
     else std::printf("touch seq: all checks passed\n");
     return failures ? 1 : 0;

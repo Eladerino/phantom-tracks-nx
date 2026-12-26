@@ -82,6 +82,9 @@ final class MenuRows {
     static {
         // ---- GAME
         add("game.resume", GAME, "PLAY", "Resume", ACTION, "Back to the game. Nothing is changed.");
+        add("game.lid", GAME, "", "Close the DS", ACTION,
+                "Back to the game with the DS shut for a moment and opened again, which some puzzles need. The Lid "
+                        + "button on the touch screen does the same.");
         add("game.report", GAME, "", "Report a bug", ACTION,
                 "Writes a report with the log and shares it, so you can say what went wrong.");
         add("game.quit", GAME, "", "Quit the game", ACTION,
@@ -89,24 +92,46 @@ final class MenuRows {
         add("game.language", GAME, MAIN, "GAME", "Language", CHOICE,
                 "The language the game speaks. Auto follows your phone. The game reads it as it starts, so it applies "
                         + "the next time you start from the title screen (not Continue).", false, BOTH_GAMES, "RESTART");
-        add("game.lid", GAME, "", "Close and open the DS lid", ACTION,
-                "Back to the game with the DS shut for a moment and opened again, which puts it to sleep and wakes "
-                        + "it. The Lid button on the touch screen does the same.");
+        add("game.autosave", GAME, MAIN, "", "Autosave", CHOICE,
+                "Keeps a state by itself after this much play. The last three are in States, apart from your slots and "
+                        + "the game's own saves.", false, BOTH_GAMES, "");
+        add("game.clock", GAME, MAIN, "", "DS clock", STEPPER,
+                "The DS's clock (used by time-of-day events): Real follows your phone's clock, or Left and Right "
+                        + "choose an hour (00:00-23:00).", false, BOTH_GAMES, "");
         add("game.menu_pause", GAME, MAIN, "", "Pause in this menu", TOGGLE,
                 "The game waits while this menu is open. Off: it keeps running behind the menu, so a change shows "
                         + "live (the game still gets no buttons).", false, BOTH_GAMES, "");
+        add("game.master_volume", GAME, "AUDIO", "Master volume", CHOICE,
+                "Overall game audio level (0% mutes sound; 100% is the DS's own level).");
         add("ship.controls", GAME, MAIN, "SHIP", "Ship controller controls", TOGGLE,
                 "At sea the buttons under Ship buttons (Controls, Gamepad buttons) go and stop, jump, fire the cannon "
-                        + "and open the sea chart; the triggers go and stop too, the right stick looks around. On the "
+                        + "and open the sea chart; the triggers go and stop too, the left stick moves the crosshair, the "
+                        + "right stick looks around. On the "
                         + "touch screen the ship is the game's own. On foot nothing changes.", false, PH, "");
         add("ship.sail_speed", GAME, MAIN, "", "Sailing speed", CHOICE,
                 "How fast the ship sails: 1.5 or 2 times its own speed (USA release; normal speed on a Europe ROM).",
                 false, PH, "");
-        add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE, "Which way the camera turns at sea.", false, PH,
-                "");
+        add("ship.sea_camera", GAME, MAIN, "", "Sea camera", CHOICE,
+                "Which way the camera turns at sea. (The field's Free camera is under Controls.)", false, PH, "");
+        add("ship.fishing_assist", GAME, MAIN, "", "Fishing assist", TOGGLE,
+                "With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. "
+                        + "You set the hook.", false, PH, "");
+        add("fight.auto_hourglass", GAME, MAIN, "", "Auto hourglass", TOGGLE,
+                "In the last fights, with the Phantom Sphere ready: LT on a controller (a quick tap, with Lock-on) or a tap on its icon stops "
+                        + "time, the hourglass drawn for you.", false, PH, "");
+        add("goron.direct", GAME, MAIN, "", "Gongoron on buttons", TOGGLE,
+                "Where Gongoron is with you: a tap of LT (R on a keyboard) swaps with him, and B rolls him at an enemy. "
+                        + "No tap on his portrait needed.", false, PH, "");
+        add("ship.free_sailing", GAME, MAIN, "", "Free sailing", TOGGLE,
+                "Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (USA "
+                        + "release; classic route mode on a Europe ROM).", false, PH, "");
+        add("ship.sailing_calls", GAME, MAIN, "", "Linebeck's sailing calls", TOGGLE,
+                "\"Hard turn to port!\" and such while you steer. The story, warnings and hits are always heard. "
+                        + "Always on without Free sailing.", false, PH, "");
         add("train.controls", GAME, MAIN, "TRAIN", "Train button controls", TOGGLE,
                 "On the train the buttons under Train buttons (Controls, Gamepad buttons) move the lever, slide the "
-                        + "rail switch and pull the whistle; the triggers change gear too, the right stick looks around.",
+                        + "rail switch, pull the whistle, fire the cannon and open the rail map; the triggers change gear "
+                        + "too, the left stick moves the crosshair, the right stick looks around.",
                 false, ST, "");
         add("train.detent", GAME, MAIN, "", "Stop before reverse", TOGGLE,
                 "Pulling the lever back stops the train at Stop first; one more press a moment later goes into "
@@ -114,26 +139,29 @@ final class MenuRows {
         add("train.queue", GAME, MAIN, "", "Choose switch ahead", TOGGLE,
                 "Left or Right before a fork picks its branch: the switch is slid when it comes up (USA release; "
                         + "elsewhere at once).", false, ST, "");
-        add("flute.duet", GAME, MAIN, "SPIRIT FLUTE", "Auto Duet", TOGGLE,
-                "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
-                        + "the same switch.", false, ST, "");
+        add("flute.song", GAME, MAIN, "SPIRIT FLUTE", "Play a song", STEPPER,
+                "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
+                "");
         add("flute.blow", GAME, MAIN, "", "Auto Blow", TOGGLE,
                 "While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop.", false, ST,
                 "");
-        add("flute.song", GAME, MAIN, "", "Play a song", STEPPER,
-                "The arrows only pick a song; Play (or A) plays it and closes the menu. Only while the flute is out.", false, ST,
-                "");
-        add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda", CHOICE,
-                "The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move hands "
-                        + "her the stick. A tap turns the view; held, it calls her.", false, ST, "");
+        add("flute.duet", GAME, MAIN, "", "Auto Duet", TOGGLE,
+                "In a duet with a Lokomo, the Spirit Flute plays your part by itself. The flute's song drawer has "
+                        + "the same switch.", false, ST, "");
+        add("zelda.move", GAME, MAIN, "PHANTOM ZELDA", "Phantom Zelda controls", CHOICE,
+                "The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move hands "
+                        + "her the stick with a tap. In Drawn path a tap turns the view; held, it calls her. Direct swaps to her with "
+                        + "a tap, with every order on buttons, keys or the mouse.", false, ST, "");
 
         // ---- DISPLAY
         add("display.screen", DISPLAY, "SCREENS", "Screen", CHOICE,
-                "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, or "
-                        + "Single: both made into one picture, scene by scene. L3 swaps them while you play; holding L3 shows or hides the minimap.");
+                "Which DS screen fills the display: the touch screen, the top screen, both, one over the other, "
+                        + "Single: both made into one picture, or Auto: chosen dynamically from what the game shows. "
+                        + "L3 swaps them while you play; holding L3 shows or hides the minimap.");
         add("display.two_screen", DISPLAY, "", "Two-screen scenes", CHOICE,
                 "A boss fight on both screens: as the Screen setting shows it, or as one wide picture from one camera, "
-                        + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).");
+                        + "the HUD at its edges, whatever the Screen setting but Both (needs OpenGL). Single has its own "
+                        + "choice, for every scene on both screens.");
         add("display.portrait", DISPLAY, MAIN, "", "Portrait", TOGGLE,
                 "Hold the phone upright: both screens stacked, like a DS held open, the controls under them (also the "
                         + "⟳ button).", true, BOTH_GAMES, "PHONE");
@@ -143,20 +171,18 @@ final class MenuRows {
         add("display.second_shows", DISPLAY, MAIN, "", "Second display shows", CHOICE,
                 "AYN Thor: Touch screen (its lower screen is Android's second display; touching it works). Devices "
                         + "whose lower screen is the main one, or a TV: Top screen.", true, BOTH_GAMES, "PHONE");
-        add("display.picture", DISPLAY, "PICTURE", "Picture", CHOICE,
+        add("display.picture", DISPLAY, "PICTURE", "Pixel scaling", CHOICE,
                 "Sharp keeps the DS's pixels square; Smooth blends them as they are scaled up.");
         add("display.hd_text", DISPLAY, "", "HD text", TOGGLE,
                 "The game's dialogue drawn as sharp, smooth text at your screen's resolution.");
-        add("display.subtitles", DISPLAY, "", "Top text on touch", TOGGLE,
+        add("display.subtitles", DISPLAY, "", "Subtitles (top screen text)", TOGGLE,
                 "While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.");
-        add("display.action_prompt", DISPLAY, MAIN, "", "Action prompt", TOGGLE,
-                "Speak, Read, Lift or Open over what is in front of Link, as A would do it.", false, BOTH_GAMES, "");
-        add("display.prompt_style", DISPLAY, MAIN, "", "Prompt style", CHOICE,
-                "How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined "
-                        + "words alone.", false, BOTH_GAMES, "");
         add("display.minimap", DISPLAY, "MINIMAP", "Minimap", TOGGLE,
                 "The screen not shown, small in a corner: drag it to move it, pinch it to size it, tap it to swap the "
                         + "screens.");
+        add("display.minimap_hints", DISPLAY, "", "Minimap hints", TOGGLE,
+                "In Single, the Map and Hide buttons shown beside the minimap. Off hides them; tapping the minimap itself "
+                        + "still works.");
         add("display.fps", DISPLAY, "COUNTER", "FPS counter", TOGGLE,
                 "The game's frames a second. Drag it anywhere on the screen.");
 
@@ -177,7 +203,10 @@ final class MenuRows {
                 "Smoother 3D motion: each new 3D scene is blended with the one before, so the game's 30 fps 3D moves "
                         + "faster. Off: as the game draws it. One frame more lag, and more work: on phones already "
                         + "below 60 fps it can slow the game.", false, BOTH_GAMES, "");
-        add("graphics.wide", GRAPHICS, "", "Widescreen", CHOICE,
+        add("graphics.smooth_cuts", GRAPHICS, MAIN, "", "Camera cuts", CHOICE,
+                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
+                        + "the game draws it.", false, BOTH_GAMES, "");
+        add("graphics.wide", GRAPHICS, "SHAPE", "Widescreen", CHOICE,
                 "Shows more of the world at the sides (OpenGL). A change starts the game again where you "
                         + "are.");
         add("graphics.cinema_bars", GRAPHICS, MAIN, "CINEMA", "Cinema bars", CHOICE,
@@ -186,44 +215,72 @@ final class MenuRows {
         add("graphics.cinema_dof", GRAPHICS, MAIN, "", "Depth of field", CHOICE,
                 "Blurs the 3D scene away from the middle of the picture, leaving dialogue text and the HUD sharp.",
                 false, BOTH_GAMES, "");
+        add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
+                "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
+                        + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "
+                        + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
+        add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
+                "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
 
         // ---- CONTROLS
-        add("controls.mode", CONTROLS, "PLAY", "Controls", CHOICE,
-                "Auto: a controller in use brings the pointer for menus and hides the on-screen buttons; a touch "
-                        + "brings them back. Controller and Touch keep one way.");
+        add("controls.mode", CONTROLS, "INPUT", "Input mode", CHOICE,
+                "Auto is right for keyboard, controller and touch: a controller in use hides the on-screen buttons, a "
+                        + "touch brings them back. Controller always shows the pointer. Touch turns off the pointer, "
+                        + "item aiming, and playing choices, shops, menu bars and blocks with buttons.");
         add("controls.pad_play", CONTROLS, "", "Button actions", TOGGLE, "");
-        add("controls.button_text", CONTROLS, "", "Button names in text", TOGGLE,
-                "With Button actions, the game's instructions for the stylus name the buttons that do it instead.");
-        add("controls.button_icons", CONTROLS, "", "Button icons", TOGGLE,
-                "Buttons as icons, by the controller in use (Xbox, PlayStation or Nintendo) or the buttons on the "
-                        + "screen: in the game's text with Button names in text, and the action prompt. Off: their "
-                        + "names.");
+        add("controls.lock_on", CONTROLS, MAIN, "", "Lock-on", TOGGLE,
+                "LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a controller, "
+                        + "with Button actions on. LT set as a DS button stays that button.", false, PH, "");
         add("controls.stick", CONTROLS, "", "Left stick", CHOICE,
                 "Analog: Link walks the way you push it, running at the rim (the on-screen pad too, like the 3DS's "
                         + "circle pad). D-pad: the stick is the D-pad.");
         add("controls.pointer_speed", CONTROLS, "", "Pointer speed", CHOICE,
                 "How fast the right stick and the D-pad move the controller's pointer.");
+        add("controls.virtual_stylus", CONTROLS, "", "Virtual stylus", CHOICE,
+                "When a controller brings up its pointer on the touch screen. Fallback: only where the buttons cannot do "
+                        + "it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: never. Touch "
+                        + "and mouse stay the stylus.");
         add("controls.choice_select", CONTROLS, "", "Choices with D-pad", TOGGLE,
                 "In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.");
+        add("controls.start_hold", CONTROLS, "", "Hold Start for menu", TOGGLE,
+                "Holding Start for 1.5 seconds opens this menu; a short press is Start as ever.");
+        add("controls.adventure_menu", CONTROLS, MAIN, "", "Adventure menu", TOGGLE,
+                "The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                        + "chart/rail map and save (USA release).", false, BOTH_GAMES, "");
         add("controls.free_camera", CONTROLS, MAIN, "", "Free camera", TOGGLE,
-                "On land, the right stick turns the camera around Link (USA release).", false, PH, "");
+                "On foot, the right stick turns the camera around Link (a little in temples; USA release).", false,
+                BOTH_GAMES, "");
         add("controls.rumble", CONTROLS, MAIN, "", "Rumble", TOGGLE, "The controller rumbles when Link is hurt.",
                 false, PH, "");
+        add("controls.button_text", CONTROLS, "LABELS", "Button names in text", TOGGLE,
+                "With Button actions, the game's instructions for the stylus name the buttons that do it instead.");
+        add("controls.button_icons", CONTROLS, "", "Button icons", TOGGLE,
+                "Buttons as icons, by the controller in use (Xbox, PlayStation or Nintendo) or the buttons on the "
+                        + "screen: in the game's text with Button names in text, and the action prompt. Off: their "
+                        + "names.");
+        add("display.action_prompt", CONTROLS, MAIN, "", "Action prompt", TOGGLE,
+                "Speak, Read, Lift or Open over what is in front of Link, as A would do it.", false, BOTH_GAMES, "");
+        add("display.prompt_style", CONTROLS, MAIN, "", "Prompt style", CHOICE,
+                "How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined "
+                        + "words alone.", false, BOTH_GAMES, "");
         add("controls.aim_mode", CONTROLS, "ITEMS", "Item aiming", CHOICE,
                 "Item-aware: an item held ready (L or R) is aimed its own way: the right stick aims, RT or A uses it, "
                         + "LT is its quick action, B cancels. Classic pointer: the pointer, as on the game's screens.");
         add("controls.aim_speed", CONTROLS, "", "Aim speed", CHOICE,
                 "How fast the stick draws a path or moves the reticle while aiming an item.");
-        add("controls.item_hold", CONTROLS, "", "Item hold", CHOICE,
+        add("controls.item_hold", CONTROLS, "", "Item ready (L / R)", CHOICE,
                 "Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.");
+        add("controls.quick_cycle", CONTROLS, "", "D-pad quick-cycle", TOGGLE,
+                "On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.");
         add("controls.pad_layout", CONTROLS, "BUTTONS", "Gamepad layout", CHOICE,
                 "Nintendo: the right face button is the DS's A (by position). Xbox: the button labeled A is the DS's "
                         + "A. Custom: your own, from Gamepad buttons.");
         add("controls.pad_page", CONTROLS, "", "Gamepad buttons", PAGE,
-                "Change which controller button is each DS button, and the vehicle's own buttons. A button already "
+                "Change which controller button is each DS button, and the train's or ship's own: the cannon's Fire and "
+                        + "the others. A button already "
                         + "in use swaps places.");
         add("controls.reset", CONTROLS, "", "Reset all buttons and keys", ACTION,
-                "Puts every controller button and key back as it was at first.");
+                "Puts every controller button back as it was at first, the vehicle's too.");
         add("controls.touch_page", CONTROLS, MAIN, "TOUCH", "Touch controls", PAGE,
                 "The on-screen controls: which are shown, how solid and how large, and where they are.", true,
                 BOTH_GAMES, "PHONE");
@@ -233,10 +290,8 @@ final class MenuRows {
         for (int i = 0; i < ds.length; i++)
             add("bind.pad." + ds[i].toLowerCase(java.util.Locale.US), CONTROLS, PAD,
                     i == 0 ? "DS BUTTONS ON YOUR GAMEPAD" : "", "DS " + ds[i], CAPTURE,
-                    "Press A, then the controller button for the DS's " + ds[i] + ". B cancels. L3, R3 and Home keep "
-                            + "their own uses.", false, BOTH_GAMES, "");
-        add("bind.pad_reset", CONTROLS, PAD, "", "Reset all buttons and keys", ACTION,
-                "Puts every controller button and key back as it was at first.", false, BOTH_GAMES, "");
+                    "Press A, then the controller button for the DS's " + ds[i] + ". L3, R3 and Home keep their own "
+                            + "uses. Cancel leaves it as it was.", false, BOTH_GAMES, "");
         add("bind.vehicle", CONTROLS, PAD, "VEHICLE BUTTONS", "Vehicle buttons", CAPTURE,
                 "While the train runs (or the ship sails) these buttons are its own, whatever they are on foot; the "
                         + "rest work as on foot.", true, BOTH_GAMES, "PHONE");
@@ -318,11 +373,11 @@ final class MenuRows {
                 BOTH_GAMES, "");
 
         // ---- INFO
+        add("info.buttons", INFO, "HELP", "Buttons outside this menu", INFO_ROW, "");
+        add("info.menu", INFO, "", "In this menu", INFO_ROW, "");
         add("info.build", INFO, "THIS GAME", "Version", INFO_ROW, "");
         add("info.rom", INFO, "", "Game", INFO_ROW, "");
         add("info.fps", INFO, "", "Frames a second", INFO_ROW, "");
-        add("info.buttons", INFO, "CONTROLS", "Buttons outside this menu", INFO_ROW, "");
-        add("info.menu", INFO, "", "In this menu", INFO_ROW, "");
         add("info.unpaced", INFO, MAIN, "TESTING", "Unpaced (testing only)", TOGGLE,
                 "No 60 fps limit and no sound: the game runs as fast as this device can. Gameplay bugs may happen. "
                         + "Not kept: every start is paced again.", false, BOTH_GAMES, "SESSION");
@@ -339,6 +394,9 @@ final class MenuRows {
      */
     static final String[][] PC_ONLY = {
             {"game.continue", "the phone continues from its start screen (Continue there)"},
+            {"graphics.vsync", "Android shows whole pictures whatever the game asks: there is no tearing to stop"},
+            {"controls.mouse", "a phone has a touchscreen, not a mouse"},
+            {"controls.vehicle_buttons", "the phone's Gamepad buttons page holds the vehicle's own buttons"},
             {"display.fullscreen", "a phone game is always full screen"},
             {"display.minimap_edit", "the phone moves the minimap with a finger, or with Move and resize controls (Touch controls)"},
             {"controls.key_layout", "keyboard keys: the PC launcher sets them for the phone"},

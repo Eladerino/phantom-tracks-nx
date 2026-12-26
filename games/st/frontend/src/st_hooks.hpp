@@ -36,6 +36,14 @@ struct Addresses {
     // The developer warp's "Go now" (st_warp.hpp): the warp handler a door calls, func_ov000_02071000 (zeldaret/st
     // config/<release>/arm9/overlays/ov000/symbols.txt).
     uint32_t warp_handler;
+    // The item in hand on the HUD (st_showcase.hpp, icon_writes): gpUICounterManager (ov024) and the vtable pointer its
+    // UICounter_Items holds (_ZTV15UICounter_Items + 8, ov031; symbols.txt of each release).
+    uint32_t ui_counters, ui_items_vtable;
+    // Fast travel (st_fast_travel.hpp; ov026): the train's trigger events, func_ov026_020dea78, and its state "into a
+    // gate". 0: not known (Europe, where the adventure menu, the only way to it, is not offered).
+    uint32_t train_event, train_into_gate;
+    // ... and what gives a camera shot's settings by its number (r0), its length among them. 0 as above.
+    uint32_t camera_shot;
 };
 
 // The same in every release (DTCM; zeldaret/st include/Unknown): pointers to the game's state, for the inspector.
@@ -54,9 +62,10 @@ const Addresses& addresses();
 // (_ZTV19GameModeTitleScreen, _ZTV18GameModeFileSelect, _ZTV17GameModeAdventure, each + 8); and data_0204a088 (its
 // name has the Europe address; USA's is 0x0204A068), a pointer to the touch-screen UI state, +0 the UI shown (an index
 // into the game's 23 touch-screen overlays: 1 the field, 2 the map view, 9 the flute; -1 while one changes;
-// PH-PC-Recomp gamestate.c).
+// PH-PC-Recomp gamestate.c). `hand`: the save's handedness (data_0204a110 + 0, which the options screen writes and a
+// loaded save sets): 0 right-handed, 1 left-handed.
 struct ModeAddresses {
-    uint32_t game, vt_title, vt_file_select, vt_adventure, ui;
+    uint32_t game, vt_title, vt_file_select, vt_adventure, ui, hand;
 };
 const ModeAddresses& mode_addresses();
 // 1 the adventure (in play), 0 the title or the file select, -1 anything else (a mode changing, the start-up).
@@ -67,6 +76,8 @@ bool game_mode_title(const std::function<uint32_t(uint32_t)>& peek32);
 bool game_mode_file_select(const std::function<uint32_t(uint32_t)>& peek32);
 // The touch-screen UI shown (ModeAddresses::ui), or -2 when its state is not there.
 int ui_mode(const std::function<uint32_t(uint32_t)>& peek32);
+// The save in play is left-handed: the game's Menu button and close arrow are at the left.
+bool left_handed(const std::function<uint32_t(uint32_t)>& peek32);
 
 // Picks the addresses for the release with this game code and ROM revision ("BKIE": USA; "BKIP" rev 0 or 1:
 // Europe). False for any other.
@@ -89,7 +100,16 @@ void set_pad_patched(bool on);
 // The player's buttons this frame (DS bits; set_stick's direction is added to them), before Layout takes the face buttons and
 // the D-pad from the game (st_actions.hpp): the hooks read these. pad_held(): held (st_stick.cpp).
 void set_buttons(uint32_t held, uint32_t pressed);
+// The stylus rubbed to get Link free (frozen, something stuck on him, a Like Like, held by an enemy): rub_asked() while the game
+// asks for it (its one test of it, st_pad_action, ran in the last few frames). Each frame, before set_buttons: `press`
+// is A or B going down, and a mashed one answers that the stylus rubs.
+bool rub_asked();
+void set_rub(bool press);
 uint32_t pad_held();
+// Link is on his way to what A was for, pressed with the stick pushed (act_commit.hpp): the stick waits.
+bool stick_waits();
+// Presses Link has not acted on yet are forgotten (A's wait, a kept slash or roll): the stick went to Zelda or came back.
+void drop_presses();
 // Link on the touch screen (DS pixels) as last seen on the field (st_pad_a_tap): where an item's pointer starts.
 bool link_on_screen(int& x, int& y);
 // The way Link faced on the touch screen then (a unit vector, y down; st_pad_a_tap); false: not known yet.

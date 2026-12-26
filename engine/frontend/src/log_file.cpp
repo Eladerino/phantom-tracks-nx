@@ -2,6 +2,7 @@
 // writing each line to <data>/log.txt (with the time), to logcat on the phone, and to the console the output went to
 // before, when there is one (a PC started from a terminal).
 #include "log_file.hpp"
+#include "ntr/log_redaction.hpp"
 
 #include <SDL3/SDL.h>
 
@@ -118,17 +119,18 @@ void write_line(const char* s, size_t n) {
 #endif
     std::strftime(stamp, sizeof stamp, "%H:%M:%S ", &tm);
     boot_step("time stamp done, locking");
+    const std::string redacted = ntr::redact_log_line(std::string(s, n));
     std::lock_guard<std::mutex> lock(mutex);
     if (!file) {
-        if (early.size() < kEarlyMax) early.append(stamp).append(s, n);
+        if (early.size() < kEarlyMax) early.append(stamp).append(redacted);
         boot_step("no file yet (early)");
         return;
     }
     std::fputs(stamp, file);
-    std::fwrite(s, 1, n, file);
+    std::fwrite(redacted.data(), 1, redacted.size(), file);
     std::fflush(file);
     boot_step("line written to log.txt");
-    file_bytes += n + std::strlen(stamp);
+    file_bytes += redacted.size() + std::strlen(stamp);
     if (file_bytes > kMaxBytes) rotate();
 }
 

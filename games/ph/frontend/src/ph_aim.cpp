@@ -11,6 +11,7 @@ namespace {
 constexpr uint32_t kItemManager = 0x027E0FB4;    // gItemManager (DTCM): ItemManager*
 constexpr uint32_t kPlayerControl = 0x027E0FB8;  // gPlayerControl (DTCM): PlayerControl*
 constexpr uint32_t kEquippedItem = 0x00;         // ItemManager::mEquippedItem (ItemFlag)
+constexpr uint32_t kItemOut = 0x08;              // ItemManager: the item out now, equipped or lent (-1: none)
 constexpr uint32_t kUsingEquipItem = 0x79;       // PlayerControl::mUsingEquipItem (bool)
 
 bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
@@ -18,7 +19,7 @@ bool guest(uint32_t a) { return a - 0x02000000u < 0x400000u; }
 int g_item = -1, g_using = -1;
 bool g_out = false;
 float g_ax = -1, g_ay = -1;
-// Fix N's seed wait (in context()): the ready edge's frames still to hold, whether this ready's seed is
+// The seed wait (in context()): the ready edge's frames still to hold, whether this ready's seed is
 // settled, whether the context just built holds the pen up, and the item's being out on the frame before.
 constexpr uint64_t kAnchorFresh = 2;  // frames: in the field the hooks write Link's place every other frame or so
 constexpr int kSeedHold = 4;          // frames the pen waits for a fresh anchor before the stale one is used
@@ -26,10 +27,16 @@ int g_seed_wait = 0;
 bool g_seed_settled = true, g_seed_hold = false, g_out_was = false;
 }  // namespace
 
+bool bow_in_hand(const std::function<uint32_t(uint32_t)>& peek32) {
+    const uint32_t im = peek32(kItemManager);
+    return guest(im) && peek32(im + kItemOut) == uint32_t(kBow);
+}
+
 ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t held, bool link_free) {
     ntr::AimCtx c;
     const uint32_t im = peek32(kItemManager);
     c.item = guest(im) ? int(int32_t(peek32(im + kEquippedItem))) : -1;
+    if (guest(im) && peek32(im + kItemOut) == uint32_t(kBow)) c.item = kBow;  // (lent: the Shooting Range)
     const uint32_t pc = peek32(kPlayerControl);
     g_using = guest(pc) ? int((peek32(pc + (kUsingEquipItem & ~3u)) >> (8 * (kUsingEquipItem & 3))) & 0xFF) : -1;
     c.item_out = link_free && (held & (ntr::KeyL | ntr::KeyR));
@@ -49,7 +56,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
     }
     c.profile = profile_of(c.item);
     switch (c.item) {
-        case kBow: c.radius_px = 48, c.range_px = 96; break;
+        case kBow: c.radius_px = 48, c.range_px = 96, c.stand = true; break;
         case kBombBag: c.radius_px = 24, c.range_px = 72, c.throws = true; break;
         case kBoomerang: c.range_px = 128; break;
         case kBombchuBag: c.range_px = 128, c.max_step = 4; break;  // (its path: points 1 unit apart at least)
@@ -58,7 +65,7 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
         case kShovel: c.range_px = 24; break;
         default: break;
     }
-    // Fix N: a Path stroke's first point is this anchor, taken exactly as it lies on the press frame
+    // A Path stroke's first point is this anchor, taken exactly as it lies on the press frame
     // (item_aim.cpp), and the cache behind it is written only while Button actions' hooks run - never
     // while the pointer is up (a menu, the map, a conversation). So at the moment an item comes out the
     // anchor can be a place Link has long left, and the draw runs from there: the up-left first leg a
@@ -86,6 +93,10 @@ ntr::AimCtx context(const std::function<uint32_t(uint32_t)>& peek32, uint32_t he
 }
 
 bool using_item() { return g_using > 0; }
+
+bool range_bow(int course, int map, const std::function<uint32_t(uint32_t)>& peek32) {
+    return course == 12 && map == 11 && peek32 && bow_in_hand(peek32);
+}
 
 bool seed_hold() { return g_seed_hold; }
 

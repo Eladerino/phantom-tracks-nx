@@ -3,7 +3,9 @@
 #include <cmath>
 #include <cstdio>
 #include <string>
+#include <tuple>
 #include <vector>
+
 
 #include "minimap.hpp"
 #include "touch_poll.hpp"
@@ -38,6 +40,37 @@ static void test_default() {
     // Widescreen's hidden screen is wider: the rectangle follows its shape.
     const float wide = (256.0f + 2 * 43) / 192.0f;
     CHECK(close_to(minimap::rect(p, kW, kH, wide).w, d.h * wide));
+}
+
+// Phantom Hourglass's Menu button in the picture's corner: the default place is just above it, a dragged one stays.
+static void test_lift() {
+    const auto meet = [](const Rect& a, const Rect& b) {
+        return a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+    };
+    for (const auto& [w, h, extra] : {std::tuple{1920.f, 1080.f, 43}, {2560.f, 1080.f, 96}, {1920.f, 1200.f, 26},
+                                      {1280.f, 720.f, 43}, {1024.f, 768.f, 0}, {1024.f, 768.f, 43}, {1280.f, 720.f, 96}}) {
+        const Rect p = compute_views(w, h, Layout::Bottom, false, extra, 1).bottom;
+        const float ds = p.h / 192;
+        const Rect button{p.x, p.y + p.h - 28 * ds, 56 * ds, 28 * ds};
+        MapPlace place;
+        CHECK(meet(minimap::rect(place, w, h, kAspect), button));
+        place.lift = minimap::lift_over(button, w, h, kAspect);
+        const Rect r = minimap::rect(place, w, h, kAspect);
+        CHECK(!meet(r, button) && on_screen(r, w, h));
+        CHECK(close_to(r.y + r.h, button.y - h * 0.015f, 0.5f));
+        // A drag starts from where it is shown.
+        const Rect s = minimap::rect(minimap::settled(place, w, h, kAspect), w, h, kAspect);
+        CHECK(close_to(s.x, r.x, 0.5f) && close_to(s.y, r.y, 0.5f));
+        CHECK(minimap::format(place).empty());
+        // Dragged onto the button: the player's own choice.
+        MapPlace own{-1, 0.2f, 0.85f, 1.0f, true};
+        const Rect before = minimap::rect(own, w, h, kAspect);
+        own.lift = place.lift;
+        CHECK(close_to(minimap::rect(own, w, h, kAspect).y, before.y));
+    }
+    // 4:3 in a wide window: the corner is in the black bar, nothing to do.
+    CHECK(minimap::lift_over({480, 922, 315, 158}, 2400, kH, kAspect) == 0);
+    CHECK(minimap::lift_over({}, kW, kH, kAspect) == 0);
 }
 
 static void test_custom_place() {
@@ -338,8 +371,35 @@ static void test_touch_poll() {
     CHECK(log.size() >= 2);
 }
 
+// Over a text box: up at once, down only once the box has had time to close, counted in the game's own frames.
+void test_text_lift() {
+    TextLift t;
+    CHECK(t.frame(0, true) == 0);
+    CHECK(t.frame(-50, true) == -50);
+    for (int i = 0; i < 20; i++) CHECK(t.frame(0, false) == -50);  // (the same game frame drawn again)
+    for (int i = 0; i < TextLift::kHold - 1; i++) CHECK(t.frame(0, true) == -50);
+    CHECK(t.frame(0, true) == 0);
+    CHECK(t.frame(0, true) == 0);
+    CHECK(t.frame(-50, true) == -50 && t.frame(-30, true) == -30);  // (the next box, lower)
+    CHECK(t.frame(0, true) == -30);
+}
+
+// The other screen black (an open letter): no minimap after a moment, back with the first light.
+void test_blank_screen() {
+    BlankScreen b;
+    CHECK(!b.frame(1, true) && !b.frame(0.5f, true));
+    for (int i = 0; i < BlankScreen::kFrames - 1; i++) CHECK(!b.frame(0, true));  // (a scene change's fade)
+    CHECK(!b.frame(0, false));  // (the same game frame drawn again)
+    CHECK(b.frame(0, true) && b.frame(0, false) && b.frame(0, true));
+    CHECK(!b.frame(0.1f, false) && !b.frame(0, true));
+
+}
+
 int main() {
+    test_text_lift();
+    test_blank_screen();
     test_default();
+    test_lift();
     test_story_views();
     test_custom_place();
     test_clamp();

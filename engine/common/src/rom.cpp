@@ -148,11 +148,94 @@ std::optional<NitroFile> Rom::find_file(std::string_view path) const {
     return std::nullopt;
 }
 
+namespace {
+constexpr uint32_t kDecryptedMark = 0xE7FFDEFF;  // twice at the start of a decrypted secure area
+// SoftReset, WaitByLoop, IntrWait, VBlankIntrWait, Halt, Div, Mod, CpuSet, CpuFastSet, Sqrt, GetCRC16, IsDebugger,
+// BitUnPack, LZ77 (8 bit), LZ77 (callback, 16 bit), Huffman (callback), RL (8 bit), RL (callback, 16 bit)
+constexpr std::array<uint8_t, 18> kSecureAreaSwi = {0x00, 0x03, 0x04, 0x05, 0x06, 0x09, 0x09, 0x0B, 0x0C,
+                                                    0x0D, 0x0E, 0x0F, 0x10, 0x11, 0x12, 0x13, 0x14, 0x15};
+constexpr size_t kIntrWait = 2, kVBlankIntrWait = 3, kMod = 6;
+}  // namespace
+
+bool secure_area_encrypted(std::span<const uint8_t> rom) {
+    if (rom.size() < 0x200) return false;
+    const uint32_t at = rd32(rom, 0x20);  // the ARM9 program
+    if (at < 0x4000 || at >= 0x8000 || rom.size() < at + kSecureAreaSize) return false;
+    return rd32(rom, at) != kDecryptedMark || rd32(rom, at + 4) != kDecryptedMark;
+}
+
+void write_secure_area(std::span<uint8_t> area, const SecureAreaCalls& calls) {
+    if (area.size() < kSecureAreaSize) return;
+    const auto put16 = [&](size_t at, uint16_t v) {
+        if (at + 2 <= kSecureAreaSize) area[at] = uint8_t(v), area[at + 1] = uint8_t(v >> 8);
+    };
+    for (size_t at = 0; at < kSecureAreaSize; at += 2) put16(at, 0xDEFF);  // (undefined: nothing runs it)
+    put16(2, 0xE7FF), put16(6, 0xE7FF);
+    for (size_t i = 0; i < calls.swi.size(); i++) {
+        size_t at = calls.swi[i];
+        if (i == kIntrWait || i == kVBlankIntrWait) put16(at - 2, 0x2200);  // movs r2, #0
+        put16(at, uint16_t(0xDF00 | kSecureAreaSwi[i]));                    // swi n
+        if (i == kMod) put16(at += 2, 0x1C08);                              // adds r0, r1, #0 (Div's remainder)
+        put16(at + 2, 0x4770);                                              // bx lr
+    }
+}
+
+bool rebuild_secure_area(std::span<uint8_t> rom) {
+    if (!secure_area_encrypted(rom)) return false;
+    const KnownRom* known = find_known_rom(std::span<const uint8_t>(rom));
+    if (!known || !known->secure_calls) return false;
+    write_secure_area(rom.subspan(rd32(rom, 0x20), kSecureAreaSize), *known->secure_calls);
+    return true;
+}
+
 Arm9Image Rom::load_arm9() const {
+    return load_static(header_.arm9_rom_offset, header_.arm9_size, header_.arm9_ram_addr, header_.arm9_entry, "ARM9");
+}
+
+Arm9Image Rom::load_arm7() const {
+    return load_static(header_.arm7_rom_offset, header_.arm7_size, header_.arm7_ram_addr, header_.arm7_entry, "ARM7");
+}
+
+namespace {
+
+// NitroSDK's ARM7 startup code has the same module params (autoload list, its end, autoload data, bss start and end) but
+// no "nitrocode" pair after them, so they are found by what they must describe: a list of whole 12-byte entries inside
+// the image, right after the data the entries add up to. Returns the offset, or 0.
+size_t find_plain_params(std::span<const uint8_t> raw, uint32_t ram_addr) {
+    const uint64_t end = uint64_t(ram_addr) + raw.size();
+    auto inside = [&](uint32_t a) { return a >= ram_addr && a <= end && !(a & 3); };
+    for (size_t off = 4; off + 0x14 <= std::min<size_t>(raw.size(), 0x1000); off += 4) {
+        const uint32_t list = rd32(raw, off), list_end = rd32(raw, off + 4), start = rd32(raw, off + 8);
+        if (!inside(list) || !inside(list_end) || !inside(start) || start >= list || list_end <= list) continue;
+        if ((list_end - list) % 12 || rd32(raw, off + 0x0C) > rd32(raw, off + 0x10)) continue;
+        uint64_t total = 0;
+        bool ok = true;
+        for (uint32_t e = list; e < list_end && ok; e += 12) {
+            const uint32_t run = rd32(raw, e - ram_addr);
+            ok = run >= 0x02000000u && run < 0x04000000u;
+            total += rd32(raw, e - ram_addr + 4);
+        }
+        if (ok && start + total == list) return off;
+    }
+    return 0;
+}
+
+}  // namespace
+
+// The ARM9 and ARM7 binaries share the SDK's layout: module params (found by the "nitrocode" pair where there is one),
+// an optional BLZ-compressed static part, and autoload blocks copied to their run addresses by the startup code.
+Arm9Image Rom::load_static(uint32_t rom_offset, uint32_t size, uint32_t ram_addr, uint32_t entry, const char* what) const {
     Arm9Image img;
-    img.ram_addr = header_.arm9_ram_addr;
-    img.entry = header_.arm9_entry;
-    auto raw = slice(header_.arm9_rom_offset, header_.arm9_size);
+    img.ram_addr = ram_addr;
+    img.entry = entry;
+    auto raw = slice(rom_offset, size);
+    std::vector<uint8_t> rebuilt;  // (the ARM9 program with its secure area written anew)
+    if (rom_offset == header_.arm9_rom_offset && raw.size() >= kSecureAreaSize && secure_area_encrypted(data_))
+        if (const KnownRom* known = find_known_rom(std::span<const uint8_t>(data_)); known && known->secure_calls) {
+            rebuilt.assign(raw.begin(), raw.end());
+            write_secure_area(rebuilt, *known->secure_calls);
+            raw = rebuilt;
+        }
 
     // Locate the module params by the "nitrocode" pair that follows them.
     const size_t search_end = std::min<size_t>(raw.size(), 0x4000);
@@ -163,7 +246,8 @@ Arm9Image Rom::load_arm9() const {
             break;
         }
     }
-    if (!found) throw RomError("ARM9 module params not found");
+    const bool plain = !found && (found = find_plain_params(raw, ram_addr)) != 0;
+    if (!found) throw RomError(std::string(what) + " module params not found");
     Arm9ModuleParams& p = img.params;
     p.offset = uint32_t(found);
     p.autoload_list = rd32(raw, found + 0x00);
@@ -171,32 +255,38 @@ Arm9Image Rom::load_arm9() const {
     p.autoload_start = rd32(raw, found + 0x08);
     p.bss_start = rd32(raw, found + 0x0C);
     p.bss_end = rd32(raw, found + 0x10);
-    p.compressed_static_end = rd32(raw, found + 0x14);
-    p.sdk_version = rd32(raw, found + 0x18);
+    if (!plain) {  // (the short form ends at the bss)
+        p.compressed_static_end = rd32(raw, found + 0x14);
+        p.sdk_version = rd32(raw, found + 0x18);
+    }
 
     if (p.compressed_static_end) {
         uint32_t clen = p.compressed_static_end - img.ram_addr;
-        if (clen > raw.size()) throw RomError("ARM9 compressed size exceeds binary");
+        if (clen > raw.size()) throw RomError(std::string(what) + " compressed size exceeds binary");
         img.static_image = blz_decompress(raw.first(clen));
         img.static_image.insert(img.static_image.end(), raw.begin() + clen, raw.end());
     } else {
         img.static_image.assign(raw.begin(), raw.end());
     }
 
-    auto in_image = [&](uint32_t addr, uint32_t size) {
-        return addr >= img.ram_addr && uint64_t(addr - img.ram_addr) + size <= img.static_image.size();
+    auto in_image = [&](uint32_t addr, uint32_t sz) {
+        return addr >= img.ram_addr && uint64_t(addr - img.ram_addr) + sz <= img.static_image.size();
     };
     if (!in_image(p.autoload_list, p.autoload_list_end - p.autoload_list))
-        throw RomError("ARM9 autoload list outside image");
+        throw RomError(std::string(what) + " autoload list outside image");
 
+    // TWL SDK (DSi-enhanced/exclusive titles, header unit code bit 1) lists autoloads as 16-byte entries
+    // {run address, size, static initialiser list, bss size}; NitroSDK as 12-byte {run address, size, bss size}.
+    const bool twl = (header_.unit_code & 0x02) != 0;
+    const uint32_t entry_size = twl ? 16 : 12;
     uint32_t data_addr = p.autoload_start;
-    for (uint32_t e = p.autoload_list; e < p.autoload_list_end; e += 12) {
+    for (uint32_t e = p.autoload_list; e < p.autoload_list_end; e += entry_size) {
         uint32_t off = e - img.ram_addr;
         Autoload a;
         a.run_addr = rd32(img.static_image, off);
         a.size = rd32(img.static_image, off + 4);
-        a.bss_size = rd32(img.static_image, off + 8);
-        if (!in_image(data_addr, a.size)) throw RomError("ARM9 autoload data outside image");
+        a.bss_size = rd32(img.static_image, off + (twl ? 12 : 8));
+        if (!in_image(data_addr, a.size)) throw RomError(std::string(what) + " autoload data outside image");
         auto src = img.static_image.begin() + (data_addr - img.ram_addr);
         a.data.assign(src, src + a.size);
         data_addr += a.size;

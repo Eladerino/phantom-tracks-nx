@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <string>
 #include <utility>
@@ -21,6 +22,10 @@ struct GameCode {
     size_t function_count = 0;
     const NtrOverlayInfo* overlays = nullptr;
     size_t overlay_count = 0;
+    const NtrFuncEntry* arm7_functions = nullptr;
+    size_t arm7_function_count = 0;
+    std::string arm7_sha1;  // the ARM7 binary they were recompiled from
+    std::string arm7_note;  // why there are none
 };
 
 // DS buttons (KEYINPUT bit order, with X and Y following L).
@@ -94,6 +99,7 @@ struct VideoSettings {
     bool interpolate = false;        // 3D at 60 fps: blend the game's 30 Hz scenes (one frame of latency)
     bool display_rate = false;       // with interpolate and a GL renderer: blend for each displayed frame instead,
                                      // through render_between() (3D at the display's refresh rate)
+    bool smooth_cuts = false;        // turn camera cuts within the same place into smooth camera moves (0.7 s)
     int wide_extra = 0;              // OpenGL/Compute: extra 3D pixels on each side of the 256-wide picture, at 1x (widescreen);
                                      // the game's projection must be widened to match (cfie::aspect)
     bool hud_edges = false;          // OpenGL: the HUD's sprite clusters sit at the edges of the wide picture, not in the middle
@@ -118,7 +124,7 @@ struct LayerJob {
     uint8_t layers = ALL;        // BG0-BG3 and OBJ; BG0 is the 3D on engine A while its 3D is on
     bool backdrop = false;       // keep the backdrop colour (else alpha 0 where only it shows)
     bool no_bitmap = false;      // leave out bitmap backgrounds and bitmap sprites (display capture's pictures)
-    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame older), for analysis
+    bool cpu = false;            // also give its pixels (Frame::LayerPicture::pixels, a frame or more older), for analysis
     bool operator==(const LayerJob& o) const {
         return engine == o.engine && layers == o.layers && backdrop == o.backdrop && no_bitmap == o.no_bitmap &&
                cpu == o.cpu;
@@ -156,14 +162,22 @@ struct Frame {
     // The layer jobs asked for (Runtime::set_layer_jobs), in the same order, as this frame drew them (GL renderers;
     // none with the software one). gl_texture: a one-layer GL_TEXTURE_2D_ARRAY, `width` x 192 DS pixels at `scale`
     // (engine A's is as wide as its widescreen picture, the DS's 256 in the middle; engine B's 256), 0 if the frame did
-    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before
-    // (null until there is one); valid until the next frame.
+    // not draw it. pixels: with LayerJob::cpu, the picture at 1x (width x 192, 0xAARRGGBB), from the frame before, or
+    // an older one while the GPU is behind (the game does not wait for it); null until there is one; valid until the
+    // next frame. All jobs' pixels that are `pixels_new` in a frame are of one and the same frame, `from`.
+    struct LayerFrom {  // the frame `pixels` were drawn in
+        int wide_layer = 0;
+        int hud_moves = 0;
+        HudMove hud_move[32]{};
+    };
     struct LayerPicture {
         LayerJob job;
         unsigned gl_texture = 0;
         int width = 0;
         const uint32_t* pixels = nullptr;
         int pixels_width = 0;  // (the width of `pixels`, which may be an older picture's)
+        bool pixels_new = false;  // (came with this frame; else the same as in the frame before)
+        const LayerFrom* from = nullptr;  // (with `pixels`)
     };
     int layer_count = 0;
     LayerPicture layer[kMaxLayerJobs]{};
@@ -199,6 +213,10 @@ public:
     // The save state asked for with Runtime::request_save_state (empty: the game gave no moment to take it, see
     // there). Called on the game thread.
     virtual void on_state_saved(std::vector<uint8_t> state) {}
+    // Asked as a state is taken: may its packing (a good 10 ms) be done later, on another thread? Then on_state_taken gets
+    // it in place of on_state_saved; the call it is given packs it, once, on any thread, the game running on meanwhile.
+    virtual bool pack_state_later() { return false; }
+    virtual void on_state_taken(std::function<std::vector<uint8_t>()> pack) { on_state_saved(pack()); }
     // The state given to Runtime::request_load_state was loaded, or not (`error` says why; the game then goes on as
     // it was). Called on the game thread.
     virtual void on_state_loaded(bool ok, const std::string& error) {}
@@ -212,8 +230,11 @@ struct RuntimeOptions {
     bool trace_calls = false;
     bool trace_threads = false;
     bool perf = false;         // log emulation cost and interpreter use every 60 frames
+    std::string interp_census_path;  // optional output path (or env NTR_INTERP_CENSUS) for interpreter attribution census
+    bool arm7_recomp = false;  // opt-in recompiled ARM7 (env NTR_ARM7=recomp|interp, Android files/arm7_recomp); default off
     bool fps_probe = false;    // log how often the game makes a new 3D frame, display capture and 3D screen use
     bool frame_time = false;   // log a per-frame time split (ARM9 / 3D / system / present / audio) every 60 frames
+    int clock = -2;            // the DS's clock at start (Runtime::set_clock: -2 kClockLeft)
     bool gx_probe = false;     // log how well each 3D scene's GX command stream matches the previous one
     bool arm7_pc = false;      // log where the ARM7 executes (per region) and ARM9 bypass stores into ARM7 code
                                // every 60 frames (arm7_pc_probe.hpp; interpreter builds only)
@@ -249,6 +270,14 @@ struct RuntimeOptions {
     // (melonDS ffcc patch). Off by default; the runtime re-validates the sampler's layout every frame
     // and runs the real handler on any mismatch or on mic input.
     bool mic_fast = false;
+    // Host-only audio output gain percentages (0..100, default 100 = neutral; never modifies guest SPU capture).
+    int master_volume = 100;
+    int music_volume = 100;
+    int sfx_volume = 100;
+    // Native subsystems (Track 2, opt-in): "melonds" (default), "compare", or "native".
+    // Empty reads NTR_SCHED / NTR_SPI from the environment and defaults to "melonds".
+    std::string sched_mode;
+    std::string spi_mode;
     // The GL renderers need a current OpenGL context (3.2 core, or 4.3 for Compute) with its functions loaded through
     // melonDS's glad (gladLoadGLLoader) on the thread that calls run(). Without one they fall back to Software.
     VideoSettings video;
@@ -283,6 +312,12 @@ public:
     // CPU only waits longer in between.
     virtual void set_cpu_speed(int multiplier) = 0;
 
+    // The DS's clock (its RTC, which the game reads for the time and the date), from the next frame and again after
+    // each state loaded (a state carries the time it was taken at): kClockReal the computer's local time; 0 to 23
+    // today at that hour, from where it goes on by itself; kClockLeft as it is (melonDS's: 1 January 2000, midnight).
+    static constexpr int kClockReal = -1, kClockLeft = -2;
+    virtual void set_clock(int hour) = 0;
+
     // With VideoSettings::display_rate, from Host::on_frame: a frame shown `x` (0 to 1) of an emulated frame after
     // the current one, its 3D blended between the game's last two scenes. Returns a GL texture laid out like
     // Frame::gl_texture (valid until the next call), or 0 when the current frame is the one to show.
@@ -312,14 +347,21 @@ public:
     // Reads the ARM9's view of main RAM, DTCM or ITCM (a game hook in the frontend looking at the game's state),
     // without touching the bus: 0 elsewhere. From Host::on_frame.
     virtual uint32_t peek32(uint32_t address) const = 0;
+    // A halfword of the picture's own memory as the frame that ended had it: the 2D engines' registers that can be read,
+    // the palettes, video memory and the sprites (OAM). 0 elsewhere. From Host::on_frame.
+    virtual uint16_t video16(uint32_t address) const {
+        (void)address;
+        return 0;
+    }
 
     // VideoSettings::present_thread (opt12): wait until the deko3d frame in staging `slot` (Frame::fb_slot)
     // is complete and its CPU cache is flushed, so the calling (presenter) thread may read Frame::top/bottom.
     // A no-op for other renderers and slots. Thread-safe: the slot's fence lives in stable storage in the
     // renderer, and the game thread does not wait it in this mode.
     virtual void wait_frame_fence(int slot) {}
-    // Writes a word of main RAM (0x02000000-0x023FFFFF; aligned down to 4) between frames, as a game hook in the
-    // frontend changing the game's state (Phantom Hourglass's faster sailing). False, and nothing written, elsewhere.
+    // Writes a word of main RAM (0x02000000-0x023FFFFF) or DTCM (0x027E0000-0x027E3FFF), aligned down to 4, between
+    // frames, as a game hook in the frontend changing the game's state (where Phantom Hourglass's ship is). False, and
+    // nothing written, elsewhere.
     // From Host::on_frame.
     virtual bool poke32(uint32_t, uint32_t) { return false; }
     // Engine A (the 3D one) shows on the top screen now (POWCNT1 bit 15), as the game last set it. Phantom Hourglass
@@ -333,6 +375,12 @@ public:
     virtual void set_cinema(int bars, int depth_of_field) {
         (void)bars;
         (void)depth_of_field;
+    }
+    // Host-only audio gain sliders (0..100%, thread-safe from main/UI thread; smoothed over ~10 ms in SPU mix).
+    virtual void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) {
+        (void)master_percent;
+        (void)music_percent;
+        (void)sfx_percent;
     }
 };
 
@@ -351,7 +399,16 @@ void set_render_timing(bool on);
 // Widescreen with the HUD at the sides: a cluster at a side edge half way down the touch screen goes to that edge too
 // (a vehicle's controls - Phantom Hourglass's Go / Stop lever; never on foot, where such sprites are the scene's).
 // From the game thread (Host::on_frame), which also draws.
-void set_hud_edge_controls(bool on);
+// `columns` 1: the sprites in the left 48 columns too (fishing's gauge), `column_in` DS pixels in from the edge
+// (neither: all of the HUD's left side that far in). 2: those in the right 48 columns too, to the right edge (the gauge
+// in a left-handed save).
+void set_hud_edge_controls(bool on, int columns = 0, int column_in = 0);
+// A cutscene's black bars above and below are left out: the scene fills the screens. From the game thread too.
+void set_no_letterbox(bool on);
+// The pause screen's veil (every other row dark) as an even half shade (the GPU renderers). From the game thread too.
+void set_even_veil(bool on);
+// A bar as wide as the DS screen (the Items and Menu bars) spans the wide picture (wide_bar.hpp). From there too.
+void set_full_bars(bool on);
 bool mic_blow();
 // Play the embedded blow sample while held (separate from generated noise for shout interactions).
 void set_mic_sample(bool on);

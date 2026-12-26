@@ -88,6 +88,18 @@ static void test_settings_file() {
     CHECK(pads == "south,east,west,north,none,rb,start,back,up,down,left,right");
     ButtonMap back = default_button_map();
     parse_pad_map(pads, back);
+    // Triggers (LT/RT) bind, swap, and round-trip through pad_map_string.
+    ButtonMap trig = default_button_map();
+    CHECK(bind_pad(trig, kDsL, kPadLeftTrigger));
+    CHECK(bind_pad(trig, kDsR, kPadRightTrigger));
+    CHECK(pad_bits(trig, kPadLeftTrigger) == ntr::KeyL);
+    CHECK(pad_bits(trig, kPadRightTrigger) == ntr::KeyR);
+    // SDL's own buttons at the triggers' numbers (Share, a back paddle) and after them are none.
+    CHECK(pad_of_sdl(0) == kPadSouth && pad_of_sdl(14) == kPadRight && pad_of_sdl(15) == kPadNone && pad_of_sdl(16) == kPadNone &&
+          pad_of_sdl(20) == kPadNone && pad_of_sdl(-1) == kPadNone);
+    ButtonMap trig_back = default_button_map();
+    parse_pad_map(pad_map_string(trig), trig_back);
+    CHECK(trig_back == trig);
     parse_key_map(keys, back);
     CHECK(back == m);
     // The default round-trips, its second Select key included.

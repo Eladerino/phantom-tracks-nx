@@ -304,11 +304,13 @@ Window::Window(const char* title, const unsigned char* font, size_t font_size) :
     fonts_ = std::make_unique<Fonts>();
     fit_window();
 
+    SDL_InitSubSystem(SDL_INIT_GAMEPAD);
     int count = 0;
     if (SDL_JoystickID* ids = SDL_GetGamepads(&count)) {
         for (int i = 0; i < count; i++) open_pad(ids[i]);
         SDL_free(ids);
     }
+    if (!pads_.empty()) keys_ = true;
 }
 
 // Opens a gamepad once (SDL also sends "added" for the ones open at the start) and names it in the log, so a bug
@@ -556,6 +558,15 @@ std::string Window::fit(const std::string& s, int size, float max_w) const {
     return out + "...";
 }
 
+float Window::text_lines(float x, float y, const std::string& s, int size, uint32_t rgb, float max_w, float line_h,
+                         size_t max_lines) {
+    for (const std::string& line : launcher_ux::wrap_lines(s, max_w, max_lines, [&](const std::string& t) { return text_width(t, size); })) {
+        text(x, y, fit(line, size, max_w), size, rgb);
+        y += line_h;
+    }
+    return y;
+}
+
 // ---- Layout -----------------------------------------------------------------------------------------------------
 
 std::vector<Window::Stop> Window::layout(const View& view) const {
@@ -708,7 +719,7 @@ std::vector<Window::Stop> Window::layout(const View& view) const {
                     s.option_delta = 1;
                     stops.push_back(s);
                 }
-            } else if (opt.kind == Option::Kind::Action) {
+            } else if (opt.kind == Option::Kind::Action || opt.kind == Option::Kind::Text) {
                 const SDL_FRect btn{ctrl_x + 36.0f, ry + 5.0f, 168.0f, 32.0f};
                 if (in_view(btn)) {
                     Stop s;
@@ -1389,8 +1400,8 @@ void Window::draw_picker(const View& view, const std::vector<Stop>& stops) {
     } else pc_button(home_details_no_rom(), "Details", kGameLight[sel], false, ui_hot(stops, kUiDetails));
     SDL_SetRenderDrawColor(renderer_, R(kBorder), G(kBorder), B(kBorder), 255);
     SDL_RenderLine(renderer_, 954, 482, 1230, 482);
-    text(954, 496, fit(g.installed ? g.rom_line : "No ROM installed", kNote, 276), kNote, kMuted);
-    if (!g.rom_note.empty()) text(954, 518, fit(g.rom_note, kSmall, 276), kSmall, kWarn);
+    const float under_rom = text_lines(954, 492, g.installed ? g.rom_line : "No ROM installed", kNote, kMuted, 276, 16);
+    if (!g.rom_note.empty()) text_lines(954, under_rom + 5, g.rom_note, kSmall, kWarn, 276, 15);
     if (!g.installed) text(954, 540, "Or drop a .nds ROM anywhere here.", kSmall, kDim);
     // The other game, one click away, its scene whole too.
     const SDL_FRect card{248, 591, 660, 101};
@@ -1442,12 +1453,12 @@ void Window::draw_game_page(const View& view, const std::vector<Stop>& stops) {
         return s;
     };
     const std::pair<std::string, std::string> controls[8] = {
-        {"Move", "D-pad, left stick, " + keys({kDsUp, kDsDown, kDsLeft, kDsRight})},
+        {"Move", "Left stick, " + keys({kDsUp, kDsDown, kDsLeft, kDsRight})},
         {"A / B", keys({kDsA, kDsB}) + "  (face buttons on a pad)"},
         {"X / Y", keys({kDsX, kDsY})},
         {"L / R", keys({kDsL, kDsR}) + "  (shoulders on a pad)"},
         {"Start / Select", keys({kDsStart, kDsSelect})},
-        {"Touch screen", "Mouse; the right stick brings up a pointer"},
+        {"Touch screen", "Mouse; a controller gets a pointer where needed"},
         {sel == 0 ? "Blow, swap screen" : "Blow, Zelda, swap",
          key_label(b.blow_key) + (sel == 0 ? " key / R3; L3 swaps screens"
                                            : " / " + key_label(b.zelda_key) + " keys; R3 blows, L3 swaps")},
@@ -1465,7 +1476,7 @@ void Window::draw_game_page(const View& view, const std::vector<Stop>& stops) {
     text(700, 552, "ROM", kBody, kMuted);
     if (g.installed) {
         text(776, 552, fit(g.rom_path, kNote, 452), kNote, kGoodS);
-        if (!g.rom_note.empty()) text(776, 576, fit(g.rom_note, kNote, 452), kNote, kBadS);
+        if (!g.rom_note.empty()) text_lines(776, 572, g.rom_note, kSmall, kBadS, 452, 14);
         else if (!g.rom_line.empty()) text(776, 576, fit(g.rom_line, kNote, 452), kNote, kMuted);
     } else {
         text(776, 552, "Not found. Put your own dump at", kBody, kBadS);
@@ -1754,7 +1765,8 @@ void Window::draw_splash(const View& view) {
     }
 }
 
-bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode) {
+bool Window::capture(View& view, int page, const std::string& path, double splash_t, bool fade_only, int category, int window_w, int controls_mode,
+                     int edit_option) {
     if (!renderer_) return false;
     suite_canvas_ = suite(view);
     SDL_SetWindowSize(window_, window_w, 720);
@@ -1771,8 +1783,11 @@ bool Window::capture(View& view, int page, const std::string& path, double splas
         splash_.t = splash_t;
         splash_.released = true;
     }
+    if (edit_option >= 0 && size_t(edit_option) < view.options.size())
+        edit_option_ = edit_option, edit_.set(view.options[size_t(edit_option)].value);
     auto stops = layout(view);
     draw(view, stops, false);
+    edit_option_ = -1;
     SDL_Surface* shot = SDL_RenderReadPixels(renderer_, nullptr);
     splash_active_ = false;
     if (!shot) return false;
@@ -1925,7 +1940,7 @@ void Window::draw_hero(const View& view, const std::vector<Stop>& stops, uint32_
                                  ? ("Last played " + view.resume_time)
                                  : (!view.rom_line.empty() ? view.rom_line : "Drop a .nds ROM here or click Choose ROM");
     text(lx, h_ - 68.0f, fit(foot, kSmall, cw - 410.0f), kSmall, kDim);
-    if (!view.rom_note.empty()) text(lx, h_ - 48.0f, fit(view.rom_note, kSmall, cw - 410.0f), kSmall, kWarn);
+    if (!view.rom_note.empty()) text_lines(lx, h_ - 50.0f, view.rom_note, kSmall, kWarn, cw - 410.0f, 15.0f);
 
     // Bottom-right CTAs
     for (size_t i = 0; i < stops.size(); i++) {
@@ -1953,7 +1968,7 @@ void Window::draw_controls_extra(const View& view, const std::vector<Stop>& stop
     const char* p_str = pl == ntr::PadLayout::Nintendo ? "Nintendo Pad" : (pl == ntr::PadLayout::Xbox ? "Xbox Pad" : "Custom Pad");
     const char* k_str = kl == ntr::KeyLayout::Default ? "Default Keys" : (kl == ntr::KeyLayout::Wasd ? "WASD Keys" : "Custom Keys");
     text(lx, y + 5.0f, "Controller mapping", kBody, kText);
-    text(lx, y + 24.0f, std::string(p_str) + "  ·  " + k_str + "  ·  Visual pad & key mapper", kSmall, kMuted);
+    text(lx, y + 24.0f, std::string(p_str) + "  ·  " + k_str + (view.vehicle_pages ? "  ·  On foot, train and boat (cannon)" : "  ·  Visual pad & key mapper"), kSmall, kMuted);
     for (size_t i = 0; i < stops.size(); i++) {
         if (stops[i].action != Action::OpenControllerMap) continue;
         const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
@@ -1978,6 +1993,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
     text(px, 62.0f,
          scope_name + "  ·  Click a button or binding, then press any gamepad button or key (Esc to cancel)",
          kNote, kMuted);
+    if (view.vehicle_pages && !vehicle)
+        text(px, 80.0f, "The cannon's Fire, the whistle and the rest: the Train and Boat pages, top right", kNote, kMuted);
 
     const ntr::VehicleSet vset = ntr::VehicleSet(std::max(0, controls_mode_ - 1));
     const ntr::VehicleBinds& vbinds = view.vehicle_binds[size_t(vset)];
@@ -2131,8 +2148,8 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
 
     // Legend & Presets at bottom of left card
     const char* stick_note = !vehicle ? "L3: Swap screens (hold: minimap)  ·  R3: Blow  ·  L3 + R3: Shout"
-                             : vset == ntr::VehicleSet::Train ? "LT / RT: Lever   ·   R stick / RMB: Look   ·   A: Tap"
-                                                              : "LT / RT: Go / Stop   ·   R stick / RMB: Look   ·   A: Cannon";
+                             : vset == ntr::VehicleSet::Train ? "LT / RT: Lever   ·   L stick / Mouse: Aim   ·   R stick / RMB: Look"
+                                                              : "LT / RT: Stop / Go   ·   L stick / Mouse: Aim   ·   R stick / RMB: Look";
     text(px + (left_w - text_width(stick_note, kSmall)) * 0.5f, card_y + card_h - 76.0f, stick_note, kSmall, kDim);
 
     const char* preset_lbls[4] = {"Nintendo Pad", "Xbox Pad", "Default Keys", "WASD Keys"};
@@ -2147,7 +2164,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
         if (s.control_preset < 0) continue;
         const bool hot = int(i) == hover_ || (keys_ && int(i) == focus_);
         if (s.control_preset == 4) {  // (a vehicle's page: its defaults)
-            const char* rl = vset == ntr::VehicleSet::Train ? "Reset train buttons" : "Reset ship buttons";
+            const char* rl = "Reset buttons and keys";
             round_rect(s.at, 6, hot ? kCardHover : kBg, 255);
             round_border(s.at, 6, hot ? accent : kBorder, 255);
             text(s.at.x + (s.at.w - text_width(rl, kSmall)) * 0.5f, s.at.y + 8.0f, rl, kSmall, hot ? kText : kMuted);
@@ -2182,7 +2199,7 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
                 round_border(s.at, 6, listening ? accent : kBorder, 255);
                 const std::string lbl =
                     listening ? (listen_note_.empty() ? std::string("Press button or key...") : listen_note_)
-                              : std::string(ntr::pad_short(vbinds.pad[size_t(a)])) + "  /  " +
+                              : ntr::vehicle_pad_text(vbinds, vset, a) + "  /  " +
                                     key_label(vbinds.key[size_t(a)]);
                 const std::string flbl = fit(lbl, kNote, s.at.w - 12.0f);
                 const float tw = text_width(flbl, kNote);
@@ -2218,9 +2235,11 @@ void Window::draw_controller_map(const View& view, const std::vector<Stop>& stop
             round_rect(s.at, 6, listening ? accent : (hot ? kCardHover : kBg), listening ? 40 : 255);
             round_border(s.at, 6, listening ? accent : kBorder, 255);
             const std::string lbl = listening
-                                        ? "Press button or key..."
+                                        ? (listen_note_.empty() ? std::string("Press button or key...") : listen_note_)
                                         : (std::string(ntr::pad_short(view.buttons.pad[size_t(ds)])) + "  /  " +
-                                           key_label(view.buttons.key[size_t(ds)]));
+                                           key_label(view.buttons.key[size_t(ds)]) +
+                                           (ds == ntr::kDsSelect && view.buttons.select_key2 > 0
+                                                ? ", " + key_label(view.buttons.select_key2) : std::string()));
             const std::string flbl = fit(lbl, kNote, s.at.w - 12.0f);
             const float tw = text_width(flbl, kNote);
             text(s.at.x + (s.at.w - tw) * 0.5f, s.at.y + (s.at.h - 14.0f) * 0.5f, flbl, kNote,
@@ -2359,7 +2378,7 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
                 const float kx = on ? (stops[si].at.x + stops[si].at.w - 22.0f) : (stops[si].at.x + 4.0f);
                 round_rect({kx, stops[si].at.y + 4.0f, 18.0f, 18.0f}, 9, kText, 255);
             }
-        } else if (opt.kind == Option::Kind::Action) {
+        } else if (opt.kind == Option::Kind::Action || opt.kind == Option::Kind::Text) {
             for (size_t si = 0; si < stops.size(); si++) {
                 if (stops[si].option != int(i)) continue;
                 const bool hot = int(si) == hover_ || (keys_ && int(si) == focus_);
@@ -2387,8 +2406,10 @@ void Window::draw_settings(const View& view, const std::vector<Stop>& stops, uin
     if ((view.suite_settings && category_ == int(Category::Games)) ||
         (!view.suite_settings && category_ == 1)) {
         auto draw_action_row = [&](const char* lbl, const std::string& sub, Action act, const char* btn_txt) {
-            text(card_x + 20.0f, ry + (sub.empty() ? 11.0f : 5.0f), lbl, kBody, kText);
-            if (!sub.empty()) text(card_x + 20.0f, ry + 24.0f, fit(sub, kSmall, ctrl_x - card_x - 32.0f), kSmall, kMuted);
+            // (two lines of it, a long ROM name with its note or a long folder, stand closer)
+            const float sub_w = ctrl_x - card_x - 32.0f, up = text_width(sub, kSmall) > sub_w ? 5.0f : 0.0f;
+            text(card_x + 20.0f, ry + (sub.empty() ? 11.0f : 5.0f - up), lbl, kBody, kText);
+            text_lines(card_x + 20.0f, ry + 24.0f - up, sub, kSmall, kMuted, sub_w, 13.0f);
             for (size_t si = 0; si < stops.size(); si++) {
                 if (stops[si].action != act) continue;
                 const bool hot = int(si) == hover_ || (keys_ && int(si) == focus_);
@@ -2643,13 +2664,148 @@ void Window::draw(const View& view, const std::vector<Stop>& stops, bool present
 
     if (!view.toast.empty()) {
         const float tw = std::min(w_ - kSidebarW - 80.0f, text_width(view.toast, kNote) + 32.0f);
-        const SDL_FRect tr{kSidebarW + (w_ - kSidebarW - tw) * 0.5f, 18.0f, tw, 32.0f};
+        const size_t lines = launcher_ux::wrap_lines(view.toast, tw - 32.0f, 3, [&](const std::string& t) { return text_width(t, kNote); }).size();
+        const SDL_FRect tr{kSidebarW + (w_ - kSidebarW - tw) * 0.5f, 18.0f, tw, 16.0f + 16.0f * float(lines)};
         round_rect(tr, 8, kCardBg, 245);
         round_border(tr, 8, accent, 255);
-        text(tr.x + 16.0f, tr.y + 8.0f, fit(view.toast, kNote, tw - 32.0f), kNote, kText);
+        text_lines(tr.x + 16.0f, tr.y + 8.0f, view.toast, kNote, kText, tw - 32.0f, 16.0f, 3);
     }
+    if (edit_option_ >= 0) draw_edit(view);
     draw_splash(view);
     if (present) SDL_RenderPresent(renderer_);
+}
+
+// ---- The one-line text field (Option::Kind::Text): Save and Cancel, or Enter and Esc, or a controller's A and B.
+namespace {
+constexpr float kEditW = 720, kEditH = 236;
+SDL_FRect edit_panel(float w, float h) { return {(w - kEditW) / 2, (h - kEditH) / 2, kEditW, kEditH}; }
+SDL_FRect edit_button(float w, float h, int i) {  // 0 Save, 1 Cancel
+    const SDL_FRect p = edit_panel(w, h);
+    return {p.x + p.w - 24 - 120 - (i == 0 ? 0.0f : 132.0f), p.y + p.h - 52, 120, 34};
+}
+}  // namespace
+
+void Window::open_edit(const View& view, int option) {
+    if (option < 0 || size_t(option) >= view.options.size()) return;
+    edit_option_ = option;
+    edit_.set(view.options[size_t(option)].value);
+    edit_hover_ = -1;
+    drag_on_ = false;
+    SDL_StartTextInput(window_);  // (the on-screen keyboard too, where the system has one: a Steam Deck)
+}
+
+void Window::close_edit() {
+    if (edit_option_ < 0) return;
+    edit_option_ = -1;
+    SDL_StopTextInput(window_);
+}
+
+bool Window::edit_event(View& view, const SDL_Event& e, Action& out) {
+    const auto finish = [&](bool save) {
+        const int option = edit_option_;
+        close_edit();
+        if (!save || option < 0 || size_t(option) >= view.options.size()) return;
+        view.options[size_t(option)].value = ntr::launch_options::clean(edit_.text);
+        changed_option = option;
+        out = Action::Changed;
+    };
+    const auto button_at = [&](float wx, float wy) {
+        float x = wx, y = wy;
+        SDL_RenderCoordinatesFromWindow(renderer_, wx, wy, &x, &y);
+        for (int i = 0; i < 2; i++)
+            if (inside(edit_button(w_, h_, i), x, y)) return i;
+        return -1;
+    };
+    switch (e.type) {
+        case SDL_EVENT_TEXT_INPUT:
+            if (e.text.text) edit_.insert(e.text.text);
+            return true;
+        case SDL_EVENT_KEY_DOWN: {
+            const bool command = (e.key.mod & (SDL_KMOD_CTRL | SDL_KMOD_GUI)) != 0;
+            switch (e.key.key) {
+                case SDLK_RETURN:
+                case SDLK_KP_ENTER: finish(true); break;
+                case SDLK_ESCAPE: finish(false); break;
+                case SDLK_BACKSPACE: edit_.backspace(); break;
+                case SDLK_DELETE: edit_.del(); break;
+                case SDLK_LEFT: edit_.left(); break;
+                case SDLK_RIGHT: edit_.right(); break;
+                case SDLK_HOME: edit_.home(); break;
+                case SDLK_END: edit_.end(); break;
+                case SDLK_V:
+                    if (command)
+                        if (char* clip = SDL_GetClipboardText()) {
+                            edit_.insert(clip);
+                            SDL_free(clip);
+                        }
+                    break;
+                default: break;
+            }
+            return true;
+        }
+        case SDL_EVENT_GAMEPAD_BUTTON_DOWN: {
+            if (!pad_echo_.accept(e.gbutton.button, uint32_t(e.gbutton.which), SDL_GetTicks())) return true;
+            const int b = map_sdl_pad(static_cast<SDL_GamepadButton>(e.gbutton.button));
+            if (b == ntr::kPadSouth || b == ntr::kPadStart) finish(true);
+            else if (b == ntr::kPadEast) finish(false);
+            else if (b == ntr::kPadLeft) edit_.left();
+            else if (b == ntr::kPadRight) edit_.right();
+            return true;
+        }
+        case SDL_EVENT_MOUSE_MOTION: edit_hover_ = button_at(e.motion.x, e.motion.y); return true;
+        case SDL_EVENT_MOUSE_BUTTON_DOWN:
+            if (e.button.button == SDL_BUTTON_LEFT)
+                if (const int hit = button_at(e.button.x, e.button.y); hit >= 0) finish(hit == 0);
+            return true;
+        case SDL_EVENT_MOUSE_BUTTON_UP:
+        case SDL_EVENT_MOUSE_WHEEL:
+        case SDL_EVENT_DROP_FILE:
+        case SDL_EVENT_GAMEPAD_AXIS_MOTION: return true;
+        default: return false;  // (quit, the window's size, a controller plugged in: as ever)
+    }
+}
+
+void Window::draw_edit(const View& view) {
+    if (size_t(edit_option_) >= view.options.size()) return;
+    const Option& opt = view.options[size_t(edit_option_)];
+    const uint32_t accent = active_accent(view);
+    round_rect({0, 0, w_, h_}, 0, kBg, 190);
+    const SDL_FRect p = edit_panel(w_, h_);
+    round_rect(p, 12, kCardBg, 255);
+    round_border(p, 12, kBorder, 255);
+    text(p.x + 24, p.y + 18, opt.label + " - " + view.title, kButton, kText);
+
+    const SDL_FRect box{p.x + 24, p.y + 56, p.w - 48, 38};
+    round_rect(box, 6, kBg, 255);
+    round_border(box, 6, accent, 255);
+    const float room = box.w - 24;
+    // Longer than the field: from the first character that leaves the caret in view.
+    size_t from = 0;
+    const auto width = [&](size_t a, size_t b) { return text_width(edit_.text.substr(a, b - a), kBody); };
+    while (from < edit_.caret && width(from, edit_.caret) > room) {
+        from++;
+        while (from < edit_.caret && (static_cast<unsigned char>(edit_.text[from]) & 0xC0) == 0x80) from++;
+    }
+    const SDL_Rect clip{int(box.x + 10), int(box.y), int(box.w - 20), int(box.h)};
+    SDL_SetRenderClipRect(renderer_, &clip);
+    text(box.x + 12, box.y + 11, edit_.text.substr(from), kBody, kText);
+    round_rect({box.x + 12 + width(from, edit_.caret), box.y + 9, 2, 20}, 0, accent, 255);
+    SDL_SetRenderClipRect(renderer_, nullptr);
+
+    float y = box.y + box.h + 12;
+    for (size_t at = 0; at < opt.help.size();) {
+        const size_t nl = std::min(opt.help.find('\n', at), opt.help.size());
+        text(p.x + 24, y, fit(opt.help.substr(at, nl - at), kSmall, p.w - 48), kSmall, kMuted);
+        y += 20, at = nl + 1;
+    }
+    for (int i = 0; i < 2; i++) {
+        const SDL_FRect b = edit_button(w_, h_, i);
+        const bool hot = edit_hover_ == i;
+        const char* label = i == 0 ? "Save" : "Cancel";
+        round_rect(b, 6, hot ? kCardHover : kBg, 255);
+        round_border(b, 6, i == 0 ? accent : kBorder, 255);
+        text(b.x + (b.w - text_width(label, kNote)) / 2, b.y + 9, label, kNote, i == 0 ? accent : kText);
+    }
 }
 
 void Window::render_build_progress(const View& view, const BuildProgress& bp) {
@@ -2806,7 +2962,7 @@ bool Window::bind_action_pad(View& view, int pad) {
     if (controls_mode_ <= 0) return false;
     const ntr::VehicleSet set = ntr::VehicleSet(controls_mode_ - 1);
     if (ntr::bind_vehicle_pad(view.vehicle_binds[size_t(set)], set, listening_action_, pad)) return true;
-    listen_note_ = "L3, R3 and Home keep their own uses";
+    listen_note_ = ntr::pad_is_trigger(pad) ? "LT and RT stay the lever" : "L3, R3 and Home keep their own uses";
     return false;
 }
 
@@ -2891,6 +3047,10 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
             changed_option = s.option;
             return Action::Changed;
         }
+        if (opt.kind == Option::Kind::Text) {
+            open_edit(view, s.option);
+            return Action::None;
+        }
         if (opt.kind == Option::Kind::Action) {
             changed_option = s.option;
             return Action::Changed;
@@ -2942,6 +3102,7 @@ Action Window::activate(View& view, const std::vector<Stop>& stops, int index) {
     }
     if (s.control_ds >= 0) {
         listening_ds_ = s.control_ds;
+        listen_note_.clear();
         listening_extra_ = -1;
         listening_action_ = -1;
         return Action::None;
@@ -2990,9 +3151,101 @@ Action Window::move(View& view, const std::vector<Stop>& stops, int dy, int dx) 
             }
         }
     }
+    // Settings: Up / Down past the rows in view scrolls the card (the rows out of view are no stops), and the row
+    // landed on is scrolled fully into view.
+    if (page_ == 1 && dy != 0 && body_stop(cur)) {
+        const int next = focus_ + dy;
+        const bool next_body = next >= 0 && size_t(next) < stops.size() && body_stop(stops[size_t(next)]);
+        if (!next_body) {
+            const float want = std::clamp(scroll_y_ + float(dy) * 40.0f, 0.0f, max_scroll_);
+            if (want != scroll_y_) {
+                scroll_settings(view, want, dy);
+                show_focus(view);  // (the row that came in may still be cut by the card's edge)
+                return Action::None;
+            }
+        }
+    }
     const int delta = (dy != 0) ? dy : dx;
     focus_ = (focus_ + delta + int(stops.size())) % int(stops.size());
+    if (page_ == 1 && dy != 0) show_focus(view);
     return Action::None;
+}
+
+// Settings: the focused row, if it is one of the card's rows, scrolled fully into view (found again in the new layout
+// by its place, as its index may change with the scroll).
+void Window::show_focus(View& view) {
+    const auto now = layout(view);
+    if (focus_ < 0 || size_t(focus_) >= now.size() || !body_stop(now[size_t(focus_)])) return;
+    const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+    const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
+    const SDL_FRect r = now[size_t(focus_)].at;
+    float want = scroll_y_;
+    if (r.y + r.h > body_bot - 4.0f) {
+        want += (r.y + r.h) - (body_bot - 4.0f);
+        if (max_scroll_ - want < 24.0f) want = max_scroll_;  // (near the end: all the way, the card's padding too)
+    } else if (r.y < body_top + 4.0f) {
+        want -= (body_top + 4.0f) - r.y;
+        if (want < 24.0f) want = 0.0f;  // (near the top: all the way)
+    }
+    want = std::clamp(want, 0.0f, max_scroll_);
+    if (want == scroll_y_) return;
+    const float x = r.x, y = r.y - (want - scroll_y_);
+    scroll_y_ = want;
+    const auto again = layout(view);
+    for (size_t i = 0; i < again.size(); i++) {
+        if (body_stop(again[i]) && std::fabs(again[i].at.x - x) < 1.0f && std::fabs(again[i].at.y - y) < 1.0f) {
+            focus_ = int(i);
+            break;
+        }
+    }
+}
+
+bool Window::body_stop(const Stop& s) const {
+    if (page_ != 1 || s.category >= 0 || s.rail_page >= 0 || s.rail_game >= 0 || s.ui >= 0 ||
+        s.action == Action::RestoreDefaults)
+        return false;
+    const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+    const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
+    return s.at.y + s.at.h > body_top && s.at.y < body_bot;
+}
+
+// Scrolls the Settings card to `new_scroll`. With the focus on one of its rows, the focus goes to the row next in
+// the way the card moved (dy: +1 down, -1 up; 0: the first row in view), found in the new layout by its place.
+void Window::scroll_settings(View& view, float new_scroll, int dy) {
+    new_scroll = std::clamp(new_scroll, 0.0f, max_scroll_);
+    const auto before = layout(view);
+    const bool focused_row = focus_ >= 0 && size_t(focus_) < before.size() && body_stop(before[size_t(focus_)]);
+    const float moved = new_scroll - scroll_y_;
+    const float cur_y = focused_row ? before[size_t(focus_)].at.y - moved : 0.0f;
+    scroll_y_ = new_scroll;
+    if (!focused_row) return;
+    const auto again = layout(view);
+    int pick = -1;
+    if (dy > 0) {
+        for (size_t i = 0; i < again.size() && pick < 0; i++)
+            if (body_stop(again[i]) && again[i].at.y > cur_y + 1.0f) pick = int(i);
+    } else if (dy < 0) {
+        for (size_t i = again.size(); i-- > 0 && pick < 0;)
+            if (body_stop(again[i]) && again[i].at.y < cur_y - 1.0f) pick = int(i);
+    }
+    if (pick < 0 && dy == 0) {  // (a page: the first row wholly in view, else the first one showing at all)
+        const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+        const float body_top = card_y + 62.0f, body_bot = card_y + card_h - kFooterH;
+        for (size_t i = 0; i < again.size() && pick < 0; i++)
+            if (body_stop(again[i]) && again[i].at.y >= body_top && again[i].at.y + again[i].at.h <= body_bot)
+                pick = int(i);
+        for (size_t i = 0; i < again.size() && pick < 0; i++)
+            if (body_stop(again[i])) pick = int(i);
+    }
+    if (pick < 0) {  // (no row in view further that way yet: the row the focus was on, where it went)
+        float best = 1e9f;
+        for (size_t i = 0; i < again.size(); i++) {
+            if (!body_stop(again[i])) continue;
+            const float d = std::fabs(again[i].at.y - cur_y);
+            if (d < best) best = d, pick = int(i);
+        }
+    }
+    if (pick >= 0) focus_ = pick;
 }
 
 void Window::focus_default(const std::vector<Stop>& stops) {
@@ -3007,6 +3260,7 @@ void Window::focus_default(const std::vector<Stop>& stops) {
 
 Action Window::run(View& view) {
     if (!renderer_) return Action::Quit;
+    close_edit();
     changed_option = -1;
     view.dropped_rom_path.clear();
     if (suite(view) && !suite_canvas_) { suite_canvas_ = true; fit_window(); }
@@ -3037,7 +3291,8 @@ Action Window::run(View& view) {
                 for(int i=0;i<nk;i++) held=held||ks[i];
                 for(SDL_Gamepad* pad:pads_) for(int i=0;i<SDL_GAMEPAD_BUTTON_COUNT;i++) held=held||SDL_GetGamepadButton(pad,SDL_GamepadButton(i));
                 if(!held) splash_swallow_=false; }
-            SDL_Event e; while(SDL_PollEvent(&e)){ if(e.type==SDL_EVENT_QUIT) return Action::Quit; if(e.type==SDL_EVENT_WINDOW_RESIZED) fit_window(); }
+            SDL_Event e; while(SDL_PollEvent(&e)){ if(e.type==SDL_EVENT_QUIT) return Action::Quit; if(e.type==SDL_EVENT_WINDOW_RESIZED) fit_window();
+                if(e.type==SDL_EVENT_GAMEPAD_ADDED) open_pad(e.gdevice.which); }  // (one connected meanwhile)
             if(splash_active_||splash_swallow_){ SDL_Delay(8); continue; } }
 
         if (suite(view) && (page_ == 0 || page_ == 4 || page_ == 5) && SDL_GetTicks() >= stick_ready_) {
@@ -3060,6 +3315,13 @@ Action Window::run(View& view) {
                                  SDL_GetTicks() - picker_start_ < 300;
         if (!SDL_WaitEventTimeout(&e, seam_moving ? 16 : 50)) continue;
         do {
+            if (edit_option_ >= 0) {
+                Action a = Action::None;
+                if (edit_event(view, e, a)) {
+                    if (a != Action::None) return a;
+                    continue;
+                }
+            }
             if (e.type == SDL_EVENT_QUIT) return Action::Quit;
             if (e.type == SDL_EVENT_WINDOW_RESIZED || e.type == SDL_EVENT_WINDOW_PIXEL_SIZE_CHANGED ||
                 e.type == SDL_EVENT_WINDOW_DISPLAY_SCALE_CHANGED) {
@@ -3071,17 +3333,49 @@ Action Window::run(View& view) {
                 return Action::Install;
             }
             if (e.type == SDL_EVENT_GAMEPAD_ADDED) {
+                const size_t before = pads_.size();
                 open_pad(e.gdevice.which);
+                if (pads_.size() > before) keys_ = true;
+                continue;
+            }
+            if (e.type == SDL_EVENT_GAMEPAD_REMOVED) {
+                for (auto it = pads_.begin(); it != pads_.end(); ++it) {
+                    if (SDL_GetGamepadID(*it) == e.gdevice.which) {
+                        SDL_CloseGamepad(*it);
+                        pads_.erase(it);
+                        break;
+                    }
+                }
                 continue;
             }
             if (e.type == SDL_EVENT_MOUSE_WHEEL && (page_ == 1 || page_ == 2)) {
                 scroll_y_ = std::clamp(scroll_y_ - e.wheel.y * 34.0f, 0.0f, max_scroll_);
                 continue;
             }
+            if (e.type == SDL_EVENT_MOUSE_BUTTON_UP && e.button.button == SDL_BUTTON_LEFT && drag_on_) {
+                // The end of a press on the card's scrolled part: not dragged, it was a tap on the row it went down on.
+                drag_on_ = false;
+                if (drag_moved_ || drag_stop_ < 0) continue;
+                float lx = e.button.x, ly = e.button.y;
+                SDL_RenderCoordinatesFromWindow(renderer_, e.button.x, e.button.y, &lx, &ly);
+                if (size_t(drag_stop_) < stops.size() && inside(stops[size_t(drag_stop_)].at, lx, ly)) {
+                    const Action a = activate(view, stops, drag_stop_);
+                    if (a != Action::None) return a;
+                }
+                continue;
+            }
             if (e.type == SDL_EVENT_MOUSE_MOTION) {
                 keys_ = false;
                 float lx = e.motion.x, ly = e.motion.y;
                 SDL_RenderCoordinatesFromWindow(renderer_, e.motion.x, e.motion.y, &lx, &ly);
+                if (drag_on_ && (page_ == 1 || page_ == 2)) {  // (a finger or the mouse dragging the card)
+                    if (!drag_moved_ && std::fabs(ly - drag_y0_) > 10.0f) drag_moved_ = true;
+                    if (drag_moved_) {
+                        scroll_y_ = std::clamp(drag_scroll0_ - (ly - drag_y0_), 0.0f, max_scroll_);
+                        hover_ = -1;
+                        continue;
+                    }
+                }
                 hover_ = -1;
                 for (size_t i = 0; i < stops.size(); i++) {
                     if (inside(stops[i].at, lx, ly)) {
@@ -3099,12 +3393,27 @@ Action Window::run(View& view) {
                     listening_action_ = -1;
                     continue;
                 }
+                int hit = -1;
                 for (size_t i = 0; i < stops.size(); i++) {
                     if (inside(stops[i].at, lx, ly)) {
-                        const Action a = activate(view, stops, int(i));
-                        if (a != Action::None) return a;
+                        hit = int(i);
                         break;
                     }
+                }
+                // On the Settings card's rows (or on About's empty space, the credits): the press may be a drag
+                // that scrolls, so a row acts when it is let go without moving (MOUSE_BUTTON_UP above).
+                const float card_y = 104.0f, card_h = h_ - card_y - 24.0f;
+                const bool in_body = ly > card_y + 62.0f && ly < card_y + card_h - kFooterH;
+                const bool scrollable = (page_ == 1 && in_body && (hit < 0 || body_stop(stops[size_t(hit)]))) ||
+                                        (page_ == 2 && hit < 0);
+                if (scrollable) {
+                    drag_on_ = true, drag_moved_ = false;
+                    drag_y0_ = ly, drag_scroll0_ = scroll_y_, drag_stop_ = hit;
+                    continue;
+                }
+                if (hit >= 0) {
+                    const Action a = activate(view, stops, hit);
+                    if (a != Action::None) return a;
                 }
             } else if (e.type == SDL_EVENT_KEY_DOWN) {
                 keys_ = true;
@@ -3166,7 +3475,9 @@ Action Window::run(View& view) {
                     else page_ = page_ == 3 ? map_return_ : 0;
                     continue;
                 }
-                if ((page_ == 1 || page_ == 2) && (sc == SDL_SCANCODE_PAGEDOWN || sc == SDL_SCANCODE_PAGEUP))
+                if (page_ == 1 && (sc == SDL_SCANCODE_PAGEDOWN || sc == SDL_SCANCODE_PAGEUP))
+                    scroll_settings(view, scroll_y_ + (sc == SDL_SCANCODE_PAGEDOWN ? 220.0f : -220.0f), 0);
+                else if (page_ == 2 && (sc == SDL_SCANCODE_PAGEDOWN || sc == SDL_SCANCODE_PAGEUP))
                     scroll_y_ = std::clamp(scroll_y_ + (sc == SDL_SCANCODE_PAGEDOWN ? 220.0f : -220.0f), 0.0f, max_scroll_);
                 else if (sc == SDL_SCANCODE_UP) move(view, stops, -1, 0);
                 else if (sc == SDL_SCANCODE_DOWN) move(view, stops, 1, 0);
@@ -3207,7 +3518,7 @@ Action Window::run(View& view) {
                         listening_ds_ = -1;
                         return Action::ControlsChanged;
                     }
-                    listening_ds_ = -1;
+                    listen_note_ = "L3, R3 and Home keep their own uses";  // (still waiting)
                     continue;
                 }
                 // A keyboard-only row waiting (Mic blow, Lid close, Phantom Zelda): a controller press never navigates
@@ -3233,7 +3544,9 @@ Action Window::run(View& view) {
                     if (code >= 0) { const Action a = suite_key(view, code); if (a != Action::None) return a; }
                     continue;
                 }
-                if (page_ == 2 && (pad_b == ntr::kPadLeftShoulder || pad_b == ntr::kPadRightShoulder))
+                if (page_ == 1 && (pad_b == ntr::kPadLeftShoulder || pad_b == ntr::kPadRightShoulder))
+                    scroll_settings(view, scroll_y_ + (pad_b == ntr::kPadRightShoulder ? 220.0f : -220.0f), 0);
+                else if (page_ == 2 && (pad_b == ntr::kPadLeftShoulder || pad_b == ntr::kPadRightShoulder))
                     scroll_y_ = std::clamp(scroll_y_ + (pad_b == ntr::kPadRightShoulder ? 220.0f : -220.0f),
                                            0.0f, max_scroll_);
                 else if (pad_b == ntr::kPadUp) move(view, stops, -1, 0);
@@ -3251,8 +3564,54 @@ Action Window::run(View& view) {
                     if (suite(view)) nav_back();
                     else page_ = page_ == 3 ? map_return_ : 0;
                 }
+            } else if (e.type == SDL_EVENT_GAMEPAD_AXIS_MOTION &&
+                       (e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ||
+                        e.gaxis.axis == SDL_GAMEPAD_AXIS_RIGHT_TRIGGER) &&
+                       e.gaxis.value > 16384) {
+                const int pad_b = e.gaxis.axis == SDL_GAMEPAD_AXIS_LEFT_TRIGGER ? ntr::kPadLeftTrigger
+                                                                                : ntr::kPadRightTrigger;
+                if (listening_action_ >= 0) {
+                    if (bind_action_pad(view, pad_b)) {
+                        listening_action_ = -1;
+                        return Action::ControlsChanged;
+                    }
+                } else if (listening_ds_ >= 0) {
+                    if (ntr::bind_pad(view.buttons, listening_ds_, pad_b)) {
+                        listening_ds_ = -1;
+                        return Action::ControlsChanged;
+                    }
+                    listening_ds_ = -1;
+                }
             }
         } while (SDL_PollEvent(&e));
+        // Left-stick navigation (with repeat) when not listening for a button bind.
+        // (not on Home, a game's page and Launcher options: those read it at the top of the loop, and one push moved two steps)
+        if (edit_option_ < 0 && listening_ds_ < 0 && listening_extra_ < 0 && listening_action_ < 0 && !pads_.empty() &&
+            !(suite(view) && (page_ == 0 || page_ == 4 || page_ == 5))) {
+            int dx = 0, dy = 0;
+            constexpr int kDead = 16000;
+            for (SDL_Gamepad* pad : pads_) {
+                const int lx = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTX);
+                const int ly = SDL_GetGamepadAxis(pad, SDL_GAMEPAD_AXIS_LEFTY);
+                if (std::abs(lx) > kDead || std::abs(ly) > kDead) {
+                    if (std::abs(lx) >= std::abs(ly)) dx = lx < 0 ? -1 : 1;
+                    else dy = ly < 0 ? -1 : 1;
+                    break;
+                }
+            }
+            const uint64_t now_ms = SDL_GetTicks();
+            if (dx == 0 && dy == 0) {
+                stick_dx_ = stick_dy_ = 0;
+                stick_next_ms_ = 0;
+            } else if (dx != stick_dx_ || dy != stick_dy_ || now_ms >= stick_next_ms_) {
+                const bool first = (dx != stick_dx_ || dy != stick_dy_);
+                stick_dx_ = dx, stick_dy_ = dy;
+                stick_next_ms_ = now_ms + (first ? 300u : 130u);
+                keys_ = true;
+                const Action a = move(view, stops, dy, dx);
+                if (a != Action::None) return a;
+            }
+        }
     }
 }
 

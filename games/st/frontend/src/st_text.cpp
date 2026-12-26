@@ -2,17 +2,20 @@
 #include "stb_truetype.h"
 
 #include "st_text.hpp"
+#include "st_zelda.hpp"
 #include "st_hooks.hpp"
 
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <cstring>
+#include <functional>
 #include <mutex>
 #include <unordered_map>
 #include <vector>
 
 #include "button_icons.hpp"
+#include "hd_cover.hpp"
 #include "ntr/recomp.h"
 
 namespace st {
@@ -69,6 +72,7 @@ struct DrawnText {
 };
 
 std::atomic<bool> g_enabled{false};
+std::atomic<bool> g_subtitles{false};  // Top text on touch: record the DS's letters too (set_hd_text_enabled)
 std::atomic<bool> g_ptbr_remap{false};
 
 uint16_t remap_codepoint(uint16_t ccode) {
@@ -87,13 +91,24 @@ std::unordered_map<uint32_t, ObjCanvas> g_canvases;
 std::vector<PendingEntry> g_pending[2];  // indexed by 2D engine (0 = A, 1 = B)
 std::vector<HdGlyph> g_visible[2];       // indexed by screen layer (0 = top, 1 = bottom)
 std::vector<DrawnText> g_drawn_pending[2];  // every text object drawn this frame, by 2D engine
+// The words of an OAM flush, by 2D engine.
+struct FlushedText {
+    std::vector<PendingEntry> glyphs;
+    std::vector<DrawnText> drawn;
+};
+// The words follow their sprites (hd_text_frame): the game flushes at the vertical blank, the sprites go to the OAM right
+// after, and to the screen with the picture that comes next.
+FlushedText g_flushed[2];  // the last flush's
+std::vector<HdGlyph> g_next[2];  // the letters of the next picture
 std::vector<TextBox> g_box_pending[2];   // the text boxes drawn this frame, by 2D engine
 std::vector<TextBox> g_box_visible[2];   // ... as shown, by screen layer
 std::vector<TextBox> g_line_pending[2];  // the lines of text in them, by 2D engine (text_lines)
 std::vector<TextBox> g_line_visible[2];  // ... as shown, by screen layer
 std::atomic<bool> g_objs_on{false};        // set_touch_objs
+std::atomic<bool> g_hide_zelda{false};     // hide_zelda_icons
 std::vector<ntr::ObjRect> g_obj_visible[2];  // the sprites shown, by screen layer (touch_objs) ...
 uint32_t g_obj_seq[2] = {0, 0};              // ... and their snapshot's number
+TextBox g_top_bubble{0, 0, 0, 0};            // the top screen's speech bubble, empty when none (top_speech_bubble)
 std::atomic<bool> g_dual_3d{false};      // two-screen 3D: engine B's text is not shown (set_dual_screen_3d)
 
 // The HD dialogue's font (RocknRoll One, #271).
@@ -249,14 +264,57 @@ uint32_t rgb555_to_argb(uint16_t c15, uint8_t bright_mode, uint8_t bright_factor
     return 0xFF000000u | (uint32_t(r) << 16) | (uint32_t(g) << 8) | uint32_t(b);
 }
 
+using Read16 = std::function<uint16_t(uint32_t)>;
+
+// Word lists into the letters to draw: in the colours their palette has now, less what the DS hides of them.
+void resolve_text(const Read16& rd16, int engine, uint32_t dispcnt, const std::vector<PendingEntry>& glyphs,
+                  const std::vector<DrawnText>& drawn, std::vector<HdGlyph>& out) {
+    if (glyphs.empty()) return;
+    const uint16_t mb = rd16(engine == 0 ? kMasterBrightA : kMasterBrightB);
+    const uint32_t pal_ram = engine == 0 ? kObjPalA : kObjPalB;
+    out.reserve(out.size() + glyphs.size());
+    // Text under a panel: on the DS a background layer drawn between two text objects hides the one behind where
+    // they overlap (the collection's letter, its paper a background in front of the letter list's titles). The HD
+    // text is drawn over everything, so such text is left out: a glyph of a text object, with another text object
+    // of a lower OBJ priority over it and an enabled background whose priority lies between the two.
+    const uint32_t bgcnt = engine == 0 ? 0x04000008u : 0x04001008u;
+    const uint8_t bg_prio[4] = {uint8_t(rd16(bgcnt) & 3u), uint8_t(rd16(bgcnt + 2) & 3u), uint8_t(rd16(bgcnt + 4) & 3u), uint8_t(rd16(bgcnt + 6) & 3u)};
+    const auto covered = [&](const PendingEntry& e) {
+        const float gx0 = e.glyph.ds_x, gy0 = e.glyph.ds_y;
+        const float gx1 = gx0 + std::max(1.0f, e.glyph.slot_w), gy1 = gy0 + std::max(1.0f, e.glyph.cell_h);
+        for (const DrawnText& d : drawn) {
+            if (d.prio >= e.prio || gx1 <= d.x0 || gx0 >= d.x1 || gy1 <= d.y0 || gy0 >= d.y1) continue;
+            for (int k = 0; k < 4; k++)
+                if ((dispcnt & (1u << (8 + k))) && bg_prio[k] >= d.prio && bg_prio[k] < e.prio) return true;
+        }
+        return false;
+    };
+    const ntr::ObjCover<Read16> cover(rd16, engine, dispcnt);
+    for (size_t i = 0; i < glyphs.size();) {
+        const PendingEntry& box = glyphs[i];
+        const size_t from = out.size();
+        for (; i < glyphs.size() && glyphs[i].pal_idx == box.pal_idx && glyphs[i].glyph.box_x0 == box.glyph.box_x0 &&
+               glyphs[i].glyph.box_y0 == box.glyph.box_y0; i++) {
+            const PendingEntry& e = glyphs[i];
+            if (covered(e)) continue;
+            HdGlyph g = e.glyph;
+            const uint16_t c15 = rd16(pal_ram + uint32_t(e.pal_idx) * 32u + uint32_t(e.solid_color_idx) * 2u);
+            g.argb = rgb555_to_argb(c15, uint8_t((mb >> 14) & 3u), uint8_t(mb & 0x1Fu));
+            out.push_back(g);
+        }
+        if (!cover.cut(out.data() + from, out.data() + out.size(), box.pal_idx)) out.resize(from);
+    }
+}
+
 bool is_whitespace(uint16_t cp) {
     return cp == 0x0020u || cp == 0x00A0u || cp == 0x3000u;
 }
 
 }  // namespace
 
-void set_hd_text_enabled(bool enabled) {
+void set_hd_text_enabled(bool enabled, bool subtitles) {
     g_enabled.store(enabled, std::memory_order_relaxed);
+    g_subtitles.store(subtitles, std::memory_order_relaxed);
 }
 
 bool hd_text_enabled() {
@@ -276,10 +334,12 @@ void hd_text_reset() {
     g_canvases.clear();
     g_pending[0].clear();
     g_pending[1].clear();
+    for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
     g_visible[0].clear();
     g_visible[1].clear();
     g_obj_visible[0].clear();
     g_obj_visible[1].clear();
+    g_top_bubble = {0, 0, 0, 0};
 }
 
 namespace {
@@ -325,7 +385,28 @@ bool hd_text_restore(const std::vector<uint8_t>& data) {
     g_canvases = std::move(canvases);
     g_pending[0].clear();
     g_pending[1].clear();
+    for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
     return true;
+}
+
+void hd_text_frame(const std::function<uint16_t(uint32_t)>& video16, const ntr::Frame& frame, bool a_on_top) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    if (g_dual_3d.load(std::memory_order_relaxed)) {  // (there each flush's words are shown at once: st_text_oam_flush)
+        for (int e = 0; e < 2; e++) g_flushed[e] = {}, g_next[e].clear();
+        return;
+    }
+    g_visible[0].clear(), g_visible[1].clear();
+    for (int e = 0; e < 2; e++) {
+        // This picture's, as they were worked out when its sprites came...
+        const uint16_t mb = frame.master_bright[e];
+        const bool dark = (mb >> 14 & 3u) != 0 && (mb & 0x1Fu) >= 16;
+        if ((frame.dispcnt[e] & (1u << 12)) && !dark) g_visible[(e == 0) == a_on_top ? 0 : 1].swap(g_next[e]);
+        // ...and the next one's: its sprites, colours and patterns are in place now. (The flushed words are kept: a game
+        // that draws every second frame shows its sprites, and these, twice.)
+        g_next[e].clear();
+        const uint32_t regs = e == 0 ? 0x04000000u : 0x04001000u;
+        resolve_text(video16, e, video16(regs) | uint32_t(video16(regs + 2)) << 16, g_flushed[e].glyphs, g_flushed[e].drawn, g_next[e]);
+    }
 }
 
 void text_boxes(int layer, std::vector<TextBox>& out) {
@@ -342,6 +423,13 @@ void text_lines(int layer, std::vector<TextBox>& out) {
     out = g_line_visible[layer];
 }
 
+bool top_speech_bubble(TextBox& out) {
+    std::lock_guard<std::mutex> lock(g_mutex);
+    out = g_top_bubble;
+    return out.x1 > out.x0;
+}
+
+void hide_zelda_icons(bool hide) { g_hide_zelda.store(hide); }
 void set_touch_objs(bool on) {
     if (g_objs_on.exchange(on) == on || on) return;
     std::lock_guard<std::mutex> lock(g_mutex);  // (off: nothing kept that a later look could take as now)
@@ -371,6 +459,19 @@ void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) {
 // Spirit Tracks's HD text for the engine's presenter (hd_text.hpp).
 namespace ntr::game {
 void hd_text_draw_list(int layer, std::vector<HdGlyph>& out) { st::hd_text_draw_list(layer, out); }
+void text_boxes(int layer, std::vector<TextBox>& out) {
+    std::vector<st::TextBox> boxes;
+    st::text_boxes(layer, boxes);
+    out.clear();
+    out.reserve(boxes.size());
+    for (const auto& b : boxes) out.push_back({b.x0, b.y0, b.x1, b.y1});
+}
+bool top_speech_bubble(TextBox& out) {
+    st::TextBox b;
+    if (!st::top_speech_bubble(b)) return false;
+    out = {b.x0, b.y0, b.x1, b.y1};
+    return true;
+}
 const stbtt_fontinfo* hd_font_info() { return st::hd_font_info(); }
 const stbtt_fontinfo* ui_font_info() { return st::ensure_ui_font(); }
 }  // namespace ntr::game
@@ -574,12 +675,15 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
         }
     }
     const bool hd = st::g_enabled.load(std::memory_order_relaxed);  // (off: the DS drew the letters, not the icons)
+    const bool subtitles = st::g_subtitles.load(std::memory_order_relaxed);
 
     auto& dst = st::g_pending[engine];
     dst.reserve(dst.size() + it->second.glyphs.size());
     for (const st::RecordedGlyph& g : it->second.glyphs) {
-        if (!hd && !ntr::icons::is_icon(g.codepoint)) continue;
-        if (g.color_idx & st::kDsDrawn) continue;  // (the DS's own pixels are there: HD text was off when it was written)
+        // The DS's own pixels are there (HD text off when it was written): only the subtitles want the letter.
+        const bool ds = (g.color_idx & st::kDsDrawn) != 0;
+        if (ds && !subtitles) continue;
+        if (!hd && !ds && !ntr::icons::is_icon(g.codepoint)) continue;
         st::PendingEntry e;
         e.glyph.codepoint = g.codepoint;
         e.glyph.ds_x = float(screen_x + int32_t(g.x));
@@ -594,12 +698,36 @@ extern "C" void st_text_obj_draw(NtrCpu* c) {
         e.glyph.box_y0 = float(screen_y);
         e.glyph.box_x1 = float(screen_x + std::clamp(box_w, 0, 512));
         e.glyph.box_y1 = float(screen_y + std::clamp(box_h, 0, 384));
+        e.glyph.ds_drawn = ds;
         e.pal_idx = pal_idx;
         e.prio = prio;
         // 2bpp NFTR: v=1..3 maps to palette cl + v - 1; solid fill (v=3) is (cl + 2) & 0xF.
         e.solid_color_idx = static_cast<uint8_t>((g.bpp >= 2 ? (g.color_idx + 2u) : g.color_idx) & 0xFu);
         dst.push_back(e);
     }
+}
+
+// The sprites the game is about to show, out of its OAM manager (NNSG2dOamManagerInstance): +0x00 the lists by priority,
+// 0x18 bytes each, +0x0C how many; a list's sprites at +0x08, its affine ones at +0x0C; a sprite: its attributes 0
+// and 1, attribute 2 at +0x04, the next at +0x0C. Zelda's two icons among them are hidden.
+static void hide_zelda_sprites(NtrCpu* c, uint32_t mgr) {
+    const auto ram = [](uint32_t a) { return a >= 0x02000000u && a < 0x02400000u && !(a & 3); };
+    static thread_local std::vector<uint32_t> at;
+    static thread_local std::vector<ntr::ObjRect> objs;
+    at.clear(), objs.clear();
+    const uint32_t lists = ntr_rd32(c, mgr), count = ntr_rd16(c, mgr + 0x0C);
+    if (!ram(lists) || count > 256) return;
+    for (uint32_t i = 0; i < count; i++)
+        for (const uint32_t head : {8u, 12u})
+            for (uint32_t n = ntr_rd32(c, lists + i * 0x18 + head), left = 256; ram(n) && left; n = ntr_rd32(c, n + 0x0C), left--)
+                if (ntr::ObjRect r; ntr::obj_rect(ntr_rd16(c, n), ntr_rd16(c, n + 2), ntr_rd16(c, n + 4), r)) at.push_back(n), objs.push_back(r);
+    const st::zelda::Icons icons = st::zelda::find_icons(objs);
+    const auto in = [](const st::zelda::Box& b, const ntr::ObjRect& r) { return r.x0 >= b.x0 && r.x1 <= b.x1 && r.y0 >= b.y0 && r.y1 <= b.y1; };
+    for (size_t k = 0; k < objs.size(); k++)
+        if (st::zelda::icon_sprite(objs[k]) || (icons.view && in(icons.view_box, objs[k])) ||
+            (icons.call && in(icons.call_box, objs[k])) ||
+            (icons.view && objs[k].x1 <= 6 && objs[k].y1 > icons.view_box.y0))  // (the last: their black backing, at the screen's edge)
+            ntr_wr16(c, at[k], uint16_t((ntr_rd16(c, at[k]) & ~0x0300u) | 0x0200u));
 }
 
 // Main 0x02009B18 (before): func_02009b18(oam_mgr), Phantom Hourglass's NNS_G2dApplyOamManagerToProxy (matched by
@@ -616,11 +744,11 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
     const uint16_t mb = ntr_rd16(c, engine == 0 ? st::kMasterBrightA : st::kMasterBrightB);
     const uint8_t bright_mode = static_cast<uint8_t>((mb >> 14) & 3u);
     const uint8_t bright_factor = static_cast<uint8_t>(mb & 0x1Fu);
-    const uint32_t pal_ram = (engine == 0) ? st::kObjPalA : st::kObjPalB;
 
     // POWCNT1 bit 15: 1 => Engine A on top screen (layer 0); 0 => Engine A on bottom screen (layer 1).
     const bool swap = ((ntr_rd32(c, st::kPowCnt1) >> 15) & 1u) != 0;
     const int layer = (engine == 0) ? (swap ? 0 : 1) : (swap ? 1 : 0);
+    if (layer == 1 && st::g_hide_zelda.load(std::memory_order_relaxed)) hide_zelda_sprites(c, c->r[0]);
 
     std::lock_guard<std::mutex> lock(st::g_mutex);
     auto& pending = st::g_pending[engine];
@@ -633,7 +761,7 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
     auto& visible = unshown ? unshown_glyphs : st::g_visible[layer];
     auto& boxes = unshown ? unshown_boxes : st::g_box_visible[layer];
     auto& lines = unshown ? unshown_lines : st::g_line_visible[layer];
-    visible.clear();
+    if (st::g_dual_3d.load(std::memory_order_relaxed)) visible.clear();  // (else: hd_text_frame)
     boxes.clear();
     lines.clear();
     if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) boxes = st::g_box_pending[engine], lines = st::g_line_pending[engine];
@@ -649,34 +777,22 @@ extern "C" void st_text_oam_flush(NtrCpu* c) {
             objs.clear();
         st::g_obj_seq[layer]++;
     }
-
-    if (obj_on && !pending.empty() && !(bright_mode != 0 && bright_factor >= 16)) {
-        visible.reserve(pending.size());
-        // Text under a panel: on the DS a background layer drawn between two text objects hides the one behind where
-        // they overlap (the collection's letter, its paper a background in front of the letter list's titles). The HD
-        // text is drawn over everything, so such text is left out: a glyph of a text object, with another text object
-        // of a lower OBJ priority over it and an enabled background whose priority lies between the two.
-        const uint32_t bg01 = ntr_rd32(c, engine == 0 ? 0x04000008u : 0x04001008u);
-        const uint32_t bg23 = ntr_rd32(c, engine == 0 ? 0x0400000Cu : 0x0400100Cu);
-        const uint8_t bg_prio[4] = {uint8_t(bg01 & 3u), uint8_t((bg01 >> 16) & 3u), uint8_t(bg23 & 3u), uint8_t((bg23 >> 16) & 3u)};
-        const auto covered = [&](const st::PendingEntry& e) {
-            const float gx0 = e.glyph.ds_x, gy0 = e.glyph.ds_y;
-            const float gx1 = gx0 + std::max(1.0f, e.glyph.slot_w), gy1 = gy0 + std::max(1.0f, e.glyph.cell_h);
-            for (const st::DrawnText& d : st::g_drawn_pending[engine]) {
-                if (d.prio >= e.prio || gx1 <= d.x0 || gx0 >= d.x1 || gy1 <= d.y0 || gy0 >= d.y1) continue;
-                for (int k = 0; k < 4; k++)
-                    if ((dispcnt & (1u << (8 + k))) && bg_prio[k] >= d.prio && bg_prio[k] < e.prio) return true;
-            }
-            return false;
-        };
-        for (const st::PendingEntry& e : pending) {
-            if (covered(e)) continue;
-            ntr::HdGlyph g = e.glyph;
-            const uint32_t addr = pal_ram + uint32_t(e.pal_idx) * 32u + uint32_t(e.solid_color_idx) * 2u;
-            const uint16_t c15 = ntr_rd16(c, addr);
-            g.argb = st::rgb555_to_argb(c15, bright_mode, bright_factor);
-            visible.push_back(g);
+    // The top screen's speech bubble, from the same sprites: on the screen before its text box is known.
+    if (!unshown && layer == 0) {
+        st::g_top_bubble = {0, 0, 0, 0};
+        if (obj_on && !(bright_mode != 0 && bright_factor >= 16) && (st::hd_text_enabled() || st::g_subtitles.load(std::memory_order_relaxed))) {
+            static thread_local std::vector<ntr::ObjRect> objs;
+            ntr::read_oam([c](uint32_t a) { return ntr_rd16(c, a); }, engine == 0 ? 0x07000000u : 0x07000400u, objs);
+            auto& b = st::g_top_bubble;
+            if (!ntr::speech_bubble(objs, b.x0, b.y0, b.x1, b.y1)) b = {0, 0, 0, 0};
         }
+    }
+
+    if (!st::g_dual_3d.load(std::memory_order_relaxed)) {
+        st::g_flushed[engine].glyphs.swap(pending), st::g_flushed[engine].drawn.swap(st::g_drawn_pending[engine]);
+    } else if (obj_on && !(bright_mode != 0 && bright_factor >= 16)) {
+        const st::Read16 rd16 = [c](uint32_t a) { return uint16_t(ntr_rd16(c, a)); };
+        st::resolve_text(rd16, engine, dispcnt, pending, st::g_drawn_pending[engine], visible);
     }
     pending.clear();
     st::g_drawn_pending[engine].clear();

@@ -94,6 +94,7 @@ public final class DsPad extends View {
 
     private final Activity activity;
     private final SharedPreferences prefs;
+    private final boolean menuBottomLeft;  // the game's Menu button is there (Phantom Hourglass)
     private final List<Control> controls = new ArrayList<>();
     private final SparseArray<Control> fingers = new SparseArray<>();  // pointer id -> control it holds
     private final SparseArray<Integer> dpadBits = new SparseArray<>();  // pointer id -> direction on the D-pad
@@ -108,7 +109,7 @@ public final class DsPad extends View {
     private boolean zeldaHeld;
     // The Single layout (the native side draws its own minimap in the picture), and whether the top screen was asked
     // for from it (the TOP button then goes back to Single, not to the touch screen).
-    private boolean singleShown, topFromSingle;
+    private boolean singleShown, autoShown, topFromSingle;
     private GameMenu menu;  // the ≡ button's panel (NtrGameActivity sets it)
     private boolean stickMode;   // the D-pad is an analog stick
     private int wideMode;        // 0: normal 4:3; 1: 16:9; 2: 21:9; 3: 16:10
@@ -139,6 +140,7 @@ public final class DsPad extends View {
         super(activity);
         this.activity = activity;
         prefs = activity.getSharedPreferences(cfg.prefsName, Activity.MODE_PRIVATE);
+        menuBottomLeft = cfg.boatControls;
         // Left bar: the D-pad, L, Select, and the menu and Top-screen buttons above.
         controls.add(new Control(KIND_DPAD, 0, 0, "dpad", "", "dpad", LEFT, 0.24f, 0.62f, 0.17f));
         controls.add(new Control(KIND_SHOULDER, NativeInput.L, 0, "l", "L", "shoulders", LEFT, 0.16f, 0.30f, 0.06f));
@@ -330,7 +332,9 @@ public final class DsPad extends View {
     /** The screen(s) shown: NativeInput.SCREEN_TOUCH, SCREEN_TOP, SCREEN_BOTH or SCREEN_SINGLE. */
     int screen() {
         return bothShown ? NativeInput.SCREEN_BOTH : topShown ? NativeInput.SCREEN_TOP
-                : singleShown ? NativeInput.SCREEN_SINGLE : NativeInput.SCREEN_TOUCH;
+                : singleShown ? NativeInput.SCREEN_SINGLE
+                : autoShown   ? NativeInput.SCREEN_AUTO
+                              : NativeInput.SCREEN_TOUCH;
     }
 
     // The TOP button, a tap on the minimap, L3: the top screen, and back (to Single when it came from there).
@@ -341,6 +345,7 @@ public final class DsPad extends View {
     void setScreen(int screen) {
         topFromSingle = screen == NativeInput.SCREEN_TOP && (singleShown || (topShown && topFromSingle));
         singleShown = screen == NativeInput.SCREEN_SINGLE;
+        autoShown = screen == NativeInput.SCREEN_AUTO;
         topShown = screen == NativeInput.SCREEN_TOP;
         bothShown = screen == NativeInput.SCREEN_BOTH;
         NativeInput.nativeShowScreen(screen);
@@ -403,10 +408,11 @@ public final class DsPad extends View {
 
     // The picture, as frontend/src/layout.hpp places it: its width (landscape) or bottom edge (portrait: at the top, a
     // small margin, one or two DS screens the width of the phone).
-    private float pictureWidth() {
-        final float content = bothShown ? 384f : 192f, across = wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f;
-        return across * Math.min(getWidth() / across, getHeight() / content);
-    }
+    private float pictureWidth() { return pictureAcross() * pictureScale(); }
+
+    private float pictureAcross() { return wideMode == 2 ? 448f : wideMode == 1 ? 342f : wideMode == 3 ? 308f : 256f; }
+
+    private float pictureScale() { return Math.min(getWidth() / pictureAcross(), getHeight() / (bothShown ? 384f : 192f)); }
 
     private float portraitTop() {
         final float h = getHeight(), w = getWidth();
@@ -471,33 +477,51 @@ public final class DsPad extends View {
     // Its place by default, from this phone's screen: the bottom-left corner, 4:3, as large as the left bar allows under
     // the D-pad (at least a sixth of the screen's height: over the D-pad's lower edge on a short bar). Moved or resized
     // in the editor, it keeps that size times the editor's factor, centred where it was put.
-    private RectF defaultMapRect() {
-        final float h = getHeight(), m = h * 0.015f;
+    private float mapMargin() { return getHeight() * 0.015f; }
+
+    private float defaultMapHeight() {
+        final float h = getHeight(), m = mapMargin();
         float top = h * 0.5f;
         for (Control c : controls)
             if (c.kind == KIND_DPAD && visible(c)) top = cy(c) + radius(c) + m;
         final float bar = Math.max(areaWidth() - 2f * m, h * 0.2f);
-        final float mh = Math.max(h * 0.16f, Math.min(h - m - top, bar * 0.75f));
-        final RectF r = new RectF(m, h - m - mh, m + mh * 4f / 3f, h - m);
-        // A button switched on down there (Select, a moved one) stays clear: the map starts right of it.
+        return Math.max(h * 0.16f, Math.min(h - m - top, bar * 0.75f));
+    }
+
+    // A button switched on down there (Select, a moved one) stays clear: the map then goes higher up the bar, a little
+    // smaller if it must (MapPlace).
+    private RectF defaultMapRect() {
+        final List<float[]> buttons = new ArrayList<>();
+        float[] dpad = null;
         for (Control c : controls) {
-            if (c.kind == KIND_MAP || c.kind == KIND_DPAD || !visible(c)) continue;
-            final float x = cx(c), y = cy(c), rad = radius(c) * (c.kind == KIND_SHOULDER ? 1.8f : 1f);
-            if (x - rad < r.right && x + rad > r.left && y + rad > r.top && y - rad < r.bottom && x < getWidth() / 2f)
-                r.offsetTo(Math.max(r.left, x + rad + m), r.top);
+            if (c.kind == KIND_MAP || !visible(c)) continue;
+            final float x = cx(c), y = cy(c), ry = radius(c), rx = ry * (c.kind == KIND_SHOULDER ? 1.8f : 1f);
+            if (x >= getWidth() / 2f) continue;
+            final float[] box = {x - rx, y - ry, x + rx, y + ry};
+            if (c.kind == KIND_DPAD) dpad = box;
+            else buttons.add(box);
         }
-        return r;
+        final float[] r = MapPlace.place(getHeight(), defaultMapHeight(), mapMargin(),
+                (getWidth() - pictureWidth()) / 2f, buttons, dpad, gameButton());
+        return new RectF(r[0], r[1], r[2], r[3]);
+    }
+
+    // Phantom Hourglass's Menu button, in the picture's bottom-left corner: 56 x 28 of the DS's pixels. (Also while the
+    // top screen is shown, so the minimap does not jump when a tap on it swaps the screens.) Spirit Tracks': on the right.
+    private float[] gameButton() {
+        if (!menuBottomLeft) return null;
+        final float ds = pictureScale(), left = (getWidth() - pictureWidth()) / 2f, bottom = (getHeight() + 192f * ds) / 2f;
+        return new float[] {left, bottom - 28f * ds, left + 56f * ds, bottom};
     }
 
     private RectF mapRect(Control c) {
-        final RectF d = defaultMapRect();
-        if (!c.moved) return d;
-        final float hw = d.width() / 2f * c.mScale, hh = d.height() / 2f * c.mScale;
+        if (!c.moved) return defaultMapRect();
+        final float hh = defaultMapHeight() / 2f * c.mScale, hw = hh * 4f / 3f;
         final float x = c.mSide == LEFT ? c.mx * getHeight() : getWidth() - c.mx * getHeight(), y = c.my * getHeight();
         return new RectF(x - hw, y - hh, x + hw, y + hh);
     }
 
-    private boolean mapShown(Control c) { return !portrait() && !bothShown && !singleShown && groupOn(c.group) && !c.hidden; }
+    private boolean mapShown(Control c) { return !portrait() && !bothShown && !singleShown && !autoShown && groupOn(c.group) && !c.hidden; }
 
     // The game hides its HUD (cutscenes): the frontend then leaves the minimap out, and so do its frame and its tap.
     // Asked a few times a second while the minimap is on.
@@ -597,6 +621,7 @@ public final class DsPad extends View {
                 }
                 invalidate();
             }
+            if (menu != null && !menu.isOpen() && NativeInput.nativeTakeStartMenuRequest()) menu.open();
             postDelayed(this, 100);
         }
     };
@@ -632,6 +657,28 @@ public final class DsPad extends View {
         sentMap[2] = mw;
         sentMap[3] = mh;
         NativeInput.nativeSetMap(x, y, mw, mh);
+    }
+
+    private int sentLeftClear = -1, sentTopClear = -1;
+
+    // Tells the frontend how far in the buttons shown at the upper left reach: a gauge the game has there (Phantom
+    // Hourglass's fishing) is drawn beside them, not under them. Not the row along the top: only the gauge's top end
+    // reaches it, and further in the gauge would be far from the edge. That row is told apart, for a HUD in the corner
+    // (the salvage arm's marks).
+    private void sendLeftClear() {
+        final float w = getWidth(), h = getHeight();
+        float in = 0, top = 0;
+        for (Control c : controls) {
+            if (c.kind == KIND_MAP || !visible(c) || away(c)) continue;
+            final float r = radius(c) * (c.kind == KIND_SHOULDER ? 1.9f : 1f), x = cx(c), y = cy(c);
+            if (x < w * 0.25f && y - r < h * 0.46f && y + r > h * 0.12f) in = Math.max(in, x + r);
+            if (x < w * 0.25f && y - r < h * 0.12f) top = Math.max(top, x + r);
+        }
+        final int px = Math.round(in), topPx = Math.round(top);
+        if (px == sentLeftClear && topPx == sentTopClear) return;
+        sentLeftClear = px;
+        sentTopClear = topPx;
+        NativeInput.nativeSetLeftClear(px, topPx);
     }
 
     private void drawMap(Canvas canvas, Control c, int alpha) {
@@ -673,11 +720,33 @@ public final class DsPad extends View {
     private int screenPolls;
     private boolean away;
 
+    // At sea in Phantom Hourglass, a wide picture has the game's lever, Route and Menu button under these: a group that
+    // covers one of them is away as a whole, so a tap on Stop stops the ship. Beside the picture they stay.
+    private static final int VEHICLE_BOAT = 1;  // ntr::VehicleMode::Boat
+    private boolean atSea, shipLeft;
+
+    private boolean coversShip(String group) {
+        final float ds = pictureScale(), wide = pictureWidth();
+        for (Control c : controls)
+            if (group.equals(c.group) && visible(c) && ShipButtons.covers(cx(c), cy(c), radius(c) * HIT_GROW,
+                    (getWidth() - wide) / 2f, (getHeight() - 192f * ds) / 2f, wide, ds, shipLeft)) return true;
+        return false;
+    }
+
     private boolean away(Control c) {
+        if (atSea && !portrait() && !bothShown && ("face".equals(c.group) || "startselect".equals(c.group))
+                && coversShip(c.group)) return true;
         return away && (c.kind == KIND_DPAD || "face".equals(c.group) || "shoulders".equals(c.group));
     }
 
     private void pollScreen() {
+        final boolean sea = NativeInput.nativeVehicleMode() == VEHICLE_BOAT;
+        final boolean left = sea && NativeInput.nativeShipLeft();
+        if ((sea != atSea || left != shipLeft) && (!sea || (fingers.size() == 0 && !stick.held()))) {  // (never while a control is held)
+            atSea = sea;
+            shipLeft = left;
+            invalidate();
+        }
         final boolean on = hideInMenus() && NativeInput.nativeStylusScreen();
         screenPolls = on ? Math.min(AWAY_POLLS, screenPolls + 1) : 0;
         final boolean now = on && (away || (screenPolls >= AWAY_POLLS && fingers.size() == 0 && !stick.held()));
@@ -699,7 +768,7 @@ public final class DsPad extends View {
         for (Control c : controls) {
             if (editing ? !shownInEditor(c) : !visible(c) || away(c)) continue;
             if (c.kind == KIND_MAP) {
-                if (!portrait() && !bothShown && !singleShown && (editing ? mapRect(c) : mapShownRect(c)).contains(x, y) && best == null) {
+                if (!portrait() && !bothShown && !singleShown && !autoShown && (editing ? mapRect(c) : mapShownRect(c)).contains(x, y) && best == null) {
                     best = c;
                     bestD = Float.MAX_VALUE / 2;  // (a round control over it still wins)
                 }
@@ -725,7 +794,7 @@ public final class DsPad extends View {
             suitArea(c);
             final float w = getWidth(), bar = (w - pictureWidth()) / 2f;
             if (!visible(c) || away(c) || !area.contains(x / w) || y < stickAreaTop()) return null;
-            final boolean beside = !singleShown && (portrait() || x < bar || x > w - bar);
+            final boolean beside = !singleShown && !autoShown && (portrait() || x < bar || x > w - bar);
             return beside || NativeInput.nativeWalking() ? c : null;
         }
         return null;
@@ -764,6 +833,7 @@ public final class DsPad extends View {
     protected void onDraw(Canvas canvas) {
         ensureLayout();
         sendMap();
+        sendLeftClear();
         if (editing || areaEditing) canvas.drawColor(0x66000000);
         final int full = Math.round(255 * opacity());
         for (Control c : controls) {
@@ -776,7 +846,7 @@ public final class DsPad extends View {
                     else drawDpad(canvas, c, alpha);
                     break;
                 case KIND_SHOULDER: drawShoulder(canvas, c, pressed, alpha); break;
-                case KIND_MAP: if (!portrait() && !bothShown && !singleShown) drawMap(canvas, c, alpha); break;
+                case KIND_MAP: if (!portrait() && !bothShown && !singleShown && !autoShown) drawMap(canvas, c, alpha); break;
                 default: drawRound(canvas, c, pressed, alpha); break;
             }
             if (editing && c == selected) {  // the selected one: a ring around it
@@ -1214,9 +1284,10 @@ public final class DsPad extends View {
                     return true;
                 }
                 if (c != m) return false;
-                final RectF rr = mapRect(m), d = defaultMapRect();
-                map.down(e.getPointerId(i), x, y, rr.centerX(), rr.centerY(), m.moved ? m.mScale : 1f,
-                        d.width(), d.height(), getWidth(), getHeight());
+                final RectF rr = mapRect(m);
+                final float mapH = defaultMapHeight();
+                map.down(e.getPointerId(i), x, y, rr.centerX(), rr.centerY(), rr.height() / mapH,
+                        mapH * 4f / 3f, mapH, getWidth(), getHeight());
                 postDelayed(mapLongPress, 400);
                 return true;
             }
@@ -1412,7 +1483,7 @@ public final class DsPad extends View {
     // phones of another shape.
     private void moveTo(Control c, float px, float py) {
         final float w = getWidth(), h = Math.max(1f, getHeight());
-        if (!c.moved) c.mScale = 1f;
+        if (!c.moved) c.mScale = c.kind == KIND_MAP ? defaultMapRect().height() / defaultMapHeight() : 1f;
         c.moved = true;
         c.mSide = px < w / 2f ? LEFT : RIGHT;
         c.mx = (c.mSide == LEFT ? px : w - px) / h;

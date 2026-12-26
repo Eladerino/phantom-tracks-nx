@@ -69,10 +69,10 @@ static void test_item_from_item_manager() {
     g_mem[kPlayer + 0x04] = 1346917453;
     c = frame();
     CHECK(c.item == 1 && c.profile == ntr::AimProfile::Path);
-    // The Whirlwind, as ever: Radial at 32 px, and it needs the microphone.
+    // The Whirlwind: Radial at 64 px (nearer, Link turns too slowly), and it needs the microphone.
     g_mem[kItemManager + 0x00] = 0;
     c = frame();
-    CHECK(c.item == 0 && c.profile == ntr::AimProfile::Radial && c.radius_px == 32 && c.needs_mic);
+    CHECK(c.item == 0 && c.profile == ntr::AimProfile::Radial && c.radius_px == 64 && c.needs_mic);
     // The import artefact: the dormant twin now holds the save's stored Boomerang (1), as it does through
     // the load window, while the live manager has the Whip (2) equipped. The adapter reads the live one.
     g_mem[kDormantManager + 0x00] = 1;
@@ -94,7 +94,20 @@ static void test_item_missing() {
     CHECK(c.item == -1 && c.profile == ntr::AimProfile::None);
 }
 
+// The Whip Race and the Pirate Hideout keep an item out: aimed without L or R there, and only there.
+static void test_game_holds_item() {
+    g_mem.clear();
+    CHECK(!st::aim::game_holds_item(56, peek) && !st::aim::game_holds_item(59, peek));  // (put away)
+    g_mem[0x027E057C] = 0x304;
+    CHECK(st::aim::game_holds_item(56, peek) && st::aim::game_holds_item(59, peek));
+    CHECK(st::aim::reach(56, 2, 64) == 320.0f && st::aim::reach(56, 3, 96) == 96.0f && st::aim::reach(0, 2, 64) == 64.0f);
+    CHECK(!st::aim::game_holds_item(74, peek) && !st::aim::game_holds_item(-1, peek));
+    g_mem[0x027E057C] = 4;
+    CHECK(!st::aim::game_holds_item(56, peek));
+}
+
 int main() {
+    test_game_holds_item();
     test_item_from_item_manager();
     test_item_missing();
     if (failures) {

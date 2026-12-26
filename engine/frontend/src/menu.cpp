@@ -168,16 +168,16 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         }
     }
 
-    // ---- States: a grid of the twelve slots; the chosen one large in the help pane, with its actions
+    // ---- States: a grid of the twelve slots (and the autosaves); the chosen one large in the help pane, with its actions
     if (t == MenuTab::States) {
-        const int cols = g.narrow && g.rows.w < 520 * u ? 3 : 4, lines = (kStateSlots + cols - 1) / cols;
+        const int cols = g.narrow && g.rows.w < 520 * u ? 3 : 4, count = state_cards(s), lines = (count + cols - 1) / cols;
         const float gap = 10 * u, inset = 12 * u;
         const float cw_w = (g.rows.w - 2 * inset - gap * float(cols - 1)) / float(cols);
         const float cap = 42 * u;  // (its name and time, under the picture)
         const float cw_h = (g.rows.h - 2 * inset - gap * float(lines - 1)) / float(lines);
         const float th = std::min(cw_w * 0.75f, cw_h - cap);
         const float tw = th / 0.75f;
-        for (int i = 0; i < kStateSlots; i++) {
+        for (int i = 0; i < count; i++) {
             const float cx = g.rows.x + inset + float(i % cols) * (cw_w + gap), cy = g.rows.y + inset + float(i / cols) * (th + cap + gap);
             g.cards[size_t(i)] = {cx, cy, cw_w, th + cap};
             g.thumbs[size_t(i)] = {cx + (cw_w - tw) / 2, cy + 4 * u, tw, th - 4 * u};
@@ -251,9 +251,17 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
     if (modal >= 0) {
         std::string q;
         if (modal == kAskOverwrite)
-            q = "Save over slot " + std::to_string(s.slot) + "? The state saved " +
-                s.slot_time[size_t(std::clamp(s.slot, 1, kStateSlots) - 1)] + " is replaced.";
-        else if (modal == kAskResetTrophies) q = "Reset every trophy? The ones you unlocked are locked again.";
+            q = tr("Save over slot ", "¿Sobrescribir la ranura ") + std::to_string(s.slot) +
+                tr("? The state saved ", "? El estado guardado ") +
+                s.slot_time[size_t(std::clamp(s.slot, 1, kStateSlots) - 1)] +
+                tr(" is replaced.", " se reemplazará.");
+        else if (modal == kAskLoad)
+            q = tr("Load ", "¿Cargar ") + card_name(state_card(s)) + tr(" (saved ", " (") +
+                s.slot_time[size_t(state_card(s))] +
+                tr(")? What you did since then is lost.", ")? Lo que hiciste desde entonces se pierde.");
+        else if (modal == kAskResetTrophies)
+            q = tr("Reset every trophy? The ones you unlocked are locked again.",
+                   "¿Reiniciar todos los trofeos? Los que conseguiste volverán a bloquearse.");
         else if (modal == kAskDevChoice) q = dev_choice_question(modal_arg / 16, s.dev);
         else if (const MenuRow* r = find_row(g.rows_data, modal)) q = r->confirm;
         const float w = std::min(520 * u, p.w - 40 * u);
@@ -271,51 +279,55 @@ Menu::Geometry Menu::geometry(const MenuState& s, float win_w, float win_h) cons
         const MenuRow* row = nullptr;
         if (g.focus >= 0 && g.focus < int(g.rows_data.size())) row = &g.rows_data[size_t(g.focus)];
         if (capture >= 0) {
-            h.push_back({{}, page == MenuPage::KeyboardKeys ? "Press the new key" : "Press the new button or key", {}});
-            h.push_back({{"Esc"}, "Cancel", SDL_SCANCODE_ESCAPE});
+            h.push_back({{}, page == MenuPage::KeyboardKeys ? tr("Press the new key", "Pulsa la nueva tecla")
+                                                            : tr("Press the new button or key", "Pulsa el nuevo botón o tecla"),
+                         {}});
+            h.push_back({{"Esc"}, tr("Cancel", "Cancelar"), SDL_SCANCODE_ESCAPE});
         } else if (modal >= 0) {
-            h.push_back({{"LEFTRIGHT"}, "Choose", {}});
-            h.push_back({{"A"}, "OK", SDL_SCANCODE_RETURN});
-            h.push_back({{"B"}, "Cancel", SDL_SCANCODE_ESCAPE});
+            h.push_back({{"LEFTRIGHT"}, tr("Choose", "Elegir"), {}});
+            h.push_back({{"A"}, tr("OK", "Aceptar"), SDL_SCANCODE_RETURN});
+            h.push_back({{"B"}, tr("Cancel", "Cancelar"), SDL_SCANCODE_ESCAPE});
         } else if (popup >= 0) {
-            h.push_back({{"UPDOWN"}, "Choose", {}});
-            h.push_back({{"A"}, "Pick", SDL_SCANCODE_RETURN});
-            h.push_back({{"B"}, "Close", SDL_SCANCODE_ESCAPE});
+            h.push_back({{"UPDOWN"}, tr("Choose", "Elegir"), {}});
+            h.push_back({{"A"}, tr("Pick", "Elegir"), SDL_SCANCODE_RETURN});
+            h.push_back({{"B"}, tr("Close", "Cerrar"), SDL_SCANCODE_ESCAPE});
         } else {
             if (t == MenuTab::States) {
-                h.push_back({{"A"}, "Options", SDL_SCANCODE_RETURN});
-                h.push_back({{"X"}, "Save", SDL_SCANCODE_S});
-                h.push_back({{"Y"}, "Load", SDL_SCANCODE_L});
+                h.push_back({{"A"}, tr("Options", "Opciones"), SDL_SCANCODE_RETURN});
+                h.push_back({{"X"}, tr("Save", "Guardar"), SDL_SCANCODE_S});
+                h.push_back({{"Y"}, tr("Load", "Cargar"), SDL_SCANCODE_L});
             } else if (t == MenuTab::Trophies) {
                 if (s.achievements.total_count > 0) {
-                    h.push_back({{"X"}, "Filter", SDL_SCANCODE_S});
-                    h.push_back({{"SELECT"}, "Icons & reset", SDL_SCANCODE_DELETE});
+                    h.push_back({{"X"}, tr("Filter", "Filtrar"), SDL_SCANCODE_S});
+                    h.push_back({{"SELECT"}, tr("Icons & reset", "Iconos y reinicio"), SDL_SCANCODE_DELETE});
                 }
             } else if (row && row->focusable()) {
                 switch (row->kind) {
-                    case RowKind::Toggle: h.push_back({{"A"}, "Switch", SDL_SCANCODE_RETURN}); break;
+                    case RowKind::Toggle: h.push_back({{"A"}, tr("Switch", "Cambiar"), SDL_SCANCODE_RETURN}); break;
                     case RowKind::Choice:
-                        h.push_back({{"LEFTRIGHT"}, "Change", {}});
-                        h.push_back({{"A"}, "List", SDL_SCANCODE_RETURN});
+                        h.push_back({{"LEFTRIGHT"}, tr("Change", "Cambiar"), {}});
+                        h.push_back({{"A"}, tr("List", "Lista"), SDL_SCANCODE_RETURN});
                         break;
                     case RowKind::Stepper:
-                        h.push_back({{"LEFTRIGHT"}, "Pick", {}});
+                        h.push_back({{"LEFTRIGHT"}, tr("Pick", "Elegir"), {}});
                         if (!row->verb.empty()) h.push_back({{"A"}, row->verb, SDL_SCANCODE_RETURN});
                         break;
                     case RowKind::Buttons:
-                        h.push_back({{"LEFTRIGHT"}, "Pick", {}});
-                        h.push_back({{"A"}, "Do it", SDL_SCANCODE_RETURN});
+                        h.push_back({{"LEFTRIGHT"}, tr("Pick", "Elegir"), {}});
+                        h.push_back({{"A"}, tr("Do it", "Hacer"), SDL_SCANCODE_RETURN});
                         break;
-                    case RowKind::Capture: h.push_back({{"A"}, "Change", SDL_SCANCODE_RETURN}); break;
-                    case RowKind::Page: h.push_back({{"A"}, "Open", SDL_SCANCODE_RETURN}); break;
-                    default: h.push_back({{"A"}, row->verb.empty() ? "Choose" : row->verb, SDL_SCANCODE_RETURN}); break;
+                    case RowKind::Capture: h.push_back({{"A"}, tr("Change", "Cambiar"), SDL_SCANCODE_RETURN}); break;
+                    case RowKind::Page: h.push_back({{"A"}, tr("Open", "Abrir"), SDL_SCANCODE_RETURN}); break;
+                    default:
+                        h.push_back({{"A"}, row->verb.empty() ? tr("Choose", "Elegir") : row->verb, SDL_SCANCODE_RETURN});
+                        break;
                 }
             }
-            h.push_back({{"B"}, page != MenuPage::Main ? "Back" : "Close", SDL_SCANCODE_ESCAPE});
-            h.push_back({{"L", "R"}, "Tabs", SDL_SCANCODE_PAGEDOWN});
+            h.push_back({{"B"}, page != MenuPage::Main ? tr("Back", "Atrás") : tr("Close", "Cerrar"), SDL_SCANCODE_ESCAPE});
+            h.push_back({{"L", "R"}, tr("Tabs", "Pestañas"), SDL_SCANCODE_PAGEDOWN});
             // (not beside "A Resume": the same thing twice)
             if (page == MenuPage::Main && !(row && std::string_view(row->key) == "game.resume"))
-                h.push_back({{"START"}, "Resume", SDL_SCANCODE_F1});
+                h.push_back({{"START"}, tr("Resume", "Continuar"), SDL_SCANCODE_F1});
         }
         std::vector<float> widths;
         float total = 0;
@@ -469,7 +481,7 @@ MenuResult Menu::activate(const MenuRow& r, MenuState& s) {
             popup_pick = std::max(r.chosen, 0);
             return MenuResult::None;
         case RowKind::Action:
-            if (r.danger) {
+            if (!r.confirm.empty()) {
                 modal = r.id;
                 modal_pick = 0;
                 return MenuResult::None;
@@ -524,7 +536,7 @@ MenuResult Menu::pick_popup(int entry, MenuState& s) {
     if (entry < 0 || entry >= int(e.size()) || !e[size_t(entry)].enabled) return MenuResult::None;
     const int c = e[size_t(entry)].choice;
     if (id == kPopupSlot) {
-        const bool used = !s.slot_time[size_t(std::clamp(s.slot, 1, kStateSlots) - 1)].empty();
+        const bool used = !s.slot_time[size_t(state_card(s))].empty();
         if (c == 0) return MenuResult::LoadState;
         if (used) {
             modal = kAskOverwrite, modal_pick = 0;
@@ -545,6 +557,7 @@ MenuResult Menu::answer_modal(MenuState& s) {
     if (modal_pick != 1) return MenuResult::None;
     modal_pick = 0;
     if (m == kAskOverwrite) return MenuResult::SaveState;
+    if (m == kAskLoad) return MenuResult::LoadState;
     if (m == kAskResetTrophies) {
         ach_focus = 0;
         return MenuResult::ResetAchievements;
@@ -555,17 +568,22 @@ MenuResult Menu::answer_modal(MenuState& s) {
 
 MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
     constexpr int cols = 4;
-    const int i = std::clamp(s.slot, 1, kStateSlots) - 1;
+    const int i = state_card(s), n = state_cards(s);
+    s.slot = i + 1;  // (an autosave was chosen and there are none now: the card shown as chosen)
     int to = i;
-    if (key == SDL_SCANCODE_LEFT) to = (i + kStateSlots - 1) % kStateSlots;
-    if (key == SDL_SCANCODE_RIGHT) to = (i + 1) % kStateSlots;
-    if (key == SDL_SCANCODE_UP) to = (i + kStateSlots - cols) % kStateSlots;
-    if (key == SDL_SCANCODE_DOWN) to = (i + cols) % kStateSlots;
+    if (key == SDL_SCANCODE_LEFT) to = (i + n - 1) % n;
+    if (key == SDL_SCANCODE_RIGHT) to = (i + 1) % n;
+    if (key == SDL_SCANCODE_UP) {
+        to = i - cols;
+        if (to < 0) to = i + (n - 1 - i) / cols * cols;  // (round to the last line that has this column)
+    }
+    if (key == SDL_SCANCODE_DOWN) to = i + cols < n ? i + cols : i % cols;
     if (to != i) {
         s.slot = to + 1;
         return MenuResult::Changed;
     }
     const bool used = !s.slot_time[size_t(i)].empty();
+    if (on_autosave(s) && (key == SDL_SCANCODE_S || !used)) return MenuResult::None;  // (loaded, never saved to)
     if (key == SDL_SCANCODE_RETURN || key == SDL_SCANCODE_KP_ENTER || key == SDL_SCANCODE_SPACE) {
         popup = kPopupSlot;
         popup_pick = used ? 0 : 1;
@@ -578,7 +596,8 @@ MenuResult Menu::states_key(SDL_Scancode key, MenuState& s) {
         }
         return MenuResult::SaveState;
     }
-    if (key == SDL_SCANCODE_L && used) return MenuResult::LoadState;
+    if (key == SDL_SCANCODE_L && used)  // (one press: it asks. A opens the slot's list, whose Load is a second one)
+        modal = kAskLoad, modal_pick = 0;
     return MenuResult::None;
 }
 
@@ -809,7 +828,7 @@ MenuResult Menu::click_at(float x, float y, float win_w, float win_h, float ui, 
         if (g.hint_rects[i].contains(x, y) && g.hints[i].send != SDL_SCANCODE_UNKNOWN) return key(g.hints[i].send, s);
 
     if (on_tab(MenuTab::States)) {
-        for (int i = 0; i < kStateSlots; i++)
+        for (int i = 0; i < state_cards(s); i++)
             if (g.cards[size_t(i)].contains(x, y)) {
                 if (s.slot == i + 1) return key(SDL_SCANCODE_RETURN, s);  // (the chosen one again: its options)
                 s.slot = i + 1;

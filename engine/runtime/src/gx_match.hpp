@@ -43,23 +43,73 @@ inline bool is_vertex_op(uint8_t op) { return op >= 0x20 && op <= 0x28; }
 bool same_opcodes(const std::vector<Entry>& a, const std::vector<Entry>& b);
 
 // A run of commands drawn with one matrix setup: it starts where the stream sets the matrix mode or loads or restores
-// a matrix after something that was not matrix work. Its key covers the opcodes and the polygon/texture attributes
-// (not the alpha or polygon ID, which change as an object fades or as others come and go before it), so the same
-// object drawn in two scenes gets the same key even when its matrices (or vertices) moved.
+// a matrix after something that was not matrix work. Its key covers the opcodes and the polygon/texture attributes its
+// vertex lists are drawn with (not the alpha or polygon ID, which change as an object fades or as others come and go
+// before it), so the same object drawn in two scenes gets the same key even when its matrices (or vertices) moved.
 struct Chunk {
     uint64_t key = 0;
+    uint64_t shape = 0;  // the key without the textures and palettes: the same object with another texture
+    uint64_t model = 0;  // its vertices
     size_t first = 0, entries = 0;
+    size_t head = 0;  // up to its last vertex (0: it has none); what follows sets up the next thing and is not in the key
     // Spatial summary of matrix commands in this chunk (in 1.19.12 fixed point), used by align() to tell repeated
     // identical-key models apart (e.g. grass tufts when one enters or leaves the frustum).
     bool has_pose = false;
     std::array<int32_t, 9> linear = {0x1000, 0, 0, 0, 0x1000, 0, 0, 0, 0x1000};
     int64_t tx = 0, ty = 0, tz = 0;
+    // Where its first vertex list stands in the world (its matrix with the scene's camera taken out), when known.
+    bool placed = false;
+    std::array<float, 9> world_linear = {1, 0, 0, 0, 1, 0, 0, 0, 1};
+    std::array<float, 3> world = {0, 0, 0};
 };
 std::vector<Chunk> chunks(const std::vector<Entry>& e);
 
 // Chunks of `a` and `b` that line up: the longest common subsequence of their keys (weighted by size), as pairs of
 // indices. Empty when the scenes are too large to align.
 std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const std::vector<Chunk>& b);
+
+// The chunks of streams `a` and `b` that are the same object, whatever order the game drew them in: each chunk is
+// known by its model (its vertex data) and where it stands in the world (its first draw's origin, the scene's camera
+// taken out). Chunks of the same shape, size and model closer than half a unit are paired, nearest first; the rest
+// keep the pairing by order (align(), or the same index for the same opcodes), leaving out chunks known to be
+// different objects (a row of statues). Returns pairs (a's chunk, b's chunk) in b's order.
+// With `found` / `placed`: how many of b's chunks were found again by place, of how many with a place.
+std::vector<std::pair<size_t, size_t>> chunk_pairs(const std::vector<Entry>& a, const std::vector<Entry>& b,
+                                                   const std::vector<Chunk>& ca, const std::vector<Chunk>& cb,
+                                                   size_t* found = nullptr, size_t* placed = nullptr);
+
+// A camera as the DS loads it: a point p is drawn at p r + t.
+struct Camera {
+    double r[3][3] = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}};
+    double t[3] = {0, 0, 0};
+};
+// The scene's camera (its first whole load in a position mode). False when it has none.
+bool scene_camera(const std::vector<Entry>& e, Camera& c);
+// Whether the camera jumped from `a` to `b` (a cut: blend does not blend across it): its eye moved more than 16 units
+// (as `b` sees it), or an element of its 3x3 part more than 0.5 (a turn of some 30 degrees). (Not its translation as
+// loaded, which moves by the eye's distance from the world's origin times the turn.)
+bool camera_cut(const std::vector<Entry>& a, const std::vector<Entry>& b);
+// The share of b's objects (chunks with a place) found again where they were in `a`, in the world (0 to 1): high when
+// a cut stays in the same place, about 0 across a fade to somewhere else.
+double same_place(const std::vector<Entry>& a, const std::vector<Entry>& b);
+// A camera `s` (0 to 1) of the way from `a` to `b`, each turning about the point it looks at (straight ahead at view
+// depth `depth_a` / `depth_b`): the rotation along the shortest arc, the point looked at and its depth in straight lines.
+Camera camera_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s);
+// A camera `s` (0 to 1) of the way from `a` to `b` keeping what each looks at (`depth` ahead) in view: the eye and
+// that point each go in a straight line, the up from the rotation along the shortest arc.
+Camera camera_look_between(const Camera& a, double depth_a, const Camera& b, double depth_b, double s);
+// False when that path would bring the point looked at too close to the eye (a turn about the same spot).
+bool camera_look_fits(const Camera& a, double depth_a, const Camera& b, double depth_b);
+// How far the camera turns from `a` to `b` (degrees, the shortest arc) and how far its eye moves (world units).
+// False when either has no rotation to read.
+bool camera_change(const Camera& a, const Camera& b, double& turn, double& moved);
+// The view-space transform that makes `game` into `want` (for apply_view: p game rot + move = p want).
+void view_from(const Camera& game, const Camera& want, double rot[3][3], double move[3]);
+// Every whole matrix loaded in a position mode is followed by the view-space affine transform `rot` (3x3, rows) and
+// `move` (a point p is then drawn at (p M) rot + move). Identity loads (some particles) stay on screen.
+void apply_view(std::vector<Entry>& e, const double rot[3][3], const double move[3]);
+// The view depth of what is drawn in the middle of the picture (the train, Link), or NaN.
+double middle_depth_of(const std::vector<Entry>& e);
 
 // Blends the matrix parameters of `out` (a copy of `b`) back towards `a` by (den - num) / den, where the two streams
 // match (the same opcodes, or aligned chunks). Object matrices (position mode, other than the camera) have their 3x3
@@ -73,9 +123,11 @@ std::vector<std::pair<size_t, size_t>> align(const std::vector<Chunk>& a, const 
 // jumped ahead and back at each of the game's own scenes. So the newer scene's vertex lists in chunks that align with
 // nothing are left out of `out` (their matrix, colour and texture commands stay, so the state after them is right),
 // and the older scene's chunks that align with nothing are put back in where they were, with the state they had.
-// That is done gap by gap between aligned chunks, only where it is exact: each older chunk sets its matrix whole and
-// restores only matrices that aligned chunks stored in both scenes (the camera), changes no matrix mode, stack
-// position or lights, and goes before a newer chunk that sets its matrix whole. A gap where it cannot be done is left
+// That is done gap by gap between aligned chunks, only where it is exact: each older chunk sets its matrix whole, or
+// pops back to and pushes again a matrix that aligned chunks pushed in both scenes (a row of trees drawn from the
+// camera), restores only matrices that aligned chunks stored in both scenes (the camera), changes no matrix mode,
+// stack position or lights, and goes before a newer chunk that sets its matrix whole. Chunks one vertex list runs
+// through (a skinned model) are put back together. A gap where it cannot be done is left
 // as it is (hiding a newer thing whose older one cannot be drawn would make it blink), and so is a scene whose
 // aligned chunks hold less than half of it. `out` then has another length than `b`.
 struct Blend {
@@ -93,6 +145,7 @@ struct Pairs {
     size_t na = 0, nb = 0;
     std::vector<Chunk> ca, cb;
     std::vector<std::pair<size_t, size_t>> pairs;
+    std::vector<std::pair<size_t, size_t>> moved;  // the same thing drawn at another point of the stream
 };
 Blend blend(const std::vector<Entry>& a, const std::vector<Entry>& b, std::vector<Entry>& out, int num, int den,
             Pairs* pairs = nullptr);

@@ -8,9 +8,9 @@
 
 namespace ntr {
 
-// the touch screen, the top screen, both stacked, or Single: both made into one picture scene by scene
-// (single_screen.hpp; to compute_views it is the touch screen, the Single layout's field view)
-enum class Layout { Bottom, Top, Both, Single };
+// the touch screen, the top screen, both stacked, Single (both made into one picture scene by scene), or
+// Auto (chosen dynamically from what the game shows, AutoView).
+enum class Layout { Bottom, Top, Both, Single, Auto };
 
 struct Rect {
     float x = 0, y = 0, w = 0, h = 0;
@@ -20,7 +20,25 @@ struct Rect {
 struct Views {
     bool top_shown = false, bottom_shown = false;
     Rect top, bottom;  // in window pixels
+    int small_layer = -1;  // Layout::Auto, a big screen and a small one: the small one's layer (0 top, 1 bottom)
 };
+
+// Layout::Auto: what the game shows, decided on the game thread and read by the main thread to map touches the same way.
+struct AutoView {
+    enum Mode { Single, Stacked, BigSmall, Split } mode = BigSmall;
+    int main = 1;  // the big (or only) screen's layer: 0 top, 1 bottom
+};
+
+// AutoView::Split: both screens alike, one over the other, with `gap` between them.
+inline Views split_views(float win_w, float win_h, float gap) {
+    constexpr float kW = 256, kH = 192;
+    const float k = std::max(0.0f, std::min(win_w / kW, (win_h - gap) / (2 * kH))), w = kW * k, h = kH * k;
+    const float x = (win_w - w) / 2, y = (win_h - (2 * h + gap)) / 2;
+    Views v;
+    v.top_shown = v.bottom_shown = true;
+    v.top = {x, y, w, h}, v.bottom = {x, y + h + gap, w, h};
+    return v;
+}
 
 // `stretch`: fill the whole window instead (the DS's shape is lost; Both splits the window between the two screens).
 // Widescreen: `wide_extra` DS pixels more on each side of the screen in layer `wide_layer` (0 top, 1 bottom, 2 both: the
@@ -69,6 +87,36 @@ inline Views compute_views(float win_w, float win_h, Layout layout, bool stretch
     return v;
 }
 
+// Views for Layout::Auto from `av`. BigSmall places the secondary screen beside the main one in a side strip.
+inline Views auto_views(float win_w, float win_h, AutoView av, bool stretch = false, int wide_extra = 0,
+                        int wide_layer = 1) {
+    const Layout single = av.main == 0 ? Layout::Top : Layout::Bottom;
+    if (av.mode == AutoView::Single) return compute_views(win_w, win_h, single, stretch, wide_extra, wide_layer);
+    if (av.mode == AutoView::Stacked) return compute_views(win_w, win_h, Layout::Both, stretch, wide_extra, wide_layer);
+    if (av.mode == AutoView::Split) {
+        return stretch ? compute_views(win_w, win_h, Layout::Both, true, wide_extra, wide_layer)
+                       : split_views(win_w, win_h, std::max(6.0f, win_h * 0.01f));
+    }
+    constexpr float kW = 256, kH = 192;
+    const int small = 1 - av.main;
+    const float main_w = kW + (av.main == wide_layer || wide_layer == 2 ? 2.0f * float(wide_extra) : 0.0f);
+    const float small_w = kW + (small == wide_layer || wide_layer == 2 ? 2.0f * float(wide_extra) : 0.0f);
+    Views v = compute_views(win_w, win_h, single, false, wide_extra, wide_layer);
+    const float gap = std::max(6.0f, win_h * 0.01f);
+    constexpr float kMinSmall = 0.3f, kMaxSmall = 0.5f;  // the small screen's width, of the big one's
+    float scale = std::min(win_h / kH, (win_w - 3 * gap) / (main_w * (1 + kMinSmall)));
+    scale = std::max(scale, 0.0f);
+    Rect big{0, (win_h - kH * scale) / 2, main_w * scale, kH * scale}, little;
+    const float sw = std::min(win_w - big.w - 3 * gap, big.w * kMaxSmall), sh = sw * kH / small_w;
+    big.x = (win_w - (big.w + gap + sw)) / 2;
+    little = {big.x + big.w + gap, big.y, sw, sh};
+    v.top_shown = v.bottom_shown = true;
+    (av.main == 0 ? v.top : v.bottom) = big;
+    (av.main == 0 ? v.bottom : v.top) = little;
+    v.small_layer = small;
+    return v;
+}
+
 // Two displays (second_display.hpp): the window shows one screen and the second display the other (`second_layer`:
 // 0 top, 1 bottom), each as large as fits on its own display. `views` is the window's; `second` the second display's
 // rectangle, in its pixels. In two-screen 3D (`wide_layer` 2) both screens are wide, as compute_views has them.
@@ -107,6 +155,54 @@ inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count
     return wx;
 }
 
+// The same for an exact point (to_ds_aim's): how far it is into its pixel is kept.
+inline float unmove_hud_exact(float x, float y, const HudMove* moves = nullptr, int count = 0) {
+    const int wx = int(std::floor(x));
+    return x + float(unmove_hud_x(wx, int(std::floor(y)), moves, count) - wx);
+}
+
+// A touch aimed at the scene where a moved HUD piece would be on the DS: the game still has its button there, out of
+// sight and a little bigger than its picture, so the touch goes beside it. False where it was clear already.
+inline bool clear_of_moved_hud(int& x, int& y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        constexpr int kAround = 12;
+        HudMove m = moves[i];
+        m.x0 -= kAround, m.y0 -= kAround, m.x1 += kAround, m.y1 += kAround;
+        if (m.dx == 0 || x < m.x0 || x >= m.x1 || y < m.y0 || y >= m.y1) continue;
+        const int to[4][2] = {{m.x0 - 1, y}, {m.x1, y}, {x, m.y0 - 1}, {x, m.y1}};
+        int best = -1, far = 1 << 20;
+        for (int k = 0; k < 4; k++) {
+            if (to[k][0] < 0 || to[k][0] > 255 || to[k][1] < 0 || to[k][1] > 191) continue;
+            const int d = std::abs(to[k][0] - x) + std::abs(to[k][1] - y);
+            if (d < far) best = k, far = d;
+        }
+        if (best >= 0) return x = to[best][0], y = to[best][1], true;
+    }
+    return false;
+}
+
+// Whether (x, y) is where a moved HUD piece would be on the DS (its button a little bigger than its picture, as above):
+// in the widescreen picture there is nothing there but the scene.
+inline bool moved_hud_was_at(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    return clear_of_moved_hud(x, y, moves, count);
+}
+// Whether the widescreen picture shows one of the game's controls at its pixel (wx, y); `at(x, y)`: the game has one at
+// that DS pixel. One that was moved out is where it is drawn, and no longer where it was.
+template <class At>
+bool control_shown_at(int wx, int y, const HudMove* moves, int count, At at) {
+    const int x = unmove_hud_x(wx, y, moves, count);
+    return !(x == wx && moved_hud_was_at(wx, y, moves, count)) && at(x, y);
+}
+
+// The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
+inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && x >= m.x0 && x < m.x1) return x + m.dx;
+    }
+    return x;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.
@@ -134,6 +230,13 @@ inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, flo
     const float total = 256.0f + 2.0f * float(extra);
     px = r.x + (dx + float(extra)) * r.w / total;
     py = r.y + dy * r.h / 192.0f;
+}
+
+// Moves the middle (cx, cy) of a mark reaching `r` window pixels each way so that all of it is inside the shown screen
+// `s`. For drawing alone: the pointer may touch the screen's very edge, where half its mark would be off the picture.
+inline void keep_inside(const Rect& s, float r, float& cx, float& cy) {
+    if (s.w >= 2 * r) cx = std::clamp(cx, s.x + r, s.x + s.w - r);
+    if (s.h >= 2 * r) cy = std::clamp(cy, s.y + r, s.y + s.h - r);
 }
 
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen
