@@ -1,5 +1,6 @@
 // The in-game menu's rows (menu_model.hpp).
 #include "menu_model.hpp"
+#include "screen_filter.hpp"
 #include "tr.hpp"
 
 #include "display_guard.hpp"
@@ -122,6 +123,18 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.section = tr("PLAY", "JUGAR");
         out.push_back(std::move(r));
     }
+    // (the DS lid's action: some puzzles need it and no controller button does it, so it is here, where it is found)
+    out.push_back(action(kRowLid, "game.lid", tr("Close the DS", "Cerrar la DS"), tr("Close", "Cerrar"),
+                         ph ? tr("Back to the game with the DS shut for a moment and opened again. Some puzzles need "
+                                 "it. The Temple of the Ocean King's sun crest: check the crest, open the Southwestern "
+                                 "Sea Chart from there, then close the DS.",
+                                 "Vuelve al juego con la DS cerrada un instante y abierta de nuevo. Algunos acertijos "
+                                 "lo necesitan. El emblema del sol del Templo del Rey del Mar: examina el emblema, abre "
+                                 "desde ahí la carta náutica del suroeste y cierra la DS.")
+                            : tr("Back to the game with the DS shut for a moment and opened again, which puts it to "
+                                 "sleep and wakes it.",
+                                 "Vuelve al juego con la DS cerrada un instante y abierta de nuevo, lo que la suspende "
+                                 "y la despierta.")));
     {
         MenuRow r = action(kRowContinue, "game.continue", tr("Continue", "Seguir"),
                            tr("Load", "Cargar"),
@@ -132,12 +145,15 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                                     "al salir.")
                                : tr("Loads the moment you last quit (", "Carga el momento en que saliste (") +
                                      s.resume_time +
-                                     tr("). What you did since the last save state is lost.",
-                                        "). Lo que hiciste desde el último estado guardado se pierde."));
+                                     tr("). It asks first: what you did since then is lost.",
+                                        "). Pregunta antes: lo que hiciste desde entonces se pierde."));
         if (s.resume_time.empty())
             r.reason = tr("Nothing to continue yet: it is written when you quit.",
                           "Aún no hay nada para seguir: se guarda al salir.");
         else r.value = s.resume_time;
+        r.confirm = tr("Go back to the moment you last quit (", "¿Volver al momento en que saliste (") + s.resume_time +
+                    tr(")? What you did since then is lost.", ")? Lo que hiciste desde entonces se pierde.");
+        r.confirm_verb = tr("Load", "Cargar");
         out.push_back(std::move(r));
     }
     out.push_back(action(kRowReport, "game.report", tr("Report a bug", "Reportar un error"),
@@ -182,18 +198,12 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.applies = Applies::NextLaunch;
         out.push_back(std::move(r));
     }
-    out.push_back(action(kRowLid, "game.lid", tr("Close and open the DS lid", "Cerrar y abrir la tapa de la DS"),
-                         tr("Close", "Cerrar"),
-                         tr("Back to the game with the DS shut for a moment and opened again, which puts it to sleep "
-                            "and wakes it. Close the lid (Controls) holds it shut instead.",
-                            "Vuelve al juego con la DS cerrada un instante y abierta de nuevo, lo que la suspende "
-                            "y la despierta. Cerrar la tapa (Controles) la mantiene cerrada.")));
-    out.push_back(toggle(kRowMenuPause, "game.menu_pause", tr("Pause in this menu", "Pausar en este menú"),
-                         s.menu_pause,
-                         tr("The game waits while this menu is open. Off: it keeps running behind the menu, so a change "
-                            "shows live (the game still gets no buttons).",
-                            "El juego espera mientras este menú está abierto. No: sigue corriendo detrás del menú, "
-                            "para ver cambios en vivo (el juego no recibe botones).")));
+    out.push_back(choice(kRowAutosave, "game.autosave", tr("Autosave", "Autoguardado"),
+                         {tr("Off", "No"), "5 min", "10 min", "15 min", "30 min"}, autosave_choice(s.autosave),
+                         tr("Keeps a state by itself after this much play. The last three are in States, apart from your "
+                            "slots and the game's own saves.",
+                            "Guarda un estado solo tras este tiempo de juego. Los tres últimos están en Estados, aparte de "
+                            "tus ranuras y de las partidas del juego.")));
     {
         MenuRow r;
         r.id = kRowClock, r.key = "game.clock", r.label = tr("DS clock", "Reloj de la DS");
@@ -213,11 +223,27 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         r.applies = Applies::AtOnce;
         out.push_back(std::move(r));
     }
+    out.push_back(toggle(kRowMenuPause, "game.menu_pause", tr("Pause in this menu", "Pausar en este menú"),
+                         s.menu_pause,
+                         tr("The game waits while this menu is open. Off: it keeps running behind the menu, so a change "
+                            "shows live (the game still gets no buttons).",
+                            "El juego espera mientras este menú está abierto. No: sigue corriendo detrás del menú, "
+                            "para ver cambios en vivo (el juego no recibe botones).")));
+    {
+        static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                               "60%", "70%", "80%", "90%", "100%"};
+        MenuRow vol = choice(kRowMasterVolume, "game.master_volume", tr("Master volume", "Volumen general"),
+                             kPercentSteps, std::clamp((s.master_volume + 5) / 10, 0, 10),
+                             tr("Overall game audio level (0% mutes sound; 100% is the DS's own level).",
+                                "Nivel general del audio del juego (0% silencia el sonido; 100% es el nivel de la DS)."));
+        vol.section = tr("AUDIO", "AUDIO");
+        out.push_back(std::move(vol));
+    }
     if (ph) {
         MenuRow r = toggle(kRowShip, "ship.controls", tr("Ship controller controls", "Controles del barco con mando"),
                            (s.boat & 1) != 0,
                            tr("At sea, the ship on buttons, keys and the mouse: go and stop, jump, fire the cannon at the "
-                              "sight, the chart and the view. On foot nothing changes.",
+                              "crosshair, the chart and the view. On foot nothing changes.",
                               "En el mar, el barco con botones, teclas y ratón: avanzar y frenar, saltar, disparar "
                               "el cañón a la mira, la carta y la cámara. A pie nada cambia."));
         r.section = tr("SHIP", "BARCO");
@@ -235,12 +261,44 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
         out.push_back(choice(kRowSeaCam, "ship.sea_camera", tr("Sea camera", "Cámara en el mar"),
                              {tr("Normal", "Normal"), tr("Inverted", "Invertida")},
                              s.sea_cam_invert ? 1 : 0,
-                             tr("Which way the camera turns at sea.", "Hacia dónde gira la cámara en el mar.")));
+                             tr("Which way the camera turns at sea. (The field's Free camera is under Controls.)",
+                                "Hacia dónde gira la cámara en el mar. (La Cámara libre del campo está en Controles.)")));
+        out.push_back(toggle(kRowFishing, "ship.fishing_assist", tr("Fishing assist", "Ayuda de pesca"), s.fishing_assist,
+                             tr("With a fish on the line, hold A: it reels, keeps the line safe and lets go in time. You set the hook.",
+                                "Con un pez en el anzuelo, mantén A: recoge, cuida el sedal y suelta a tiempo. Tú lo enganchas.")));
+        out.push_back(toggle(kRowAutoHourglass, "fight.auto_hourglass", tr("Auto hourglass", "Reloj de arena automático"),
+                             s.auto_hourglass,
+                             tr("In the last fights, with the Phantom Sphere ready: LT (a quick tap, with Lock-on), the R key or a tap on its icon stops time, "
+                                "the hourglass drawn for you.",
+                                "En los últimos combates, con la esfera espectral lista: LT (un toque breve, con Fijar objetivo), la tecla R o un toque en su icono "
+                                "detienen el tiempo; el reloj de arena se dibuja solo.")));
+        out.push_back(toggle(kRowGoron, "goron.direct", tr("Gongoron on buttons", "Gongoron con botones"), s.goron_direct,
+                             tr("Where Gongoron is with you: a tap of LT (R on the keyboard) swaps with him, and B rolls him at an enemy. No tap on his portrait needed.",
+                                "Donde Gongoron te acompaña: un toque de LT (R en el teclado) cambia con él, y B lo hace rodar contra un enemigo. Sin tocar su retrato.")));
+        r = toggle(kRowFreeSailing, "ship.free_sailing", tr("Free sailing", "Navegación libre"),
+                   !s.europe && s.free_sailing,
+                   s.europe ? tr("Steer the ship directly at sea. USA release only: classic route mode on this Europe ROM.",
+                                 "Dirige el barco directamente en el mar. Solo edición EE. UU.: modo ruta clásica en esta ROM europea.")
+                            : tr("Steer the ship directly at sea without drawing a route on the Sea Chart; hold Stop to back up (classic route mode when off).",
+                                 "Dirige el barco directamente en el mar sin trazar una ruta en la carta náutica; mantén Parar para retroceder (modo ruta clásica si está desactivado)."));
+        if (s.europe) r.reason = tr("USA release only.", "Solo edición EE. UU.");
+        out.push_back(std::move(r));
+        const bool free_sea = !s.europe && s.free_sailing;
+        r = toggle(kRowSailingCalls, "ship.sailing_calls", tr("Linebeck's sailing calls", "Avisos de Linebeck al navegar"),
+                   !free_sea || s.sailing_calls,
+                   tr("\"Hard turn to port!\" and such while you steer. The story, warnings and hits are always heard. "
+                      "Always on without Free sailing.",
+                      "«¡Todo a babor!» y similares mientras diriges el barco. La historia, las advertencias y los golpes se oyen siempre. "
+                      "Siempre activados sin Navegación libre."));
+        if (!free_sea) r.reason = tr("Always on without Free sailing.", "Siempre activados sin Navegación libre.");
+        out.push_back(std::move(r));
     } else {
         const bool on = (s.train & 1) != 0;
         MenuRow r = toggle(kRowTrain, "train.controls", tr("Train button controls", "Controles del tren con botones"), on,
-                           tr("The train on buttons: the D-pad and X work the lever, the switch and the whistle.",
-                              "El tren con botones: la cruceta y X manejan la palanca, el desvío y el silbato."));
+                           tr("The train on buttons, keys and the mouse: the triggers work the lever; the switch, the whistle, "
+                              "the cannon and the rail map have the buttons and keys of the launcher's Controller Mapping.",
+                              "El tren con botones, teclas y ratón: los gatillos manejan la palanca; el desvío, el silbato, "
+                              "el cañón y el mapa de vías tienen los botones y teclas de Controller Mapping del lanzador."));
         r.section = tr("TRAIN", "TREN");
         out.push_back(std::move(r));
         r = toggle(kRowTrainDetent, "train.detent", tr("Stop before reverse", "Parar antes de retroceder"),
@@ -255,13 +313,6 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                       "Prepara el siguiente desvío antes de llegar: el tren lo toma al pasar."));
         if (!on) r.reason = tr("Needs Train button controls.", "Requiere Controles del tren con botones.");
         out.push_back(std::move(r));
-        r = toggle(kRowAutoDuet, "flute.duet", tr("Auto Duet", "Dueto automático"), s.auto_duet,
-                   tr("In a duet with a Lokomo, the Spirit Flute plays your part by itself.",
-                      "En un dueto con un Lokomo, la Flauta Terrenal toca tu parte sola."));
-        r.section = tr("SPIRIT FLUTE", "FLAUTA TERRENAL");
-        out.push_back(std::move(r));
-        out.push_back(toggle(kRowAutoBlow, "flute.blow", "Auto Blow", s.auto_blow,
-                             "While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop."));
         MenuRow song;
         song.id = kRowFluteSong, song.key = "flute.song", song.label = tr("Play a song", "Tocar un canto");
         song.kind = RowKind::Stepper;
@@ -274,18 +325,27 @@ void game_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        "Izquierda y Derecha eligen un canto; A lo toca y cierra el menú. Solo con la flauta afuera.");
         song.applies = Applies::Action;
         song.kept = Kept::Session;
+        song.section = tr("SPIRIT FLUTE", "FLAUTA TERRENAL");
         out.push_back(std::move(song));
+        out.push_back(toggle(kRowAutoBlow, "flute.blow", tr("Auto Blow", "Soplo automático"), s.auto_blow,
+                             tr("While you hold the flute's pipes, Link blows by himself: slide to pick a note, lift to stop.",
+                                "Mientras mantienes los tubos de la flauta, Link sopla solo: desliza para elegir una nota, suelta para parar.")));
+        out.push_back(toggle(kRowAutoDuet, "flute.duet", tr("Auto Duet", "Dueto automático"), s.auto_duet,
+                             tr("In a duet with a Lokomo, the Spirit Flute plays your part by itself.",
+                                "En un dueto con un Lokomo, la Flauta Terrenal toca tu parte sola.")));
         // Phantom Zelda (st_zelda.hpp; the Zelda key is on the Keyboard keys page): the USA release's only.
-        r = choice(kRowZeldaMove, "zelda.move", "Phantom Zelda",
-                   {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre")},
-                   s.zelda_ok ? std::clamp(s.zelda_move, 0, 1) : 0,
-                   tr("The Zelda key (or a controller's D-pad Up) with the stick: Drawn path draws her path, Free move "
-                      "hands her the stick. A tap turns the view; held, it calls her.",
-                      "La tecla Zelda (o Cruceta Arriba en el mando) con la palanca: Ruta trazada dibuja su camino, "
-                      "Movimiento libre le pasa la palanca. Un toque gira la cámara; mantenida, la llama."));
+        r = choice(kRowZeldaMove, "zelda.move", tr("Phantom Zelda controls", "Controles de Phantom Zelda"),
+                   {tr("Drawn path (DS)", "Ruta trazada (DS)"), tr("Free move", "Movimiento libre"), tr("Direct", "Directo")},
+                   s.zelda_ok ? std::clamp(s.zelda_move, 0, 2) : 0,
+                   tr("The Zelda key (or a controller's LT) with the stick: Drawn path draws her path, Free move "
+                      "hands her the stick with a tap. In Drawn path a tap turns the view; held, it calls her. Direct swaps to her with a "
+                      "tap, with every order on buttons, keys or the mouse.",
+                      "La tecla Zelda (o LT en el mando) con la palanca: Ruta trazada dibuja su camino, "
+                      "Movimiento libre le pasa la palanca con un toque. En Ruta trazada un toque gira la cámara; mantenida, la llama. Directo cambia "
+                      "a ella con un toque, con todas las órdenes en botones, teclas o ratón."));
         r.section = "PHANTOM ZELDA";
         if (!s.zelda_ok) {
-            r.enabled = {true, false};
+            r.enabled = {true, false, false};
             r.reason = tr("USA release only: the DS's stylus on this Europe ROM.",
                           "Solo edición EE. UU.: el lápiz de la DS en esta ROM europea.");
         }
@@ -327,17 +387,21 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     const auto two_enabled = two_screen_row_enabled();
     out.push_back(choice(kRowTwoScreen, "display.two_screen", tr("Two-screen scenes", "Escenas en dos pantallas"),
                          {tr("Two halves", "Dos mitades"), tr("One camera", "Una cámara")},
-                         two_screen_row_chosen(s.one_camera),
+                         two_screen_row_chosen(s.layout == Layout::Single ? s.single_one_camera : s.one_camera),
                          kSwitchBuild
                              ? tr("A boss fight on both screens, as the Screen setting shows it. One camera is not on "
                                   "Switch yet: a saved One camera setting is kept, but the two halves run.",
                                   "Un jefe en ambas pantallas, como indica Pantalla. Una cámara aún no está en Switch: "
                                   "si está guardada se conserva, pero se usan las dos mitades.")
-                             : tr("A boss fight on both screens: as the Screen setting shows it, or as one wide picture "
-                                  "from one camera, the HUD at its edges, whatever the Screen setting but Both (needs "
-                                  "OpenGL).",
-                                  "Un jefe en ambas pantallas: como indica Pantalla, o como una sola imagen amplia con "
-                                  "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL)."),
+                             : s.layout == Layout::Single
+                             ? tr("A scene on both screens (boss fights, some cutscenes): one wide picture from one camera, "
+                                  "or its two halves joined (needs OpenGL).",
+                                  "Una escena en ambas pantallas (jefes, algunas escenas): una sola imagen amplia con una "
+                                  "cámara, o sus dos mitades unidas (requiere OpenGL).")
+                             : tr("A boss fight on both screens: as the Screen setting shows it, or as one wide picture from "
+                            "one camera, the HUD at its edges, whatever the Screen setting but Both (needs OpenGL).",
+                            "Un jefe en ambas pantallas: como indica Pantalla, o como una sola imagen amplia con "
+                            "una cámara y el HUD en los bordes, salvo en Ambas (requiere OpenGL).",
                          std::vector<bool>(two_enabled.begin(), two_enabled.end())));
 #ifndef __SWITCH__
     r = toggle(kRowFullscreen, "display.fullscreen", tr("Fullscreen", "Pantalla completa"), s.fullscreen,
@@ -346,7 +410,7 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     r.badge = "PC";
     out.push_back(std::move(r));
 #endif
-    r = choice(kRowPicture, "display.picture", tr("Picture", "Imagen"),
+    r = choice(kRowPicture, "display.picture", tr("Pixel scaling", "Escalado de píxeles"),
                {tr("Sharp", "Nítida"), tr("Smooth", "Suave")}, s.smooth ? 1 : 0,
                tr("Sharp keeps the DS's pixels square; Smooth blends them as they are scaled up.",
                   "Nítida mantiene cuadrados los píxeles de la DS; Suave los suaviza al ampliarlos."));
@@ -355,39 +419,10 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
     out.push_back(toggle(kRowHdText, "display.hd_text", tr("HD text", "Texto HD"), s.hd_text,
                          tr("The game's dialogue drawn as sharp, smooth text at your screen's resolution.",
                             "Los diálogos del juego dibujados como texto nítido a la resolución de tu pantalla.")));
-    out.push_back(toggle(kRowSubtitles, "display.subtitles", tr("Top text on touch", "Texto superior en táctil"),
+    out.push_back(toggle(kRowSubtitles, "display.subtitles", tr("Subtitles (top screen text)", "Subtítulos (texto de la pantalla superior)"),
                          s.subtitles,
                          tr("While the top screen is hidden, its dialogue is shown on the touch screen as subtitles.",
                             "Cuando la pantalla superior está oculta, sus diálogos se muestran como subtítulos en la táctil.")));
-    if (s.game == MenuGame::PhantomHourglass) {
-        out.push_back(toggle(kRowShowcase, "display.showcase", tr("Showcase", "Vitrina"), s.showcase,
-                             tr("Your items, treasures, pure metals, spirits and Phantom Hourglass in a side strip while in "
-                                "the Temple of the Ocean King (where the window has room).",
-                                "Tus objetos, tesoros, metales puros, espíritus y el Reloj de Arena Fantasma en una franja "
-                                "lateral dentro del Templo del Rey del Mar (si la ventana tiene espacio).")));
-    }
-    {
-        // Both games (ph_prompt.hpp, st_prompt.hpp); Phantom Hourglass's is its USA release's only.
-        const bool eur_only = s.game == MenuGame::PhantomHourglass && s.europe;
-        r = toggle(kRowActionPrompt, "display.action_prompt", tr("Action prompt", "Aviso de acción"),
-                   s.action_prompt && !eur_only,
-                   tr("Speak, Read, Lift or Open over what is in front of Link, as A would do it.",
-                      "Hablar, Leer, Levantar o Abrir sobre lo que está frente a Link, como haría A."));
-        if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
-                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
-        out.push_back(std::move(r));
-        r = choice(kRowPromptStyle, "display.prompt_style", tr("Prompt style", "Estilo del aviso"),
-                   {tr("Game bubble", "Globo del juego"), tr("Smooth bubble", "Globo suave"),
-                    tr("Dark bubble", "Globo oscuro"), tr("No box", "Sin cuadro")},
-                   s.prompt_style,
-                   tr("How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined words alone.",
-                      "Cómo se ve el aviso de acción: el globo del juego, uno suave, uno oscuro o solo texto con contorno."));
-        if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
-                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
-        else if (!s.action_prompt) r.reason = tr("Turn the Action prompt on first.",
-                                                 "Activa primero el Aviso de acción.");
-        out.push_back(std::move(r));
-    }
     r = toggle(kRowMinimap, "display.minimap", tr("Minimap", "Minimapa"), s.minimap,
 #ifdef __SWITCH__
                tr("The screen not shown, small in a corner: drag it with a finger to move it, pinch it to size it, tap "
@@ -402,6 +437,11 @@ void display_rows(const MenuState& s, std::vector<MenuRow>& out) {
 #endif
     r.section = tr("MINIMAP", "MINIMAPA");
     out.push_back(std::move(r));
+    out.push_back(toggle(kRowMinimapHints, "display.minimap_hints", tr("Minimap hints", "Ayudas del minimapa"), s.minimap_hints,
+                         tr("In Single, the Map and Hide buttons shown beside the minimap. Off hides them; their keys and the "
+                            "minimap itself still work.",
+                            "En Única, los botones Map y Hide junto al minimapa. Desactivado los oculta; sus teclas y el "
+                            "propio minimapa siguen funcionando.")));
     r = action(kRowMinimapEdit, "display.minimap_edit", tr("Move and resize minimap", "Mover y ajustar minimapa"),
                tr("Open", "Abrir"),
                tr("Closes this menu and lets you place the minimap: stick or D-pad moves it, L and R size it, A keeps it, "
@@ -529,6 +569,15 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                   "juego. No: como lo dibuja el juego. Añade un cuadro de latencia y más carga."));
 #endif
     out.push_back(std::move(r));
+#if !defined(__SWITCH__)
+    r = toggle(kRowVsync, "graphics.vsync", "VSync", s.vsync,
+               tr("Each picture waits for the monitor, so none is torn. Adds a little lag. Off: shown at once. Does "
+                  "nothing on a monitor slower than 60 Hz or while fast-forwarding.",
+                  "Cada imagen espera al monitor, así no se ve cortada. Añade algo de latencia. No: se muestra al "
+                  "momento. Sin efecto en monitores de menos de 60 Hz o en avance rápido."));
+    r.badge = "PC";
+    out.push_back(std::move(r));
+#endif
     r = choice(kRowSmoothCuts, "graphics.smooth_cuts", "Camera cuts", {"Cut", "Smooth"}, s.smooth_cuts ? 1 : 0,
                "Smooth: a camera cut within the same place becomes a short camera move instead of cutting. Cut: as "
                "the game draws it.");
@@ -536,6 +585,7 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
 #ifdef __SWITCH__
     r = choice(kRowWide, "graphics.wide", tr("Widescreen", "Pantalla ancha"), {"4:3"}, 0,
                tr("The DS's own shape.", "La proporción propia de la DS."));
+    r.section = "SHAPE";
     r.reason = tr("Not on Switch yet.", "Aún no en Switch.");
     out.push_back(std::move(r));
 #else
@@ -548,6 +598,7 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    tr("Shows more of the world at the sides, to fill a wide window. The HUD stays at the edges.",
                       "Muestra más del mundo a los lados para llenar una ventana ancha. El HUD queda en los bordes."),
                    {true, s.gpu, s.gpu, s.gpu});
+        r.section = "SHAPE";
         if (!s.gpu) r.reason = tr("Needs the OpenGL renderer.", "Requiere el renderizador OpenGL.");
         out.push_back(std::move(r));
     }
@@ -568,17 +619,43 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
     }
+    {
+        static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
+                                                               "60%", "70%", "80%", "90%", "100%"};
+        std::vector<std::string> filters;
+        filters.reserve(kScreenFilterCount);
+        for (int i = 0; i < kScreenFilterCount; i++) filters.emplace_back(screen_filter_name(ScreenFilter(i)));
+        const ScreenFilter sf = ScreenFilter(std::clamp(s.screen_filter, 0, kScreenFilterCount - 1));
+        r = choice(kRowScreenFilter, "graphics.screen_filter", tr("Screen filter", "Filtro de pantalla"),
+                   std::move(filters), int(sf), screen_filter_help(sf));
+        r.section = tr("SCREEN FILTER", "FILTRO DE PANTALLA");
+        out.push_back(std::move(r));
+
+        const bool has_str = screen_filter_has_strength(sf);
+        r = choice(kRowFilterStrength, "graphics.filter_strength", tr("Filter strength", "Intensidad del filtro"),
+                   kPercentSteps, has_str ? std::clamp((s.filter_strength + 5) / 10, 0, 10) : 0,
+                   tr("How strong the screen filter effect is (0% turns the effect off).",
+                      "Qué tan fuerte es el efecto del filtro de pantalla (0% lo desactiva)."));
+        if (!has_str) {
+            r.reason = sf == ScreenFilter::None
+                           ? tr("Pick a screen filter other than None first.",
+                                "Elige primero un filtro distinto de Ninguno.")
+                           : tr("Sharp pixels has no strength adjustment.",
+                                "Píxeles nítidos no tiene ajuste de intensidad.");
+        }
+        out.push_back(std::move(r));
+    }
 }
 
 void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
     const bool ph = s.game == MenuGame::PhantomHourglass;
-    MenuRow r = choice(kRowPadMode, "controls.mode", tr("Controls", "Controles"),
+    MenuRow r = choice(kRowPadMode, "controls.mode", tr("Input mode", "Modo de entrada"),
                        {tr("Auto", "Auto"), tr("Controller", "Mando"), tr("Touch", "Táctil")}, s.pad_mode,
-                       tr("Auto: a controller in use gives the pointer and hides the on-screen buttons. Controller and "
-                          "Touch keep one way.",
-                          "Auto: un mando activo muestra el puntero y oculta los botones en pantalla. Mando y Táctil "
-                          "fijan un solo modo."));
-    r.section = tr("PLAY", "JUGAR");
+                       tr("Auto is right for keyboard, controller and touch. Controller: the pointer without a controller, too. Touch turns "
+                          "off the pointer, item aiming, and playing choices, shops, menu bars and blocks with buttons.",
+                          "Auto sirve para teclado, mando y táctil. Mando: el puntero también sin mando. Táctil desactiva el "
+                          "puntero, apuntar objetos y usar con botones las respuestas, tiendas, barras de menú y bloques."));
+    r.section = tr("INPUT", "ENTRADA");
     out.push_back(std::move(r));
     r = toggle(kRowPadPlay, "controls.pad_play", tr("Button actions", "Acciones con botones"),
                s.pad_play && !s.rom_patched,
@@ -586,27 +663,23 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                        "Select and the D-pad open the game's menus.",
                        "La espada, rodar y hablar con botones: A actúa, B ataca, Y y B dan ataque giratorio, A y dirección "
                        "ruedan. Select y la cruceta abren los menús del juego.")
-                  : tr("The D-pad controls on the field and the pointer on the game's screens: the stick or D-pad moves "
-                       "it, A taps, B goes back.",
-                       "La cruceta controla en el campo y el puntero en las pantallas: la palanca o cruceta lo mueve, "
-                       "A toca, B vuelve atrás."));
+                  : tr("Link's sword, roll and talk on the buttons: A acts, B swings, X spins, A and a way rolls. On the game's "
+                       "screens a pointer: the stick or D-pad moves it, A taps, B goes back.",
+                       "La espada, rodar y hablar con botones: A actúa, B ataca, X da el ataque giratorio, A y dirección ruedan. "
+                       "En las pantallas del juego, un puntero: la palanca o cruceta lo mueve, A toca, B vuelve atrás."));
     if (s.rom_patched)
         r.reason = tr("Your patched ROM has its own controls.", "Tu ROM parcheada tiene sus propios controles.");
     out.push_back(std::move(r));
-    if (s.button_text_rules)
-        out.push_back(toggle(kRowButtonText, "controls.button_text", tr("Button names in text", "Botones en textos"),
-                             s.button_text,
-                             tr("With Button actions, the game's instructions for the stylus name the buttons and keys "
-                                "that do it instead.",
-                                "Con Acciones con botones, las instrucciones del juego para el lápiz nombran los botones "
-                                "y teclas correspondientes.")));
-    out.push_back(toggle(kRowButtonIcons, "controls.button_icons", tr("Button icons", "Iconos de botones"),
-                         s.button_icons,
-                         tr("Buttons and keys as icons, by the controller in use (Xbox, PlayStation, Nintendo) or the "
-                            "keyboard: in the game's text with Button names in text, the action prompt, the hints on "
-                            "screen and this menu. Off: their names.",
-                            "Botones y teclas como iconos según el mando en uso (Xbox, PlayStation, Nintendo) o teclado: "
-                            "en los textos del juego, el aviso de acción, las pistas y este menú. No: sus nombres.")));
+    if (ph) {
+        r = toggle(kRowLockOn, "controls.lock_on", tr("Lock-on", "Fijar objetivo"), s.lock_on && s.pad_play,
+                   tr("LT held: Link faces the nearest enemy and walks round it. LT again: the next one. For a "
+                      "controller, with Button actions on. LT set as a DS button stays that button.",
+                      "LT mantenido: Link mira al enemigo más cercano y camina a su alrededor. LT otra vez: el "
+                      "siguiente. Para un mando, con Acciones con botones. LT asignado a un botón de la DS sigue "
+                      "siendo ese botón."));
+        if (!s.pad_play) r.reason = tr("Turn Button actions on first.", "Activa primero Acciones con botones.");
+        out.push_back(std::move(r));
+    }
     out.push_back(choice(kRowStick, "controls.stick", tr("Left stick", "Palanca izquierda"),
                          {tr("D-pad", "Cruceta"), tr("Analog", "Analógico")}, s.stick ? 1 : 0,
                          tr("Analog: the left stick moves Link at its own speed, as the stylus does. D-pad: the stick is "
@@ -618,44 +691,102 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          s.pointer_speed,
                          tr("How fast the right stick and the D-pad move the controller's pointer.",
                             "Qué tan rápido mueven el puntero la palanca derecha y la cruceta.")));
+    out.push_back(choice(kRowVirtualStylus, "controls.virtual_stylus", tr("Virtual stylus", "Lápiz virtual"),
+                         {tr("Off", "No"), tr("Fallback", "Alternativa"), tr("Always", "Siempre")},
+                         std::clamp(s.virtual_stylus, 0, 2),
+                         tr("When a controller brings up its pointer on the touch screen. Fallback: only where the buttons "
+                            "cannot do it, such as maps and puzzles. Always: also with the right stick, anywhere. Off: "
+                            "never. Touch and mouse stay the stylus.",
+                            "Cuándo muestra el control su puntero en la pantalla táctil. Alternativa: solo donde los botones "
+                            "no bastan, como mapas y acertijos. Siempre: también con la palanca derecha, en cualquier parte. "
+                            "No: nunca. El dedo y el ratón siguen siendo el lápiz.")));
     out.push_back(toggle(kRowChoiceSelect, "controls.choice_select", tr("Choices with D-pad", "Opciones con cruceta"),
                          s.choice_select,
                          tr("In a conversation, pick the answer with the D-pad or the stick and A, instead of tapping it.",
                             "En una conversación, elige la respuesta con la cruceta o palanca y A, en vez de tocarla.")));
     out.push_back(toggle(kRowStartHold, "controls.start_hold", tr("Hold Start for menu", "Mantener Start para el menú"),
                          s.start_hold,
-                         tr("Holding Start for 1.5 seconds opens this menu; a short press opens the game's own pause.",
-                            "Mantener Start 1.5 segundos abre este menú; una pulsación corta abre la pausa del juego.")));
+                         tr("Holding Start for 1.5 seconds opens this menu; a short press is Start as ever.",
+                            "Mantener Start 1.5 segundos abre este menú; una pulsación corta es Start, como siempre.")));
 #ifndef __ANDROID__
     {
         MenuRow m = choice(kRowMouse, "controls.mouse", tr("Mouse edge", "Borde del ratón"),
-                           {tr("Free", "Libre"), tr("While drawing", "Al dibujar"), tr("On screen", "En pantalla")},
+                           {tr("Free", "Libre"), tr("While drawing", "Al dibujar"), tr("Always", "Siempre")},
                            std::clamp(s.mouse, 0, 2),
-                           tr("Keeps the mouse inside the touch screen during play so dragging to an edge acts like the "
-                              "DS's bezel instead of dropping the touch.",
-                              "Mantiene el ratón dentro de la pantalla táctil al jugar, para que arrastrar hasta un borde "
-                              "actúe como el marco de la DS en vez de soltar el toque."));
+                           tr("Whether the mouse is held on the touch screen: never, while drawing on it, or all the time. "
+                              "Free, a drag past the edge still goes on touching at the edge.",
+                              "Si el ratón se queda en la pantalla táctil: nunca, al dibujar o siempre. En Libre, arrastrar "
+                              "más allá del borde sigue tocando en el borde."));
         m.badge = "PC";
         out.push_back(std::move(m));
     }
 #endif
+    // (the adventure menu: PH's and ST's USA releases, ph_adventure.hpp and st_showcase.hpp)
+    r = toggle(kRowAdventureMenu, "controls.adventure_menu", tr("Adventure menu", "Menú de aventura"),
+               s.adventure_menu && !s.europe,
+               tr("The Menu button, Start, Select, V or a controller's D-pad up open one menu with tabs: items, collection, map, "
+                  "chart/rail map, fast travel and save.",
+                  "El botón Menu, Start, Select, V o la cruceta arriba abren un menú con pestañas: objetos, colección, mapa, carta náutica o mapa de vías, viaje rápido y guardado."));
+    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+                                "Solo edición EE. UU.: apagado en esta ROM europea.");
+    out.push_back(std::move(r));
+    // (the USA releases' addresses only, ph_freecam.hpp and st_freecam.hpp)
+    r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
+               tr("On foot, the right stick turns the camera around Link (a little in temples).",
+                  "A pie, la palanca derecha gira la cámara alrededor de Link (un poco en los templos)."));
+    if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
+                                "Solo edición EE. UU.: apagado en esta ROM europea.");
+    out.push_back(std::move(r));
     if (ph) {
-        // (the USA release's addresses only, ph_freecam.hpp)
-        r = toggle(kRowFreeCam, "controls.free_camera", tr("Free camera", "Cámara libre"), s.free_cam && !s.europe,
-                   tr("On land, the right stick turns the camera around Link.",
-                      "En tierra, la palanca derecha gira la cámara alrededor de Link."));
-        if (s.europe) r.reason = tr("USA release only: off on this Europe ROM.",
-                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
-        out.push_back(std::move(r));
-        // (the USA release's addresses: the Select check and the Menu bar's buttons, ph_adventure.hpp)
-        r = toggle(kRowAdventureMenu, "controls.adventure_menu", "Adventure menu", s.adventure_menu && !s.europe,
-                   "Start, Select or the Menu bar's Collection open one menu with tabs: items to put in hand, the "
-                   "collection, the map, the sea chart and the save.");
-        if (s.europe) r.reason = "USA release only: off on this Europe ROM.";
-        out.push_back(std::move(r));
         out.push_back(toggle(kRowRumble, "controls.rumble", tr("Rumble", "Vibración"), s.rumble,
                              tr("The controller rumbles when Link is hurt.",
                                 "El mando vibra cuando Link recibe daño.")));
+    }
+    {
+        // How the controls are named and shown (the LABELS section): the first row of the run carries its head
+        // (Button names in text is missing when the game has no rules for it).
+        bool labels = false;
+        if (s.button_text_rules) {
+            MenuRow bt = toggle(kRowButtonText, "controls.button_text", tr("Button names in text", "Botones en textos"),
+                                s.button_text,
+                                tr("With Button actions, the game's instructions for the stylus name the buttons and keys "
+                                   "that do it instead.",
+                                   "Con Acciones con botones, las instrucciones del juego para el lápiz nombran los botones "
+                                   "y teclas correspondientes."));
+            bt.section = tr("LABELS", "ETIQUETAS");
+            labels = true;
+            out.push_back(std::move(bt));
+        }
+        MenuRow bi = toggle(kRowButtonIcons, "controls.button_icons", tr("Button icons", "Iconos de botones"),
+                            s.button_icons,
+                            tr("Buttons and keys as icons, by the controller in use (Xbox, PlayStation, Nintendo) or the "
+                               "keyboard: in the game's text with Button names in text, the action prompt, the hints on "
+                               "screen and this menu. Off: their names.",
+                               "Botones y teclas como iconos según el mando en uso (Xbox, PlayStation, Nintendo) o teclado: "
+                               "en los textos del juego, el aviso de acción, las pistas y este menú. No: sus nombres."));
+        if (!labels) bi.section = tr("LABELS", "ETIQUETAS");
+        out.push_back(std::move(bi));
+        // The action prompt and its style (from Display: they label what A will do, so they live with the labels).
+        // Both games (ph_prompt.hpp, st_prompt.hpp); Phantom Hourglass's is its USA release's only.
+        const bool eur_only = s.game == MenuGame::PhantomHourglass && s.europe;
+        r = toggle(kRowActionPrompt, "display.action_prompt", tr("Action prompt", "Aviso de acción"),
+                   s.action_prompt && !eur_only,
+                   tr("Speak, Read, Lift or Open over what is in front of Link, as A would do it.",
+                      "Hablar, Leer, Levantar o Abrir sobre lo que está frente a Link, como haría A."));
+        if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
+                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
+        out.push_back(std::move(r));
+        r = choice(kRowPromptStyle, "display.prompt_style", tr("Prompt style", "Estilo del aviso"),
+                   {tr("Game bubble", "Globo del juego"), tr("Smooth bubble", "Globo suave"),
+                    tr("Dark bubble", "Globo oscuro"), tr("No box", "Sin cuadro")},
+                   s.prompt_style,
+                   tr("How the action prompt looks: the game's own speech bubble, a smooth one, a dark one, or outlined words alone.",
+                      "Cómo se ve el aviso de acción: el globo del juego, uno suave, uno oscuro o solo texto con contorno."));
+        if (eur_only) r.reason = tr("USA release only: off on this Europe ROM.",
+                                    "Solo edición EE. UU.: apagado en esta ROM europea.");
+        else if (!s.action_prompt) r.reason = tr("Turn the Action prompt on first.",
+                                                 "Activa primero el Aviso de acción.");
+        out.push_back(std::move(r));
     }
     r = choice(kRowAimMode, "controls.aim_mode", tr("Item aiming", "Apuntado de objetos"),
                {tr("Item-aware", "Según objeto"), tr("Classic pointer", "Puntero clásico")}, s.aim_mode,
@@ -669,10 +800,14 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                          {"1", "2", "3", "4", "5"}, s.aim_speed,
                          tr("How fast the stick draws a path or moves the reticle while aiming an item.",
                             "Qué tan rápido traza una ruta o mueve la mira la palanca al apuntar.")));
-    out.push_back(choice(kRowItemHold, "controls.item_hold", tr("Item hold", "Uso de objeto"),
+    out.push_back(choice(kRowItemHold, "controls.item_hold", tr("Item ready (L / R)", "Objeto listo (L / R)"),
                          {tr("Hold", "Mantener"), tr("Toggle", "Alternar")}, s.item_hold,
                          tr("Hold: the item is ready while L or R is held. Toggle: a press makes it ready until the next.",
                             "Mantener: el objeto está listo mientras mantienes L o R. Alternar: un toque lo activa hasta el siguiente.")));
+    out.push_back(toggle(kRowQuickCycle, "controls.quick_cycle", tr("D-pad quick-cycle", "Cambio rápido con cruceta"),
+                         s.quick_cycle,
+                         tr("On foot, D-pad Left or Right takes the item before or after. D-pad Down (F on a keyboard) opens the item wheel.",
+                            "A pie, Izquierda o Derecha en la cruceta cambian de objeto. Abajo (F en un teclado) abre la rueda de objetos.")));
     r = choice(kRowPadLayout, "controls.pad_layout", tr("Gamepad layout", "Disposición del mando"),
                {"Nintendo", "Xbox", tr("Custom", "Personalizado")},
                int(pad_layout(s.buttons)),
@@ -709,14 +844,21 @@ void controls_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
                 "Cambia qué tecla corresponde a cada botón de la DS, al micrófono y a la tapa. Si ya está en uso, intercambia su lugar.");
     out.push_back(std::move(r));
 #endif
+    // (the vehicle's own buttons are not this menu's: they live in the launcher, and nothing here could say so
+    // until this row, F-11)
+    // (a row that cannot be chosen: what it says is all in it)
+    out.push_back(info(kRowVehicleButtons, "controls.vehicle_buttons",
+                       tr("Vehicle buttons (train / ship)", "Botones del vehículo (tren / barco)"),
+                       tr("The cannon too: the launcher's Controller Mapping", "El cañón también: Controller Mapping del lanzador")));
     r = action(kRowBindReset, "controls.reset", tr("Reset all buttons and keys", "Restablecer botones y teclas"),
                tr("Reset", "Restablecer"),
-               tr("Puts every gamepad button and key back as it was at first.",
-                  "Devuelve todos los botones del mando y teclas a su valor inicial."),
+               tr("Puts every gamepad button and key back as it was at first, the train's or ship's too.",
+                  "Devuelve todos los botones del mando y teclas a su valor inicial, también los del tren o barco."),
                Applies::AtOnce);
     r.kept = Kept::Settings;
     r.danger = true;
-    r.confirm = tr("Reset every gamepad button and key?", "¿Restablecer todos los botones del mando y teclas?");
+    r.confirm = tr("Reset every gamepad button and key, the train's or ship's too?",
+                   "¿Restablecer todos los botones del mando y teclas, también los del tren o barco?");
     r.confirm_verb = tr("Reset", "Restablecer");
     out.push_back(std::move(r));
     (void)capture;
@@ -737,21 +879,13 @@ void pad_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
         r.help = tr("Press A, then the gamepad button (or key) for the DS's ",
                     "Pulsa A y luego el botón del mando (o tecla) para el botón ") +
                  std::string(kDsButtonNames[ds]) +
-                 tr(". B cancels. L3, R3 and the Guide button are kept for other uses.",
-                    " de la DS. B cancela. L3, R3 y el botón Guía se reservan para otros usos.");
+                 tr(". Esc, or the button it has now, leaves it as it was. L3, R3 and the Guide button are kept for other uses.",
+                    " de la DS. Esc, o el botón que ya tiene, lo deja como estaba. L3, R3 y el botón Guía se reservan para otros usos.");
         if (ds == 0) r.section = tr("DS BUTTONS ON YOUR GAMEPAD", "BOTONES DE LA DS EN TU MANDO");
         out.push_back(std::move(r));
     }
-    MenuRow r = action(kRowPadReset, "bind.pad_reset", tr("Reset all buttons and keys", "Restablecer botones y teclas"),
-                       tr("Reset", "Restablecer"),
-                       tr("Puts every gamepad button and key back as it was at first.",
-                          "Devuelve todos los botones del mando y teclas a su valor inicial."),
-                       Applies::AtOnce);
-    r.kept = Kept::Settings;
-    r.danger = true;
-    r.confirm = tr("Reset every gamepad button and key?", "¿Restablecer todos los botones del mando y teclas?");
-    r.confirm_verb = tr("Reset", "Restablecer");
-    out.push_back(std::move(r));
+    // (no reset here: the pad page's own "Reset all buttons and keys" also reset the keys, which surprised;
+    // the Controls main page keeps the one reset, and the Keyboard keys page its own)
 }
 
 void key_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
@@ -784,10 +918,10 @@ void key_page_rows(const MenuState& s, std::vector<MenuRow>& out, int capture) {
             r.verb = tr("Change", "Cambiar");
             r.choices = {tr("Change", "Cambiar")};
             r.enabled = {true};
-            r.help = tr("With Phantom Zelda: steer her path or walk her (Game: Phantom Zelda); a tap turns the view, "
-                        "held, it calls her. Press Enter, then the key.",
-                        "Con Phantom Zelda: traza su ruta o muévela (Juego: Phantom Zelda); un toque gira la cámara, "
-                        "mantenida, la llama. Pulsa Enter y luego la tecla.");
+            r.help = tr("With Phantom Zelda: her path, her stick or, in Direct, her turn (Game: Phantom Zelda controls). "
+                        "Press Enter, then the key.",
+                        "Con Phantom Zelda: su ruta, su palanca o, en Directo, su turno (Juego: Controles de Phantom Zelda). "
+                        "Pulsa Enter y luego la tecla.");
             out.push_back(std::move(r));
             continue;
         }
@@ -872,8 +1006,21 @@ void dev_rows(const MenuState& s, std::vector<MenuRow>& out) {
 }
 
 void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
-    MenuRow r = info(kRowInfoBuild, "info.build", tr("Version", "Versión"),
-                     s.build.empty() ? tr("unknown", "desconocida") : s.build);
+    // (the menu's own buttons first: they are what a lost player opens this tab for)
+    MenuRow r = info(kRowInfoButtons, "info.buttons", tr("Buttons outside this menu", "Botones fuera de este menú"),
+             tr("Start: the Adventure menu (or the game's Menu button). Select + Start or Guide: this menu. L3: swap screens, in Single the map (hold: the minimap). R3",
+                "Start: el menú de aventura (o el botón Menú del juego). Select + Start o Guía: este menú. L3: cambiar pantallas, en Única el mapa (mantener: minimapa). R3") +
+             (s.buttons.blow_key > 0 ? tr(" or ", " o ") + menu_key_name(s.buttons.blow_key) : std::string()) +
+             tr(": blow. L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.",
+                ": soplar. L3 + R3 o N: gritar. F1 o Esc: este menú. F5 guarda estado, F8 lo carga, F9 sigue."));
+    r.section = tr("HELP", "AYUDA");
+    out.push_back(std::move(r));
+    out.push_back(info(kRowInfoMenu, "info.menu",
+                       tr("In this menu", "En este menú"),
+                       tr("D-pad or stick: move and change. A: choose. B: back. L and R: tabs. Start: close.",
+                          "Cruceta o palanca: mover y cambiar. A: elegir. B: atrás. L y R: pestañas. Start: cerrar.")));
+    r = info(kRowInfoBuild, "info.build", tr("Version", "Versión"),
+             s.build.empty() ? tr("unknown", "desconocida") : s.build);
     r.section = tr("THIS GAME", "ESTE JUEGO");
     out.push_back(std::move(r));
     if (!s.rom_name.empty()) out.push_back(info(kRowInfoRom, "info.rom", tr("Game", "Juego"), s.rom_name));
@@ -882,19 +1029,6 @@ void info_rows(const MenuState& s, std::vector<MenuRow>& out) {
         std::snprintf(fps, sizeof fps, "%.1f", double(s.fps_now));
         out.push_back(info(kRowInfoFps, "info.fps", tr("Frames a second", "Cuadros por segundo"), fps));
     }
-    r = info(kRowInfoButtons, "info.buttons", tr("Buttons outside this menu", "Botones fuera de este menú"),
-             tr("Start: the game's Menu button. Select + Start or Guide: this menu. L3: swap screens (hold: the minimap). R3 or M: blow. "
-                "L3 + R3 or N: shout. F1 or Esc: this menu. F5 saves a state, F8 loads it, F9 continues.",
-                "Start: botón Menú del juego. Select + Start o Guía: este menú. L3: cambiar pantallas (mantener: minimapa). R3 o M: soplar. "
-                "L3 + R3 o N: gritar. F1 o Esc: este menú. F5 guarda estado, F8 lo carga, F9 sigue."));
-    r.section = tr("CONTROLS", "CONTROLES");
-    out.push_back(std::move(r));
-    out.push_back(info(kRowInfoMenu, "info.menu",
-                       tr("In this menu", "En este menú"),
-                       tr("D-pad or stick: move and change. A: choose. B: back. L and R: tabs. Start: close. If Start "
-                          "opens the game's menu first, close it and press Select first.",
-                          "Cruceta o palanca: mover y cambiar. A: elegir. B: atrás. L y R: pestañas. Start: cerrar. Si Start "
-                          "abre el menú del juego antes, ciérralo y pulsa Select primero.")));
     r = toggle(kRowUnpaced, "info.unpaced", tr("Unpaced (testing only)", "Sin límite de velocidad (pruebas)"), s.unpaced,
                tr("No frame limit and no sound: the game runs as fast as it can. Gameplay bugs may happen. Not kept: "
                   "every start is paced again.",
@@ -1043,8 +1177,8 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowPicture: s.smooth = c == 1; break;
         case kRowHdText: s.hd_text = c == 1; break;
         case kRowSubtitles: s.subtitles = c == 1; break;
-        case kRowShowcase: s.showcase = c == 1; break;
         case kRowMinimap: s.minimap = c == 1; break;
+        case kRowMinimapHints: s.minimap_hints = c == 1; break;
         case kRowLid: return MenuResult::PulseLid;
         case kRowMinimapEdit:
             if (!minimap_edit_available(s.minimap, s.layout)) return MenuResult::None;
@@ -1091,6 +1225,9 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.frame_rate = std::clamp(c, 0, 5);
             s.interp = s.frame_rate > 0;
             break;
+        case kRowVsync:
+            s.vsync = c == 1;
+            break;
         case kRowSmoothCuts:
             s.smooth_cuts = c == 1;
             break;
@@ -1111,6 +1248,17 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.cinema_dof = std::clamp(c, 0, 2);
             break;
+        case kRowScreenFilter:
+            s.screen_filter = std::clamp(c, 0, kScreenFilterCount - 1);
+            break;
+        case kRowFilterStrength:
+            if (!screen_filter_has_strength(ScreenFilter(std::clamp(s.screen_filter, 0, kScreenFilterCount - 1))))
+                return MenuResult::None;
+            s.filter_strength = std::clamp(c, 0, 10) * 10;
+            break;
+        case kRowMasterVolume:
+            s.master_volume = std::clamp(c, 0, 10) * 10;
+            break;
         case kRowPadMode: s.pad_mode = std::clamp(c, 0, 2); break;
         case kRowPadPlay:
             if (c == 1 && s.rom_patched) return MenuResult::None;
@@ -1118,11 +1266,14 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             break;
         case kRowStick: s.stick = c == 1; break;
         case kRowPointerSpeed: s.pointer_speed = std::clamp(c, 0, 2); break;
+        case kRowVirtualStylus: s.virtual_stylus = std::clamp(c, 0, 2); break;
         case kRowChoiceSelect: s.choice_select = c == 1; break;
         case kRowStartHold: s.start_hold = c == 1; break;
         case kRowAimMode: s.aim_mode = std::clamp(c, 0, 1); break;
         case kRowAimSpeed: s.aim_speed = std::clamp(c, 0, 4); break;
         case kRowItemHold: s.item_hold = std::clamp(c, 0, 1); break;
+        case kRowQuickCycle: s.quick_cycle = c == 1; break;
+        case kRowLockOn: s.lock_on = c == 1; break;
         case kRowPadLayout:
             if (c == 0) s.buttons.pad = ntr::nintendo_button_map().pad;
             else if (c == 1) s.buttons.pad = ntr::xbox_button_map().pad;
@@ -1133,10 +1284,11 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             else if (c == 1) ntr::apply_wasd_keys(s.buttons);
             else return MenuResult::None;
             break;
-        case kRowBindReset:
+        case kRowBindReset: s.buttons = ntr::default_button_map(), s.vehicle_reset = true; break;
         case kRowPadReset: s.buttons = ntr::default_button_map(); break;
         case kRowKeyReset: ntr::apply_default_keys(s.buttons); break;
         case kRowUnpaced: s.unpaced = c == 1; break;
+        case kRowAutosave: s.autosave = kAutosaveMinutes[std::clamp(c, 0, 4)]; break;
         case kRowMenuPause: s.menu_pause = c == 1; break;
         case kRowClock:
             if (c == 0) s.clock = (clock_hour(s) + 23) % 24;
@@ -1151,6 +1303,17 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.sail_speed = c;
             break;
         case kRowSeaCam: s.sea_cam_invert = c == 1; break;
+        case kRowFishing: s.fishing_assist = c == 1; break;
+        case kRowAutoHourglass: s.auto_hourglass = c == 1; break;
+        case kRowGoron: s.goron_direct = c == 1; break;
+        case kRowFreeSailing:
+            if (c == 1 && s.europe) return MenuResult::None;
+            s.free_sailing = c == 1;
+            break;
+        case kRowSailingCalls:
+            if (s.europe || !s.free_sailing) return MenuResult::None;
+            s.sailing_calls = c == 1;
+            break;
         case kRowFreeCam:
             if (c == 1 && s.europe) return MenuResult::None;
             s.free_cam = c == 1;
@@ -1170,12 +1333,12 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowTwoScreen: {  // (on Switch neither choice changes the saved setting)
             const auto chosen = choose_one_camera(c);
             if (!chosen) return MenuResult::None;
-            s.one_camera = *chosen;
+            (s.layout == Layout::Single ? s.single_one_camera : s.one_camera) = *chosen;
             break;
         }
         case kRowZeldaMove:
             if (!s.zelda_ok) return MenuResult::None;
-            s.zelda_move = c == 1 ? 1 : 0;
+            s.zelda_move = std::clamp(c, 0, 2);
             break;
         default: return MenuResult::None;
     }

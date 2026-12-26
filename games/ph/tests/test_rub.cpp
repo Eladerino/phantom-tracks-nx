@@ -1,5 +1,6 @@
 // The RUB! prompt (frontend/src/ph_rub.hpp): the sweep while the buttons are mashed, and that the game's
-// own count of the stylus's turns wins the clash with it.
+// own count of the stylus's turns wins the clash with it. Link frozen too: mashing alone starts
+// the rubbing, and gets him free.
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -70,6 +71,72 @@ static void test_rub_wins() {
     }
 }
 
+// Link frozen (USA LinkStateDamage::vfunc_1c), a tick of its branch: it asks for a turn of the stylus (the clash's own
+// count), without one it is done, and with one it counts down from 15 and goes on to the stylus's angle. `at_start`:
+// where the frame is noted for ph::padhooks::frozen(), the branch's start (ph_rub_frozen) or that angle's read.
+static int frozen_freed(int every, int odd, bool at_start) {
+    Rub r;
+    Count turns;
+    int left = 15, seen = -100;
+    for (int f = 0; f < 300; f++) {
+        const ntr::TouchPoint t = r.step(f - seen <= 4, f >= 20 && f % every == 0);  // (frozen()'s own 4 frames)
+        if (f % 2 != odd) continue;
+        if (at_start) seen = f;
+        const int before = turns.hits;
+        turns.tick(t);
+        if (turns.hits == before) continue;
+        if (--left == 0) return f;
+        seen = f;
+    }
+    return 0;
+}
+
+static void test_frozen() {
+    for (int odd = 0; odd < 2; odd++) {
+        for (const int every : {1, 6, 10, 18}) {
+            const int freed = frozen_freed(every, odd, true);
+            CHECK(freed > 0 && freed < 120);                // (mashing alone gets free, in under 2 seconds)
+            CHECK(frozen_freed(every, odd, false) == 0);    // (noted at the angle's read: never, no turn to start it)
+        }
+    }
+}
+
+// Held by an enemy (held_by): the flags the game keeps on Link, only the ones rubbing answers.
+static void test_held() {
+    uint32_t link = 0x02200000, flags = 0;
+    const auto peek = [&](uint32_t a) { return a == kPlayerLink ? link : a == link + kHeldFlags ? flags : 0u; };
+    CHECK(!held_by(peek));
+    for (const uint32_t f : {kStuckOn, kSandworm, kSwallowed}) {
+        flags = f;
+        CHECK(held_by(peek));
+    }
+    for (const uint32_t f : {0x01u, 0x04u, 0x20u, 0x20000u}) {
+        flags = f;
+        CHECK(!held_by(peek));  // (other holds; the next field)
+    }
+    flags = kSwallowed, link = 0;
+    CHECK(!held_by(peek));  // (no Link: the title)
+}
+
+// A Like Like (USA func_ov005_021078d4): his time inside runs a tick at a time, and each tick the stylus's turn counts
+// takes 20 more. Mashed, he is out in well under half of it.
+static void test_swallowed() {
+    for (int odd = 0; odd < 2; odd++) {
+        Rub r;
+        Count turns;
+        int left = 90, out = 0;
+        for (int f = 0; f < 300 && !out; f++) {
+            const ntr::TouchPoint t = r.step(true, f % 10 == 0);
+            if (f % 2 != odd) continue;
+            const int before = turns.hits;
+            turns.tick(t);
+            left -= turns.hits != before ? 20 : 1;
+            if (left <= 0) out = f;
+        }
+        CHECK(out > 0 && out < 60);
+    }
+}
+
 static void test_rub() {
     Rub r;
     CHECK(!r.step(true, false).on);                     // (no press: no touch)
@@ -89,6 +156,9 @@ static void test_rub() {
 int main() {
     test_rub();
     test_rub_wins();
+    test_frozen();
+    test_held();
+    test_swallowed();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

@@ -20,6 +20,7 @@ struct MapPlace {
     int side = -1;
     float mx = 0, my = 0, scale = 1;
     bool custom = false;
+    float lift = 0;  // the default place only, not saved: this much higher (window heights), off a button of the game's
     bool operator==(const MapPlace& o) const {
         return custom == o.custom && (!custom || (side == o.side && mx == o.mx && my == o.my && scale == o.scale));
     }
@@ -44,6 +45,15 @@ inline Rect default_rect(float win_w, float win_h, float aspect) {
     return {m, win_h - m - h, h * aspect, h};
 }
 
+// How much higher the default place must be to stay off the game's own button there (`button`, window pixels): just above
+// it, 0 where they do not meet.
+inline float lift_over(const Rect& button, float win_w, float win_h, float aspect) {
+    const Rect d = default_rect(win_w, win_h, aspect);
+    if (win_h <= 0 || button.w <= 0 || button.h <= 0) return 0;
+    if (d.x >= button.x + button.w || button.x >= d.x + d.w || d.y >= button.y + button.h || button.y >= d.y + d.h) return 0;
+    return std::clamp(d.y + d.h + win_h * kMargin - button.y, 0.0f, std::max(0.0f, d.y)) / win_h;
+}
+
 // The place with its centre at (cx, cy) (window pixels), `scale` times the default size.
 inline MapPlace at(float cx, float cy, float scale, float win_w, float win_h) {
     MapPlace p;
@@ -57,7 +67,11 @@ inline MapPlace at(float cx, float cy, float scale, float win_w, float win_h) {
 
 // The rectangle as saved, not kept on screen (clamp does that).
 inline Rect raw_rect(const MapPlace& p, float win_w, float win_h, float aspect) {
-    if (!p.custom) return default_rect(win_w, win_h, aspect);
+    if (!p.custom) {
+        Rect r = default_rect(win_w, win_h, aspect);
+        r.y -= p.lift * win_h;
+        return r;
+    }
     const Rect d = default_rect(win_w, win_h, aspect);
     const float w = d.w * p.scale, h = d.h * p.scale;
     const float cx = p.side < 0 ? p.mx * win_h : win_w - p.mx * win_h, cy = p.my * win_h;
@@ -266,6 +280,38 @@ private:
     float x0_ = 0, y0_ = 0, dist0_ = 1;
 };
 
+
+// The hidden screen faded out by the game for a while (Spirit Tracks with a letter open): the minimap would be a black
+// box over what is read, so it is not drawn. Not for a scene change's short fade, where it would only blink.
+class BlankScreen {
+public:
+    static constexpr int kFrames = 8;
+    // One frame drawn; `fade`: the screen's brightness (0 black); `count`: a new game frame. True: leave it out.
+    bool frame(float fade, bool count) {
+        if (fade > 0.0f) black_ = 0;
+        else if (count && black_ < kFrames) black_++;
+        return black_ >= kFrames;
+    }
+
+private:
+    int black_ = 0;
+};
+
+// How far a text box lifts the minimap (0, or up: negative), frame by frame. A box closes a few frames after its text is
+// known to be gone, so the minimap stays up a little longer and does not come down over the last words.
+class TextLift {
+public:
+    static constexpr int kHold = 8;  // (game frames)
+    float frame(float lift, bool game_frame) {
+        if (lift < 0) return left_ = kHold, held_ = lift;
+        if (left_ > 0 && game_frame) left_--;
+        return left_ > 0 ? held_ : 0.0f;
+    }
+
+private:
+    float held_ = 0;
+    int left_ = 0;
+};
 
 // A minimap whose default place is the layout's own, not the corner above (the Single layout's, larger, at the
 // picture's top right or the train's left): the same drag, pinch, corner resize and thresholds as the other

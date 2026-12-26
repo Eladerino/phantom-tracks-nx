@@ -143,21 +143,26 @@ public:
 
     // The next one from `from` in a direction on the screen: (dx, 0) the nearest across that way (the next to the
     // right or left, however high), (0, dy) the nearest up or down that way, a step across counting half as much.
+    // Across goes from ware to ware and passes the buttons by: Quit stands right under the middle ware of the back row,
+    // and would be taken for it every time (Down goes to Quit). From a button: another button first, else a ware.
     // None that way: `from`.
     static int next(const std::vector<ShopWare>& wares, int from, int dx, int dy) {
         constexpr float kSame = 2.0f;  // (closer than this along the way asked: not that way)
         const ChoiceBox& a = wares[size_t(from)].box;
         int best = from;
         float best_score = 1e30f;
+        bool best_alike = false;  // (across: a ware from a ware, a button from a button)
         for (size_t j = 0; j < wares.size(); j++) {
             if (int(j) == from) continue;
             const float ox = wares[j].box.cx() - a.cx(), oy = wares[j].box.cy() - a.cy();
             const float along = dx != 0 ? ox * float(dx) : oy * float(dy);
             const float across = dx != 0 ? std::fabs(oy) : std::fabs(ox);
             if (along < kSame) continue;
+            const bool alike = dx == 0 || wares[j].flat == wares[size_t(from)].flat;
+            if (!alike && (best_alike || !wares[size_t(from)].flat)) continue;
             // (across: the next one over that way, whatever its height; up / down: the nearest that way)
             const float score = dx != 0 ? along + across * 0.01f : along + across * 0.5f;
-            if (score < best_score) best_score = score, best = int(j);
+            if (score < best_score || (alike && !best_alike)) best_score = score, best = int(j), best_alike = alike;
         }
         return best;
     }
@@ -218,6 +223,31 @@ private:
     int tap_x_ = 0, tap_y_ = 0;
     uint32_t stick_dir_ = 0;  // the stick pushed as a direction (a D-pad key), until it comes back
     uint32_t swallow_ = 0;
+};
+
+// The order of the Single layout's list of wares (single_draw.hpp): left to right on the counter, as they stood at rest.
+// A ware held up is off its place, and by where it is now it could change places in the list (the ship parts of PH's
+// Beedle went to the end). Rows: anything with an id and a box.
+class WareOrder {
+public:
+    // `rest`: the player is choosing, none held up. A ware not seen at rest: all by where they are now.
+    template <class Row>
+    void sort(std::vector<Row>& rows, bool rest) {
+        std::stable_sort(rows.begin(), rows.end(), [](const Row& a, const Row& b) { return a.box.x0 < b.box.x0; });
+        if (rest) {
+            ids_.clear();
+            for (const Row& r : rows) ids_.push_back(r.id);
+            return;
+        }
+        const auto place = [this](const Row& r) { return std::find(ids_.begin(), ids_.end(), r.id); };
+        for (const Row& r : rows)
+            if (place(r) == ids_.end()) return;
+        std::stable_sort(rows.begin(), rows.end(), [&](const Row& a, const Row& b) { return place(a) < place(b); });
+    }
+    void reset() { ids_.clear(); }
+
+private:
+    std::vector<uint32_t> ids_;
 };
 
 // The wares' pictures (the Single layout's shop page, single_draw.hpp): when to keep a picture of the counter, and where

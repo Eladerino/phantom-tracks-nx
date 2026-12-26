@@ -16,6 +16,8 @@
 #include "layout.hpp"
 #include "ntr/runtime.hpp"
 #include "rom_sprites.hpp"
+#include "screen_bend.hpp"
+#include "screen_filter.hpp"
 
 namespace ntr {
 
@@ -35,16 +37,56 @@ public:
     bool acquire();
     // Rebuild the presenter after Android replaces or loses its EGL context.
     bool recover(std::string& error);
+    // The swap waits for the monitor's refresh (vsync.hpp), from the next picture on; a new context starts without. On
+    // this thread, with the context current. vsync(): it does wait (the driver took it).
+    void set_vsync(bool on);
+    bool vsync() const { return vsync_; }
     bool can_display(const ntr::Frame& frame) const;
 
     // One displayed frame: begin, draw, end (shows it).
     void begin(int width, int height);  // window pixels
+    // `flat`: this frame's scene is not drawn by screen() (the Single layout's own boards), so no filter bends it.
+    void set_screen_filter(ScreenFilter filter, float strength, bool flat = false) {
+        flat_ = flat;
+        screen_filter_ = filter;
+        filter_strength_ = strength < 0.0f ? 0.0f : (strength > 1.0f ? 1.0f : strength);
+    }
+    // How much the filter bends the screens (screen_bend.hpp): its strength with CRT Plus, else 0. Touches go through it.
+    float screen_bend();
+    // While one lives, fill(), text and pictures drawn on the screen shown at `screen` go where the bent screen shows
+    // their place. (Not round_rect, soft_shadow and triangle: move their box, unbend_box.)
+    class BentOver {
+    public:
+        BentOver(GlPresenter& gl, const Rect& screen) : gl_(gl) { gl.over_ = screen, gl.over_bend_ = gl.screen_bend(); }
+        ~BentOver() { gl_.over_bend_ = 0; }
+        BentOver(const BentOver&) = delete;
+        BentOver& operator=(const BentOver&) = delete;
+
+    private:
+        GlPresenter& gl_;
+    };
     // Layer 0 top, 1 bottom. `wide`: a widescreen picture's wide screen is shown whole (else its middle 256 pixels).
     // `held`: that screen's picture kept by hold_wide() instead (whole), not this frame's.
     // `v0`, `v1`: vertical UV crop bounds (0..1); `c0`, `c1` the same across, of the picture shown (its 256 pixels, or
     // the wide picture when that is shown whole).
     void screen(const ntr::Frame& frame, int layer, const Rect& where, bool smooth, bool wide = false, bool held = false,
                 float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f);
+    // The same picture as a framed panel (LinkFarore's single.c, framed): rounded corners, a dark rim, a soft shadow, at
+    // `alpha`; `unit` the window's height, which the rim and the corners are sized by. No screen filter on it.
+    // `inside`: a part of the window (whole pixels) shown from the layer picture `inside_layer` of that screen instead,
+    // drawn in place of the screen's and not over it, so that both are as see-through (null: none).
+    void framed_screen(const ntr::Frame& frame, int layer, const Rect& where, float unit, float alpha, bool wide = false,
+                       bool held = false, float v0 = 0.0f, float v1 = 1.0f, float c0 = 0.0f, float c1 = 1.0f,
+                       const Rect* inside = nullptr, int inside_layer = -1);
+    // The same picture's middle in a round glass of `where`'s height (his single.c: Crayk's eye), rim and shadow with it.
+    void round_glass(const ntr::Frame& frame, int layer, const Rect& where, float unit, bool wide, bool held);
+    // The same picture out of focus and darkened to `light` (0..1), over all of `where`, behind a panel (his
+    // backdrop_blur: 32 x 24 samples spread out). Black with the software renderer.
+    void backdrop(const ntr::Frame& frame, int layer, const Rect& where, float light, bool wide = false, bool held = false);
+    // Over a wide picture just drawn by screen() (`held` as there): a scene the game builds only `half` DS pixels each side
+    // of the middle leaves the bare backdrop beyond it. There the scene's own edge is carried on, toward `deep`; whatever
+    // else is drawn there (the HUD) stays.
+    void continue_sides(const ntr::Frame& frame, int layer, const Rect& where, bool held, int half, uint32_t deep);
     // A layer job's picture (frame.layer[index], Runtime::set_layer_jobs) over what is drawn, its alpha kept, times
     // `alpha`. `wide`: the whole of a wide picture (engine A's in widescreen), else its DS 256 pixels. u0..u1, v0..v1:
     // the part shown, of that (0..1). False (nothing drawn) when the frame has no such picture (the software renderer,
@@ -70,7 +112,8 @@ public:
     void draw_hd_text(int layer, const Rect& where, int wide_extra, const HudMove* hud = nullptr, int hud_count = 0,
                       const Rect* clip = nullptr);
     // The top screen hidden: its HD dialogue drawn as subtitles over the bottom screen.
-    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui);
+    // `box` not 0: dark letters in a pale box, its foot at that share of `where`'s height (negative: its top).
+    void draw_top_subtitles_on_bottom(const Rect& where, int wide_extra, float ui, float box = 0);
     void fill(const Rect& where, uint32_t argb);
     // A soft drop shadow around `box`, fading out over `reach` pixels.
     void soft_shadow(const Rect& box, float reach, uint32_t argb);
@@ -152,6 +195,15 @@ public:
     bool read_continue_screen(const ntr::Frame& frame, int layer, std::vector<uint32_t>& out, int& width, int& height);
 
 private:
+    struct FilterProgram {
+        unsigned program = 0;
+        int u_view = -1, u_shift = -1, u_tex = -1, u_layer = -1, u_swap = -1, u_fade = -1;
+        int u_src = -1, u_grid = -1, u_dst = -1, u_opts = -1, u_crop = -1, u_tex_info = -1;
+        bool tried = false;
+    };
+    const FilterProgram* ensure_filter_program(ScreenFilter filter);
+    bool draw_screen_filtered(const Rect& where, float u0, float v0, float u1, float v1, int tex_w, int tex_h,
+                              int grid_w, int grid_h, float layer_idx, int swap);
     void begin_to(unsigned framebuffer, int width, int height);  // begin(), into the window (0) or a framebuffer
     struct HdAtlasGlyph {
         float u0 = 0, v0 = 0, u1 = 0, v1 = 0;
@@ -196,7 +248,7 @@ private:
     SDL_Window* window_ = nullptr;
     SDL_GLContext context_ = nullptr;
     std::string version_;
-    static constexpr int kThumbLayers = 24;
+    static constexpr int kThumbLayers = 30;  // (12 slots and 3 autosaves)
     static constexpr int kHdAtlasSize = 1024;
     unsigned program_ = 0, vao_ = 0, vbo_ = 0, soft_tex_ = 0, font_tex_ = 0, hd_font_tex_ = 0, read_fbo_ = 0, thumb_tex_ = 0;
     std::vector<uint32_t> soft_last_[2];  // Switch unchanged-screen upload skip
@@ -205,6 +257,11 @@ private:
     // a second layer), and a framebuffer to copy with
     unsigned held_tex_[2] = {0, 0}, held_fbo_ = 0;
     int held_w_ = 0, held_h_ = 0;
+    static constexpr int kBlurSteps = 4;
+    unsigned blur_tex_[kBlurSteps] = {};  // backdrop()'s, each half the one before
+    struct {
+        float radius = 0, alpha = 0;
+    } round_;  // (framed_screen: the next screen() with rounded corners at this alpha)
     unsigned kept_tex_ = 0;  // keep_screen()'s copy
     int kept_w_ = 0, kept_h_ = 0;
     float hd_atlas_px_ = 0.0f;
@@ -247,10 +304,18 @@ private:
     uint64_t upload_ns_ = 0;
     int u_view_ = -1, u_mode_ = -1, u_layer_ = -1, u_tex_ = -1, u_font_ = -1;
     int u_swap_ = -1, u_fade_ = -1, u_shift_ = -1;
-    float shift_ = 0;  // (ui_layer's dy)
+    float shift_ = 0, fade_ = 1.0f;  // (ui_layer's dy and fade)
     int width_ = 1, height_ = 1;
+    bool offscreen_ = false;
+    ScreenFilter screen_filter_ = ScreenFilter::None;
+    float filter_strength_ = 1.0f;
+    bool flat_ = false;
+    Rect over_;            // (BentOver)
+    float over_bend_ = 0;
+    FilterProgram filter_programs_[kScreenFilterCount]{};
     bool gpu_ok_ = false;
     int errors_logged_ = 0;
+    bool vsync_asked_ = false, vsync_ = false;
     double swap_ms_ = 0;  // the last SDL_GL_SwapWindow (the frame timing log)
 };
 

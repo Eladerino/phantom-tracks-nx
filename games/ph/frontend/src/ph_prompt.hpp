@@ -1,7 +1,7 @@
 // The action prompt (the "Action prompt" setting, off by default): "Speak", "Read", "Lift", "Open", ... above the
 // person or thing in front of Link that a touch on it (or A, with Button actions) acts on; "Throw" above Link while he
-// carries something. The Mercay number sign (map object type 148, one in the game) reads as "Read" whatever the setting
-// (main.cpp), and its drawing panel gets a guide.
+// carries something, "Place" above the pedestal or lock it belongs in. The Mercay number sign (map object type 148, one in
+// the game) reads as "Read" whatever the setting (main.cpp), and its drawing panel gets a guide.
 //
 // One list of things to act on: actors (people and creatures, by the category the game gives them at +0x12C) and map
 // objects (by their map file type, ph_mapobj.hpp). The target is the best one in the direction the player steers (the
@@ -48,6 +48,9 @@ constexpr int kNumberSign = 148;  // the number sign at Oshus's sword door (Merc
 // 256 + extra). False when behind the camera or no camera.
 bool project(const Peek& peek, uint32_t cam, float wx, float wy, float wz, float& sx, float& sy);
 
+// Where Link's middle is on the touch screen (as project). USA addresses.
+bool link_at(const Peek& peek, uint32_t cam, float& sx, float& sy);
+
 struct Shown {
     bool on = false;
     float x = 0, y = 0;  // where it points (DS pixels of the touch screen)
@@ -58,14 +61,61 @@ struct Shown {
 class Chooser {
 public:
     // One frame of plain play (Link is the player's, no message up): the target and the prompt. `stick_x/y`: where
-    // the player steers (screen right / down, -1..1); `cam`: the camera to place it with (0: none).
-    Shown frame(const Peek& peek, const mapobj::Typer& types, float stick_x, float stick_y, uint32_t cam);
-    void reset() { verb_ = Verb::None, ref_ = 0, frames_ = 0; }
+    // the player steers (screen right / down, -1..1); `cam`: the camera to place it with (0: none). `acts`: Button actions
+    // on, so A is what the label is about; off, it is what a touch on the target does.
+    Shown frame(const Peek& peek, const mapobj::Typer& types, float stick_x, float stick_y, uint32_t cam, bool acts);
+    void reset();
 
 private:
-    Verb verb_ = Verb::None;
     uint32_t ref_ = 0;
     int frames_ = 0;
 };
+
+// The prompt's target now (0: none), for the press's `held`.
+uint32_t held_target();
+
+// What A does, for the prompt and the press (ph_pad_hooks.cpp) alike: the best thing to act on the way he faces (`facing`,
+// his world angle in radians: 0 towards +z), actors and map objects; or, when an enemy he faces comes before all of them
+// (ntr::prompt::enemy_first), `enemy` and no target. Nothing while he carries something or has an item out. `held`: the
+// target the prompt has now, which is kept while it stays reasonable. `foes` false (no Button actions, so the label is about
+// a touch): an enemy is then one of the targets, which has no label.
+struct ActTarget {
+    bool on = false;
+    uint32_t ref = 0;
+    Verb verb = Verb::None;
+    int map_type = -1;                    // (-1: an actor)
+    float x = 0, y = 0, z = 0, head = 0;  // its place in the world, and the label's above it
+    float score = 0;                      // (ntr::prompt::ahead_score's: less comes first)
+};
+struct Choice {
+    ActTarget target;
+    uint32_t enemy = 0;
+};
+Choice choose(const Peek& peek, const mapobj::Typer& types, float px, float py, float pz, float facing, uint32_t held = 0,
+              bool foes = true);
+int link_state(const Peek& peek);  // 0 move, 1 item, 2 interact, 3 follow, 4 roll, 5 hurt, 6 scene; -1 not known
+uint32_t carried(const Peek& peek);  // the actor he holds over his head (0: none)
+bool carrying(const Peek& peek);
+// An enemy near Link, whichever way he faces: A with the stick pushed is a roll then, whatever lies about, and the prompt
+// says nothing meanwhile.
+// Where a throw of what he carries goes, from Link (units), or false: nothing to aim at, straight ahead. The nearest enemy
+// the way he throws (`facing`, the world's): LinkFarore's rule (PH-PC-Recomp, find_enemy), his cone narrowed: the stick
+// points too.
+bool throw_target(const Peek& peek, uint32_t thrown, float px, float py, float pz, float facing, float& dx, float& dz);
+// Where what he holds belongs, if that is free and in reach of him: a Force Gem's pedestal, the Boss Key's lock. By him, the
+// one the way he faces first (LinkFarore's gem_pedestal); and the one at a place he throws it to, x and z.
+struct Place {
+    float x = 0, y = 0, z = 0;
+};
+bool place_by(const Peek& peek, uint32_t held, float px, float py, float pz, float facing, Place& out);
+bool place_at(const Peek& peek, uint32_t held, float px, float py, float pz, float x, float z, Place& out);
+// A post Link hops onto (a map object of kind 13: the wooden ones and the ones by Gleeok): the one `at` is, and the nearest
+// within `reach` that way (0: none). And whether he stands on one.
+bool is_post(const Peek& peek, uint32_t at);
+uint32_t post_ahead(const Peek& peek, float px, float py, float pz, float facing, float reach);
+bool on_post(const Peek& peek);
+bool is_enemy(const Peek& peek, uint32_t actor);  // (not a shot of one)
+bool enemy_near(const Peek& peek, float px, float py, float pz);
+constexpr float kObjectTap = 0.35f;  // where a tap lands on a map object, above its place (LinkFarore's tap_cand)
 
 }  // namespace ph::prompt

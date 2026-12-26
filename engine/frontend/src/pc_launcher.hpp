@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "button_map.hpp"
+#include "launch_options.hpp"
 #include "launcher_ux_logic.hpp"
 #include "vehicle_binds.hpp"
 
@@ -92,7 +93,8 @@ struct GameEntry {
 };
 
 struct Option {
-    enum class Kind { Stepper, Toggle, Action };
+    // Text: a button (choices[0]) that opens a one-line text field on `value`.
+    enum class Kind { Stepper, Toggle, Action, Text };
 
     std::string label;
     std::vector<std::string> choices;
@@ -102,6 +104,8 @@ struct Option {
     int category = 0;  // Category index (for unified Settings)
     std::string sublabel;
     std::string key;   // optional identifier for main.cpp
+    std::string value; // (Text) what is typed, handed back with Action::Changed
+    std::string help;  // (Text) shown under the field, a line break between its lines
 };
 
 struct View {
@@ -202,7 +206,7 @@ public:
     void reopen_pads();
     // Headless screenshots (dummy video + software renderer): one composed
     // frame of a synthetic view to a PNG, splash time injected, no GUI.
-    bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280, int controls_mode = -1);
+    bool capture(View& view, int page, const std::string& path, double splash_t = -1, bool fade_only = false, int category = -1, int window_w = 1280, int controls_mode = -1, int edit_option = -1);
 
 private:
     struct Fonts;
@@ -269,6 +273,11 @@ private:
     Action suite_key(View& view, int code);  // launcher_ux pages: one input vocabulary
     void draw_background(const View& view);
     void draw_splash(const View& view);
+    // The text field over the page (Option::Kind::Text): while it is open, it has every key, click and button.
+    void open_edit(const View& view, int option);
+    void close_edit();
+    bool edit_event(View& view, const SDL_Event& e, Action& out);  // true: taken
+    void draw_edit(const View& view);
     SDL_Texture* ensure_file_texture(const std::string& path,int* w,int* h);
     void draw_sidebar(const View& view, const std::vector<Stop>& stops, uint32_t accent);
     void draw_hero(const View& view, const std::vector<Stop>& stops, uint32_t accent);
@@ -286,6 +295,8 @@ private:
     float text(float x, float y, const std::string& s, int size, uint32_t rgb, int alpha = 255);
     float text_width(const std::string& s, int size) const;
     std::string fit(const std::string& s, int size, float max_w) const;
+    // In lines `line_h` apart, `max_lines` at most (the last cut to fit); returns the y after them.
+    float text_lines(float x, float y, const std::string& s, int size, uint32_t rgb, float max_w, float line_h, size_t max_lines = 2);
     Action activate(View& view, const std::vector<Stop>& stops, int index);
     Action move(View& view, const std::vector<Stop>& stops, int dy, int dx);
     void focus_default(const std::vector<Stop>& stops);
@@ -325,6 +336,9 @@ private:
     bool listening_key_ = false;
     int controls_mode_ = 0;      // the mapping page shown: 0 On foot, 1 Train, 2 Boat (vehicle set + 1)
     int listening_action_ = -1;  // a vehicle action waiting for its button
+    int edit_option_ = -1;       // the option whose text field is open
+    ntr::launch_options::LineEdit edit_;
+    int edit_hover_ = -1;        // the mouse over 0 Save, 1 Cancel
     std::string listen_note_;    // why the last button pressed for it was not taken
     // A vehicle action takes the DS button a pad button / key is; false (and a note) for one that is no DS button.
     bool bind_action_pad(View& view, int pad);

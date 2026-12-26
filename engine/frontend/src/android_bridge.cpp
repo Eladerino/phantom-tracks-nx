@@ -62,8 +62,23 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMap)(JNIEnv*
     ntr::pad::map_w.store(int(w));
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLeftClear)(JNIEnv*, jclass, jint x, jint top) {
+    ntr::pad::left_clear.store(int(x));
+    ntr::pad::top_clear.store(int(top));
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSmooth)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::smooth.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetScreenFilter)(JNIEnv*, jclass, jint filter,
+                                                                                 jint strength) {
+    ntr::pad::screen_filter.store(std::clamp(int(filter), 0, 10));
+    ntr::pad::filter_strength.store(std::clamp(int(strength), 0, 100));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMasterVolume)(JNIEnv*, jclass, jint percent) {
+    ntr::pad::master_volume.store(std::clamp(int(percent), 0, 100));
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdText)(JNIEnv*, jclass, jboolean on) {
@@ -74,12 +89,13 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSubtitles)(J
     ntr::pad::subtitles.store(on != JNI_FALSE ? 1 : 0);
 }
 
-extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetShowcase)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::showcase.store(on != JNI_FALSE ? 1 : 0);
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMinimapHints)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::minimap_hints.store(on != JNI_FALSE ? 1 : 0);
 }
-// The Single layout's "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera.
-extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean on) {
-    ntr::pad::one_camera.store(on != JNI_FALSE ? 1 : 0);
+
+// "Two-screen scenes" (GameMenu.java): 0 the two halves one above the other, 1 one camera; `single`: the Single layout's.
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetOneCamera)(JNIEnv*, jclass, jboolean single, jboolean on) {
+    (single != JNI_FALSE ? ntr::pad::single_one_camera : ntr::pad::one_camera).store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMode)(JNIEnv*, jclass, jint mode) {
@@ -96,6 +112,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetTrainOptions
 
 extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleMode)(JNIEnv*, jclass) {
     return ntr::pad::vehicle_mode.load();
+}
+
+extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeShipLeft)(JNIEnv*, jclass) {
+    return ntr::pad::ship_left.load() ? JNI_TRUE : JNI_FALSE;
 }
 
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeVehicleZonesOn)(JNIEnv*, jclass) {
@@ -121,8 +141,16 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPointerSpeed
     ntr::pad::pointer_speed.store(v >= 0 && v <= 2 ? v : 1);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetVirtualStylus)(JNIEnv*, jclass, jint v) {
+    ntr::pad::virtual_stylus.store(v >= 0 && v <= 2 ? v : 1);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetMenuHold)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::menu_hold.store(on != JNI_FALSE);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAutosave)(JNIEnv*, jclass, jint minutes) {
+    ntr::pad::autosave_minutes.store(minutes > 0 ? int(minutes) : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect)(JNIEnv*, jclass, jboolean on) {
@@ -131,6 +159,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetChoiceSelect
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStartHold)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::start_hold.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuChord)(JNIEnv*, jclass) {
+    ntr::pad::menu_chord.store(true);
 }
 
 extern "C" JNIEXPORT jboolean JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeTakeStartMenuRequest)(JNIEnv*, jclass) {
@@ -156,6 +188,14 @@ extern "C" JNIEXPORT jintArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPictur
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JNIEnv*, jclass, jint v) {
     ntr::pad::item_hold.store(v >= 0 && v <= 1 ? v : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetQuickCycle)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::quick_cycle.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetLockOn)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::lock_on.store(on != JNI_FALSE ? 1 : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPadMap)(JNIEnv* env, jclass, jstring map) {
@@ -258,6 +298,26 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSeaCamInvert
     ntr::pad::sea_cam_invert.store(on != JNI_FALSE ? 1 : 0);
 }
 
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFishingAssist)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::fishing_assist.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetAutoHourglass)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::auto_hourglass.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetGoronDirect)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::goron_direct.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeSailing)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::free_sailing.store(on != JNI_FALSE ? 1 : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailingCalls)(JNIEnv*, jclass, jboolean on) {
+    ntr::pad::sailing_calls.store(on != JNI_FALSE ? 1 : 0);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetFreeCam)(JNIEnv*, jclass, jboolean on) {
     ntr::pad::free_cam.store(on != JNI_FALSE ? 1 : 0);
 }
@@ -285,7 +345,7 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPromptStyle)
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {
-    ntr::pad::zelda_move.store(mode != 0 ? 1 : 0);
+    ntr::pad::zelda_move.store(mode >= 0 && mode <= 2 ? mode : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaKey)(JNIEnv*, jclass, jboolean held) {

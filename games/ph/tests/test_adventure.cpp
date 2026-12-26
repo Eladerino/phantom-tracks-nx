@@ -14,6 +14,7 @@
 #include "ntr/runtime.hpp"
 #include "ph_adventure.hpp"
 #include "ph_adventure_art.hpp"
+#include "ph_menus.hpp"
 #include "rom_art.hpp"
 
 static int failures = 0;
@@ -104,6 +105,11 @@ void test_read() {
     CHECK(inv.potions[0] == 1 && inv.potions[1] == 3);
     CHECK(inv.has(kBow) && inv.has(kCycloneSlate) && !inv.has(kHammer) && !inv.has(kPhantomSword));
     CHECK(inv.treasure_maps() == 2);
+    {  // a finished file: every bit of the word is set, 31 of them maps
+        Inventory all;
+        all.flags[3] = 0xFFFFFFFFu;
+        CHECK(all.treasure_maps() == 31);
+    }
     CHECK(inv.hearts == 22 && inv.max_hearts == 24);
     CHECK(inv.adventure_flag(kFrogFlag0 + 2) && !inv.adventure_flag(kFrogFlag0));
 
@@ -210,14 +216,15 @@ void test_actions() {
     const Inventory inv = read_of(adventure());
     Menu menu;
     menu.open(Tab::Items);
-    // A on an item that is his: in hand; on one not found, or a potion: nothing.
+    // A on an item that is his: in hand; on one not found: nothing; on a filled potion: DrinkPotion.
     menu.set_cursor(0);  // bow
     Menu::Out o = menu.step(press(ntr::KeyA), inv, false);
     CHECK(o.action == Action::Equip && o.item == kBow);
     menu.set_cursor(5);  // hammer
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
-    menu.set_cursor(7);
-    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
+    menu.set_cursor(7);  // filled potion
+    o = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(o.action == Action::DrinkPotion && o.potion_slot == 0);
     // B, Start, Select and the phone's Back close it.
     for (uint32_t k : {uint32_t(ntr::KeyB), uint32_t(ntr::KeyStart), uint32_t(ntr::KeySelect)})
         CHECK(menu.step(press(k), inv, false).action == Action::Close);
@@ -238,8 +245,81 @@ void test_actions() {
     CHECK(menu.step(press(ntr::KeyA), no_slate, true).action == Action::None);
     menu.open(Tab::Saves);
     CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    // Quit is under Save: Down and A, or a tap; opened again, the menu is back on Save.
+    menu.step(press(ntr::KeyDown), inv, false);
+    CHECK(menu.cursor() == 1 && menu.step(press(ntr::KeyA), inv, false).action == Action::AskQuit);
+    menu.step(press(ntr::KeyUp), inv, false);
+    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenSave);
+    // No way round: Down again and again stays on Quit, Up on Save.
+    for (int i = 0; i < 3; i++) {
+        menu.step(press(ntr::KeyDown), inv, false);
+        CHECK(menu.cursor() == 1);
+    }
+    for (int i = 0; i < 3; i++) {
+        menu.step(press(ntr::KeyUp), inv, false);
+        CHECK(menu.cursor() == 0);
+    }
+    // The stick held down: Quit, and it stays there.
+    Menu::In held;
+    held.stick_y = 1.0f;
+    for (int i = 0; i < 90; i++) {
+        menu.step(held, inv, false);
+        CHECK(menu.cursor() == 1);
+    }
+    CHECK(menu.step(tap(button_box(Tab::Saves, 1)), inv, false).action == Action::AskQuit);
+    menu.open(Tab::Saves);
+    CHECK(menu.cursor() == 0);
     menu.open(Tab::Collection);
-    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::None);
+    CHECK(menu.step(press(ntr::KeyA), inv, false).action == Action::OpenCollection);  // (the game's own: the spirits)
+    CHECK(menu.step(tap(button_box(Tab::Collection, 0)), inv, false).action == Action::OpenCollection);
+}
+
+// Salvage and Fish, on the game's bar at sea: there once the ship has the arm and Link the rod, and only there.
+void test_sea_buttons() {
+    Inventory inv = read_of(adventure());
+    const auto own = [&](int item, bool on) {
+        uint32_t& w = inv.flags[size_t(item >> 5)];
+        w = on ? w | 1u << (item & 31) : w & ~(1u << (item & 31));
+    };
+    own(kSalvageArm, false), own(kFishingRod, false);
+    Menu menu;
+    menu.open(Tab::SeaChart);
+    menu.set_cursor(0);
+    // Neither: the cursor cannot get there, a tap does nothing.
+    menu.step(press(ntr::KeyUp), inv, true);
+    CHECK(menu.cursor() == 0);
+    CHECK(menu.step(tap(button_box(Tab::SeaChart, 2)), inv, true).action == Action::None && menu.cursor() == 0);
+    // The rod alone: up from either button is Fish, and nothing beside it.
+    own(kFishingRod, true);
+    menu.step(press(ntr::KeyUp), inv, true);
+    CHECK(menu.cursor() == 3);
+    menu.step(press(ntr::KeyLeft), inv, true);
+    CHECK(menu.cursor() == 3);
+    CHECK(menu.step(press(ntr::KeyA), inv, true).action == Action::Fish);
+    // Both.
+    own(kSalvageArm, true);
+    menu.step(press(ntr::KeyLeft), inv, true);
+    CHECK(menu.cursor() == 2 && menu.step(press(ntr::KeyA), inv, true).action == Action::Salvage);
+    menu.step(press(ntr::KeyDown), inv, true);
+    CHECK(menu.cursor() == 0);
+    menu.step(press(ntr::KeyUp), inv, true);
+    CHECK(menu.cursor() == 2);
+    CHECK(menu.step(tap(button_box(Tab::SeaChart, 2)), inv, true).action == Action::Salvage);
+    CHECK(menu.step(tap(button_box(Tab::SeaChart, 3)), inv, true).action == Action::Fish);
+    // On land: not there, and the cursor left on one is back on the chart.
+    CHECK(menu.cursor() == 3 && menu.step(press(ntr::KeyA), inv, false).action == Action::OpenChart);
+    CHECK(menu.step(tap(button_box(Tab::SeaChart, 3)), inv, false).action == Action::None);
+    // Each is tapped inside the game's own button for it.
+    const auto on = [](const ntr::MenuPanel& bar, int button, Action a, bool at_sea) {
+        const BarSpot s = bar_spot(a, at_sea);
+        const ntr::ChoiceBox& b = bar.buttons[size_t(button)].box;
+        return float(s.x) > b.x0 && float(s.x) < b.x1 && float(s.y) > b.y0 && float(s.y) < b.y1;
+    };
+    const ntr::MenuPanel land = ph::menus::land_menu(), boat = ph::menus::boat_menu();
+    CHECK(on(land, 2, Action::OpenCollection, false) && on(land, 3, Action::OpenChart, false) && on(land, 4, Action::OpenMap, false));
+    CHECK(on(boat, 2, Action::OpenCollection, true) && on(boat, 3, Action::OpenChart, true) && on(boat, 3, Action::OpenMap, true));
+    CHECK(on(boat, 4, Action::OpenSlate, true) && on(boat, 5, Action::Salvage, true) && on(boat, 6, Action::Fish, true));
+    CHECK(bar_spot(Action::Close, true).x < 0 && bar_spot(Action::OpenSave, false).x < 0);
 }
 
 void test_taps() {
@@ -292,7 +372,12 @@ void test_layout() {
             const Box p = slot_box(a), q = slot_box(b);
             CHECK(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y);
         }
-    CHECK(buttons_on(Tab::Items) == 0 && buttons_on(Tab::SeaChart) == 2);
+    CHECK(buttons_on(Tab::Items) == 0 && buttons_on(Tab::SeaChart) == 4 && buttons_on(Tab::Collection) == 1);
+    for (int a = 0; a < 4; a++)
+        for (int b = a + 1; b < 4; b++) {
+            const Box p = button_box(Tab::SeaChart, a), q = button_box(Tab::SeaChart, b);
+            CHECK(p.x + p.w <= q.x || q.x + q.w <= p.x || p.y + p.h <= q.y || q.y + q.h <= p.y);
+        }
 }
 
 // ---- rom_art: a made-up font and background ------------------------------------------------------------------------
@@ -387,6 +472,29 @@ void test_rom() {
     CHECK(art.glyph(0, 'A') && art.text_width("Items") > 20);
 }
 
+void test_potion_drinking() {
+    Inventory inv = read_of(adventure());
+    inv.potions = {1, 0};  // slot 0: Red Potion, slot 1: empty
+    inv.hearts = 8;
+    inv.max_hearts = 24;
+    CHECK(std::string(potion_name(1)) == "Red Potion");
+    CHECK(std::string(potion_name(0)).empty());
+
+    Menu menu;
+    menu.open(Tab::Items);
+    menu.set_cursor(7);
+    auto out = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(out.action == Action::DrinkPotion && out.potion_slot == 0);
+    menu.set_cursor(8);
+    out = menu.step(press(ntr::KeyA), inv, false);
+    CHECK(out.action == Action::None);
+
+    // (no Items bar at sea)
+    menu.set_cursor(7);
+    out = menu.step(press(ntr::KeyA), inv, true);
+    CHECK(out.action == Action::None);
+}
+
 }  // namespace
 
 int main() {
@@ -394,11 +502,13 @@ int main() {
     test_equip();
     test_tabs_and_cursor();
     test_actions();
+    test_sea_buttons();
     test_taps();
     test_layout();
     test_font();
     test_screen();
     test_rom();
+    test_potion_drinking();
     if (failures) {
         std::fprintf(stderr, "%d check(s) failed\n", failures);
         return 1;

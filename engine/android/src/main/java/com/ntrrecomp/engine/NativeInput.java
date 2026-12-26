@@ -31,6 +31,9 @@ public final class NativeInput {
     /** The minimap's rectangle in the window, in pixels (w 0: no minimap): the screen not shown is drawn there. */
     public static native void nativeSetMap(int x, int y, int w, int h);
 
+    /** How far in from the left the pad's buttons at the upper left reach, in pixels (0: none shown). */
+    public static native void nativeSetLeftClear(int x, int top);
+
     /** The game shows no HUD now (a cutscene): the minimap is not drawn, nor its frame. */
     public static native boolean nativeMapHidden();
 
@@ -52,11 +55,13 @@ public final class NativeInput {
 
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
-    public static native void nativeSetShowcase(boolean on);
+
+    /** The hints beside the Single screen's minimap ("Map", "Hide"). */
+    public static native void nativeSetMinimapHints(boolean on);
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
-    public static native void nativeSetOneCamera(boolean on);
+    public static native void nativeSetOneCamera(boolean single, boolean on);
 
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
@@ -69,6 +74,8 @@ public final class NativeInput {
     public static native void nativeSetTrainOptions(int bits);
     /** The vehicle the game is in (0 none; else ntr::VehicleMode): DsPad steps aside while its touch controls are on. */
     public static native int nativeVehicleMode();
+    /** Phantom Hourglass's Go / Stop lever is at the left edge (the game's own Hand Setting: Left-handed). */
+    public static native boolean nativeShipLeft();
     public static native boolean nativeVehicleZonesOn();
     /** The vehicle's touch controls: their size and opacity (percent), and bits: 1 on, 2 classic stylus (the touch
      *  screen is the stylus), 4 the throttle on the left (DsPad.sendVehicleOverlay). */
@@ -80,13 +87,20 @@ public final class NativeInput {
     /** Aim speed: 0..4 (the item-aware aiming's stick speed). */
     public static native void nativeSetAimSpeed(int v);
     public static native void nativeSetPointerSpeed(int v);  // 0 Slow, 1 Normal, 2 Fast
+    public static native void nativeSetVirtualStylus(int v); // 0 Off, 1 Fallback, 2 Always
     public static native void nativeSetChoiceSelect(boolean on);
     /** The game waits between frames while set (the menu open, Pause in this menu on). */
     public static native void nativeSetMenuHold(boolean on);
+    /** Minutes of play between autosaves (0: off). */
+    public static native void nativeSetAutosave(int minutes);
     /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
     public static native int[] nativeMenuPicture(int slot);
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
+    /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
+    public static native void nativeSetQuickCycle(boolean on);
+    /** Lock-on (Phantom Hourglass): LT held keeps Link facing the nearest enemy. */
+    public static native void nativeSetLockOn(boolean on);
 
     /** The FPS counter in the corner of the picture. */
     public static native void nativeSetFps(boolean on);
@@ -105,7 +119,7 @@ public final class NativeInput {
     /** Save states: save to slot 1-12 (at the next moment the game allows, within a frame or two), or load one. The
      *  files are files/states/slot-NN.state, .png (both screens) and .txt (when). */
     public static native void nativeSaveState(int slot);
-    public static native void nativeLoadState(int slot);
+    public static native void nativeLoadState(int slot);  // (or an autosave, 90-92: autosave.hpp)
 
     /** Set the hardware renderer (GPU) and its internal resolution. Android requests Compute separately. */
     public static native void nativeSetVideo(boolean gpu, int scale);
@@ -128,12 +142,25 @@ public final class NativeInput {
     public static native void nativeSetFrameRate(int rateIndex);
     public static native void nativeSetSmoothCuts(boolean on);
 
+    /** Screen post-processing filter (0 None..10 DS Colour) and effect strength (0..100%). */
+    public static native void nativeSetScreenFilter(int filter, int strength);
+
+    /** Host master audio volume (0..100%). */
+    public static native void nativeSetMasterVolume(int percent);
+
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
 
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
+    public static native void nativeSetFishingAssist(boolean on);
+    public static native void nativeSetAutoHourglass(boolean on);
+    // Phantom Hourglass: Gongoron on buttons (gongoron_ph.hpp)
+    public static native void nativeSetGoronDirect(boolean on);
+    public static native void nativeSetFreeSailing(boolean on);
+    /** Phantom Hourglass: Linebeck's sailing calls while Free sailing is on (ph_sea_calls.hpp). */
+    public static native void nativeSetSailingCalls(boolean on);
     public static native void nativeSetFreeCam(boolean on);
     /** Phantom Hourglass: Start, Select and the Menu bar's Collection open the adventure menu. */
     public static native void nativeSetAdventureMenu(boolean on);
@@ -142,8 +169,8 @@ public final class NativeInput {
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
     public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
-    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move), the ZELDA button held,
-    // and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
+    // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move, 2 Direct), the ZELDA button
+    // held, and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).
     public static native void nativeSetZeldaMove(int mode);
     public static native void nativeSetZeldaKey(boolean held);
     public static native int nativeZeldaHud();
@@ -214,6 +241,8 @@ public final class NativeInput {
 
     /** Hold Start for 1.5 s to open this menu; tap passes Start to the game. */
     public static native void nativeSetStartHold(boolean on);
+    /** The menu took Select + Start: the first of the two, already on its way, is not the game's (menu_chord.hpp). */
+    public static native void nativeMenuChord();
 
     /** Returns true once when StartHold requests opening the in-game menu. */
     public static native boolean nativeTakeStartMenuRequest();

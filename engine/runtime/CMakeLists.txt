@@ -1,6 +1,8 @@
 # ntr runtime: services for recompiled ARM9 code on top of the melonDS core.
 add_library(ntr_runtime STATIC
   src/runtime.cpp
+  src/arm7core.cpp
+  src/interp_census.cpp
   src/swi.cpp
   src/nitro.cpp
   src/fiber.cpp
@@ -8,7 +10,12 @@ add_library(ntr_runtime STATIC
   src/gx_stream.cpp
   src/layer_jobs.cpp
   src/melon_platform.cpp
-  src/savestate.cpp)
+  src/savestate.cpp
+  src/sched.cpp
+  src/sched_owner.cpp
+  src/sched_shadow.cpp
+  src/spi.cpp
+  src/spi_shadow.cpp)
 # (gl_between.cpp is the GL renderer's frame interpolation: it names GLRenderer members and glad functions, and
 # the OpenGL renderer is not built on Switch. The runtime never calls it there — display_rate is always off
 # with the software renderer — so it is left out of the Switch library entirely. gl_cinema.cpp, the bars and
@@ -73,5 +80,6 @@ if(PH_SWITCH)
   target_link_libraries(ntr_runtime PRIVATE ${UAM_LOCAL_ARCHIVE})
   add_dependencies(ntr_runtime uamlib-local)
 endif()
+
 target_include_directories(ntr_runtime PUBLIC include PRIVATE src)
 target_link_libraries(ntr_runtime PUBLIC melonds_core ntr_common)

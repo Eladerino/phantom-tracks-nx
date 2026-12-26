@@ -13,24 +13,29 @@ namespace {
 // SDL scancodes (USB HID usage ids).
 constexpr int kKeyF = 9, kKeyR = 21, kKeySpace = 44, kKeyRight = 79, kKeyLeft = 80, kKeyDown = 81, kKeyUp = 82;
 
-// The train (st_train.hpp): the lever's notches, the next junction, the whistle. (The triggers move the lever too,
-// the right stick looks around, the pointer and A tap: fixed, not here.)
+// The train (st_train.hpp): the lever's notches, the next junction, the whistle, the cannon, the rail map.
+// (On a controller the triggers move the lever: the D-pad is for menus. The right stick looks around: fixed, not here.)
 const VehicleAction kTrain[] = {
-    {kVbGearUp, "Speed up", "Fast", kPadUp, kKeyUp},
-    {kVbGearDown, "Slow down / reverse", "Slow", kPadDown, kKeyDown},
+    {kVbGearUp, "Speed up", "Fast", kPadNone, kKeyUp},
+    {kVbGearDown, "Slow down / reverse", "Slow", kPadNone, kKeyDown},
     {kVbSwitchLeft, "Switch track left", "Sw<", kPadLeft, kKeyLeft},
     {kVbSwitchRight, "Switch track right", "Sw>", kPadRight, kKeyRight},
     {kVbWhistle, "Whistle", "Toot", kPadWest, kKeySpace},
+    {kVbFire, "Fire the cannon", "Fire", kPadSouth, kKeyF},
+    {kVbMap, "Rail map (route)", "Route", kPadNorth, kKeyR},
 };
-// The ship (ph_boat.hpp): go, stop, jump, the cannon, the sea chart. (The triggers go and stop too, the right stick
-// looks around, the left stick moves the cannon's sight: fixed, not here.) Fire is A, the bottom face button: it
+// The ship (ph_boat.hpp): go, stop, jump, the cannon, the sea chart. (On a controller the triggers go and stop, the right stick
+// looks around, the left stick moves the cannon's sight, or steers with free sailing: fixed, not here.) Fire is A, the bottom face button: it
 // shoots at the sight (straight ahead without one).
 const VehicleAction kBoat[] = {
-    {kVbGearUp, "Go", "Go", kPadUp, kKeyUp},
-    {kVbGearDown, "Stop", "Stop", kPadDown, kKeyDown},
+    {kVbGearUp, "Go", "Go", kPadNone, kKeyUp},
+    {kVbGearDown, "Stop", "Stop", kPadNone, kKeyDown},
     {kVbJump, "Jump", "Jump", kPadWest, kKeySpace},
-    {kVbFire, "Fire the cannon (at the sight)", "Fire", kPadSouth, kKeyF},
+    {kVbFire, "Fire the cannon", "Fire", kPadSouth, kKeyF},
     {kVbMap, "Sea chart (draw a route)", "Chart", kPadNorth, kKeyR},
+    // (free sailing, ph_sailing.hpp: the left stick on a controller)
+    {kVbSteerLeft, "Steer left (free sailing)", "Left", kPadNone, kKeyLeft},
+    {kVbSteerRight, "Steer right (free sailing)", "Right", kPadNone, kKeyRight},
 };
 
 bool action_ok(VehicleSet set, int a) { return a >= 0 && a < vehicle_action_count(set); }
@@ -62,7 +67,7 @@ VehicleBinds default_vehicle_binds(VehicleSet set) {
 }
 
 bool bind_vehicle_pad(VehicleBinds& b, VehicleSet set, int action, int pad) {
-    if (!action_ok(set, action) || pad < 0 || pad >= kPadCount || pad_reserved(pad)) return false;
+    if (!action_ok(set, action) || pad < 0 || pad >= kPadCount || pad_reserved(pad) || pad_is_trigger(pad)) return false;
     const int old = b.pad[size_t(action)];
     for (int i = 0; i < vehicle_action_count(set); i++)
         if (i != action && b.pad[size_t(i)] == pad) b.pad[size_t(i)] = old;
@@ -99,6 +104,15 @@ uint32_t vehicle_key_bits(const VehicleBinds& b, VehicleSet set, int scancode) {
     return bits;
 }
 
+std::string vehicle_pad_text(const VehicleBinds& b, VehicleSet set, int action) {
+    if (!action_ok(set, action)) return "";
+    const uint32_t bit = vehicle_action(set, action).bit;
+    const int pad = b.pad[size_t(action)];
+    const std::string trigger = bit == kVbGearUp ? "RT" : bit == kVbGearDown ? "LT" : "";
+    if (trigger.empty()) return pad_short(pad);
+    return pad < 0 ? trigger : trigger + " or " + pad_short(pad);
+}
+
 std::string vehicle_binds_string(const VehicleBinds& b, VehicleSet set) {
     std::string s;
     for (int i = 0; i < vehicle_action_count(set); i++) {
@@ -113,19 +127,42 @@ std::string vehicle_binds_string(const VehicleBinds& b, VehicleSet set) {
 void parse_vehicle_binds(const std::string& s, VehicleSet set, VehicleBinds& b) {
     b = default_vehicle_binds(set);
     VehicleBinds parsed = b;
+    std::array<bool, std::tuple_size_v<decltype(b.pad)>> on_trigger{};
     std::stringstream in(s);
     std::string item;
+    int parsed_count = 0;
     for (int i = 0; i < vehicle_action_count(set) && std::getline(in, item, ','); i++) {
+        parsed_count = i + 1;
         while (!item.empty() && (item.back() == ' ' || item.back() == '\r')) item.pop_back();
         while (!item.empty() && item.front() == ' ') item.erase(0, 1);
         const size_t colon = item.find(':');
         if (colon == std::string::npos) continue;  // (an older "train_map" of DS buttons: the default)
         const std::string pad = item.substr(0, colon), key = item.substr(colon + 1);
         if (pad == "none") parsed.pad[size_t(i)] = kPadNone;
-        else if (const int p = pad_from_id(pad); p >= 0 && !pad_reserved(p)) parsed.pad[size_t(i)] = p;
+        else if (const int p = pad_from_id(pad); pad_is_trigger(p)) on_trigger[size_t(i)] = true, parsed.pad[size_t(i)] = kPadNone;
+        else if (p >= 0 && !pad_reserved(p)) parsed.pad[size_t(i)] = p;
         char* end = nullptr;
         const long k = std::strtol(key.c_str(), &end, 10);
         if (end && *end == 0 && !key.empty() && k >= 0 && k < 512) parsed.key[size_t(i)] = int(k);
+    }
+    // (the D-pad's Up and Down, the first defaults of the lever: the triggers' now)
+    if (parsed.pad[0] == kPadUp && parsed.pad[1] == kPadDown) parsed.pad[0] = parsed.pad[1] = kPadNone;
+    // (a trigger, which an older launcher took though it is the lever's and never worked: the default, if still free)
+    for (int i = 0; i < vehicle_action_count(set); i++)
+        if (const int d = vehicle_action(set, i).default_pad; on_trigger[size_t(i)] && vehicle_action_of_pad(parsed, set, d) < 0)
+            parsed.pad[size_t(i)] = d;
+    // A map saved before the last actions were added (a five-entry train_map): the player's own entries stay. A new
+    // action whose default button or key one of them has swaps with it, as a rebind does: the whistle on A gives Fire
+    // the whistle's X. (None, if that one is in use too.)
+    const auto pad_free = [&](int pad) { return pad >= 0 && vehicle_action_of_pad(parsed, set, pad) < 0; };
+    for (int i = 0; i < parsed_count; i++) {
+        const VehicleAction& old = vehicle_action(set, i);
+        for (int j = parsed_count; j < vehicle_action_count(set); j++) {
+            int &pad = parsed.pad[size_t(j)], &key = parsed.key[size_t(j)];
+            if (pad >= 0 && pad == parsed.pad[size_t(i)]) pad = pad_free(old.default_pad) ? old.default_pad : kPadNone;
+            if (key > 0 && key == parsed.key[size_t(i)])
+                key = vehicle_key_bits(parsed, set, old.default_key) ? 0 : old.default_key;
+        }
     }
     // (one button or key on two actions: the file was edited by hand; keep the default)
     for (int i = 0; i < vehicle_action_count(set); i++)

@@ -917,12 +917,6 @@ final class LauncherLook {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "hd_text", v);
                 host.onRefresh();
             });
-            if (cfg.boatControls) {
-                toggleRow(rows, "Showcase", sp.getBoolean("showcase", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "showcase", v);
-                    host.onRefresh();
-                });
-            }
         } else if (settingsCategory == 1) { // Graphics
             final boolean gpu = sp.getBoolean("gpu", cfg.gpuDefault);
             // Software or OpenGL (Compute is for developers only: --renderer compute).
@@ -959,6 +953,24 @@ final class LauncherLook {
             });
             toggleRow(rows, "Smooth picture filter", sp.getBoolean("smooth", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "smooth", v);
+                host.onRefresh();
+            });
+            final int sf = ScopedPrefs.getScreenFilter(sp);
+            final String[] sfNames = ScopedPrefs.SCREEN_FILTER_NAMES;
+            stepperRow(rows, "Screen filter", sfNames[sf], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter",
+                        (sf + sfNames.length - 1) % sfNames.length);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "screen_filter", (sf + 1) % sfNames.length);
+                host.onRefresh();
+            });
+            final int fsi = ScopedPrefs.filterStrengthIndex(sp);
+            stepperRow(rows, "Filter strength", (fsi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 1) % 11) * 10);
                 host.onRefresh();
             });
             final int fixes = Math.max(0, Math.min(3, sp.getInt("fixes", 0)));
@@ -1035,6 +1047,14 @@ final class LauncherLook {
                 ScopedPrefs.putString(a, registry, settingsScope, "language", langValues[(li + 1) % langValues.length]);
                 host.onRefresh();
             });
+            final int mvi = ScopedPrefs.masterVolumeIndex(sp);
+            stepperRow(rows, "Master volume", (mvi * 10) + "%", accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 10) % 11) * 10);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "master_volume", ((mvi + 1) % 11) * 10);
+                host.onRefresh();
+            });
             final boolean showPh = !registry.isSuite() ? cfg.boatControls
                     : (settingsScope == 0 || registry.games().get(
                             Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).boatControls);
@@ -1056,12 +1076,16 @@ final class LauncherLook {
                     ScopedPrefs.putBoolean(a, registry, settingsScope, "sea_cam_invert", !seaInv);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Free camera (PH)", sp.getBoolean("free_cam", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
+                toggleRow(rows, "Fishing assist (PH)", sp.getBoolean("fishing_assist", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "fishing_assist", v);
                     host.onRefresh();
                 });
-                toggleRow(rows, "Adventure menu (PH)", sp.getBoolean("adventure_menu", false), accent, v -> {
-                    ScopedPrefs.putBoolean(a, registry, settingsScope, "adventure_menu", v);
+                toggleRow(rows, "Auto hourglass (PH)", sp.getBoolean("auto_hourglass", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "auto_hourglass", v);
+                    host.onRefresh();
+                });
+                toggleRow(rows, "Gongoron on buttons (PH)", sp.getBoolean("goron_direct", false), accent, v -> {
+                    ScopedPrefs.putBoolean(a, registry, settingsScope, "goron_direct", v);
                     host.onRefresh();
                 });
                 toggleRow(rows, "Rumble (PH)", sp.getBoolean("rumble", false), accent, v -> {
@@ -1069,7 +1093,15 @@ final class LauncherLook {
                     host.onRefresh();
                 });
             }
-            // (both games: the same row, as on the PC's launcher)
+            // (both games: the same rows, as on the PC's launcher)
+            toggleRow(rows, "Adventure menu", sp.getBoolean("adventure_menu", true), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "adventure_menu", v);
+                host.onRefresh();
+            });
+            toggleRow(rows, "Free camera", sp.getBoolean("free_cam", false), accent, v -> {
+                ScopedPrefs.putBoolean(a, registry, settingsScope, "free_cam", v);
+                host.onRefresh();
+            });
             toggleRow(rows, "Action prompt", sp.getBoolean("action_prompt", false), accent, v -> {
                 ScopedPrefs.putBoolean(a, registry, settingsScope, "action_prompt", v);
                 host.onRefresh();
@@ -1095,13 +1127,15 @@ final class LauncherLook {
                     : (settingsScope == 0 || registry.games().get(
                             Math.max(0, Math.min(registry.games().size() - 1, settingsScope - 1))).trainControls);
             if (showSt) {
-                final String[] zeldaNames = {"Drawn path (DS)", "Free move"};
-                final int zi = Math.max(0, Math.min(1, sp.getInt("zelda_move", 0)));
-                final Runnable flip = () -> {
-                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", 1 - zi);
+                final String[] zeldaNames = {"Drawn path (DS)", "Free move", "Direct"};
+                final int zi = Math.max(0, Math.min(2, sp.getInt("zelda_move", 0)));
+                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", (zi + 2) % 3);
                     host.onRefresh();
-                };
-                stepperRow(rows, "Phantom Zelda (ST)", zeldaNames[zi], accent, flip, flip);
+                }, () -> {
+                    ScopedPrefs.putInt(a, registry, settingsScope, "zelda_move", (zi + 1) % 3);
+                    host.onRefresh();
+                });
             }
             if (cfg.achievementsHandler != null) {
                 final File achFile = new File(filesDir(), "saves/achievements.txt");
@@ -1317,7 +1351,7 @@ final class LauncherLook {
         titleCol.addView(text("Controller Mapping", 19, TEXT, true));
         final String hintText = selectedDsBtn >= 0
                 ? "Selected DS \"" + PadMap.DS_NAMES[selectedDsBtn] + "\" — press a gamepad button or tap a target"
-                : "Applies to " + scopeLabel() + " • Tap a button to swap";
+                : "On foot, every game • Tap a button to swap • Train and ship (cannon): in the game, Controls, Gamepad buttons";
         titleCol.addView(text(hintText, 11.5f, selectedDsBtn >= 0 ? accent : MUTED, selectedDsBtn >= 0));
         header.addView(titleCol, new LinearLayout.LayoutParams(0, -2, 1));
 
@@ -1707,8 +1741,10 @@ final class LauncherLook {
     static String summary(SharedPreferences p, boolean gpuDefault) {
         final boolean gpu = p.getBoolean("gpu", gpuDefault);
         final int scale = p.getInt("scale", 2) >= 4 ? 4 : 2;
+        final int sf = ScopedPrefs.getScreenFilter(p);
         return (gpu ? "OpenGL " + scale + "\u00d7" : "Software")
-                + (p.getBoolean("smooth", false) ? ", smooth" : "")
+                + (sf > 0 ? ", " + ScopedPrefs.SCREEN_FILTER_NAMES[sf]
+                          : (p.getBoolean("smooth", false) ? ", smooth" : ""))
                 + (p.getBoolean("wide", false) && gpu ? ", wide" : "");
     }
 

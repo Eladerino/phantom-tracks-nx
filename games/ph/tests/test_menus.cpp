@@ -170,7 +170,22 @@ void not_bars() {
 
 }  // namespace
 
+// The Menu button (menu_button_at): its scroll shown closed, on land or at sea; not under an open bar, nor on other screens.
+void test_menu_button() {
+    using ph::menus::menu_button_at;
+    CHECK(menu_button_at(field(), 20, 182) && menu_button_at(field(), 0, 160) && menu_button_at(field(), 55, 191));
+    CHECK(!menu_button_at(field(), 56, 182) && !menu_button_at(field(), 20, 159) && !menu_button_at(field(), 228, 182));
+    for (const Objs& o : {land_menu(true), land_menu(false), boat_menu(), items(), island_map(), collection()}) CHECK(!menu_button_at(o, 20, 182));
+    CHECK(!menu_button_at({}, 20, 182));
+    ntr::ObjRect sea = obj(0, 168, 32, 16, 5);
+    sea.a2 = 0x013;
+    CHECK(menu_button_at({sea}, 20, 182));
+    sea.a2 = 0x014;
+    CHECK(!menu_button_at({sea}, 20, 182));
+}
+
 int main() {
+    test_menu_button();
     bars();
     not_bars();
     if (failures) {

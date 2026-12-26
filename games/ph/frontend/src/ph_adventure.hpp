@@ -1,5 +1,5 @@
 // The adventure menu (the Adventure menu setting): Phantom Hourglass's own menu pieces (read from the player's ROM:
-// ph_adventure_art.hpp) put together as one screen with tabs - Items, Collection, Map, Sea Chart, Saves - opened in
+// ph_adventure_art.hpp) put together as one screen with tabs - Items, Collection, Map, Sea Chart, Fast Travel, Saves - opened in
 // place of the game's touch-screen Menu bar: Start (the game's Menu button), Select (its Collection), or a tap on the
 // bar's Collection button. The game waits while it is open (Host::on_frame). Its Map, Sea Chart and Saves tabs hand
 // over to the game's own screens, which are drawn on (the map's notes, the ship's route) or save (the game's save):
@@ -15,11 +15,15 @@
 #include <functional>
 #include <string>
 
+#include "fast_travel.hpp"
+
 namespace ph::adventure {
 
 // ---- the game's memory (USA and Europe alike: these are DTCM pointers) ------------------------------------------------
 constexpr uint32_t kItemManagerPtr = 0x027E0FB4;    // gItemManager
 constexpr uint32_t kPlayerManagerPtr = 0x027E0FBC;  // gPlayerManager
+constexpr uint32_t kPlayerLinkPtr = 0x027E0F90;     // gPlayerLink
+constexpr uint32_t kLinkHealth = 0x0A;              // ... his hearts now, in quarters
 constexpr uint32_t kAdventureFlagsPtr = 0x027E0F74; // gAdventureFlags
 constexpr uint32_t kGameModeId = 0x027E0618;        // Game::mModeId (2: Adventure)
 
@@ -37,7 +41,7 @@ enum Item : int {
     kHourglass = 0x20, kChartSW = 0x21, kChartNW = 0x22, kChartSE = 0x23, kChartNE = 0x24, kPhantomSword = 0x25,
     kSunKey = 0x26, kFishingRod = 0x28, kCannon = 0x29, kKingsKey = 0x2A, kGhostKey = 0x2B, kSalvageArm = 0x2C,
     kCycloneSlate = 0x2E,
-    kTreasureMap0 = 0x60,  // ... 0x7F: the 31 treasure maps (word 3)
+    kTreasureMap0 = 0x60,  // ... 0x7E: the 31 treasure maps (word 3)
 };
 // The golden frogs' symbols, once the cannon has hit each (AdventureFlag FrogGlyph_*, likely: zeldaret/ph).
 constexpr int kFrogFlag0 = 0x137, kFrogs = 6;
@@ -73,9 +77,10 @@ struct Write {
     uint32_t address, value;
 };
 std::array<Write, 3> equip_writes(const Inventory& inv, int item, int& count);
+const char* potion_name(int potion_kind);
 
 // ---- the menu -----------------------------------------------------------------------------------------------------------
-enum class Tab : int { Items, Collection, Map, SeaChart, Saves, Count };
+enum class Tab : int { Items, Collection, Map, SeaChart, Travel, Saves, Count };
 const char* tab_name(Tab t);
 
 // The Items tab's slots, in order: the field items, then the two potions.
@@ -85,7 +90,7 @@ const char* item_name(int item);
 const char* item_text(int item);  // a line or two about it ("\n" between lines)
 
 // What the menu asks of the game: nothing, its close, an item in hand, or one of the game's own screens.
-enum class Action : int { None, Close, Equip, OpenMap, OpenChart, OpenSlate, OpenSave };
+enum class Action : int { None, Close, Equip, DrinkPotion, OpenCollection, OpenMap, OpenChart, OpenSlate, Salvage, Fish, OpenSave, AskQuit, Travel };
 
 // Canvas geometry (640 x 360 DS pixels): shared by the drawing and the taps.
 struct Box {
@@ -95,9 +100,18 @@ struct Box {
 constexpr int kCanvasW = 640, kCanvasH = 360;
 Box tab_box(int tab);
 Box slot_box(int slot);         // Items: slot's gold frame
-Box button_box(Tab tab, int i);  // a tab's buttons (Map: 0 open; Sea Chart: 0 chart, 1 slate; Saves: 0 save)
+// A tab's buttons. Collection: 0 the game's own (where a spirit is chosen); Map: 0 open; Sea Chart: 0 chart, 1 slate, and at
+// sea 2 salvage, 3 fish (button_shown); Saves: 0 save, 1 quit.
+Box button_box(Tab tab, int i);
 Box back_box();                  // the red back arrow, bottom left
 int buttons_on(Tab tab);         // how many buttons the tab has
+// Salvage and Fish are there as on the game's own bar: at sea, once the ship has the arm and Link the rod.
+bool button_shown(Tab tab, int i, const Inventory& inv, bool at_sea);
+// Where the game's own Menu bar has the button for `a` (DS pixels, ph_menus.hpp; the same left-handed); x -1: none.
+struct BarSpot {
+    int x = -1, y = 0;
+};
+BarSpot bar_spot(Action a, bool at_sea);
 
 // The window and the canvas: the canvas `scale` times its size, its top left at (x, y) window pixels. A whole number
 // of times from 2x up (the game's pixels sharp); below that, as large as fits (a small window).
@@ -121,7 +135,9 @@ public:
     };
     struct Out {
         Action action = Action::None;
-        int item = -1;  // Equip: which
+        int item = -1;         // Equip: which
+        int potion_slot = -1;  // DrinkPotion: 0 or 1
+        int destination = -1;  // Travel: where (FastTravelDestination::id)
     };
 
     void open(Tab tab);
@@ -130,6 +146,9 @@ public:
     Tab tab() const { return tab_; }
     int cursor() const { return cursor_[size_t(tab_)]; }
     void set_cursor(int c) { cursor_[size_t(tab_)] = c; }
+    // The Fast Travel tab's places (fast_travel.hpp), given as the menu opens.
+    void set_travel(ntr::travel::View v);
+    const ntr::travel::View& travel() const { return travel_; }
 
     // One frame of input. `inv`: what is there to pick (an item not found cannot be equipped).
     Out step(const In& in, const Inventory& inv, bool at_sea);
@@ -139,7 +158,8 @@ private:
     Tab tab_ = Tab::Items;
     std::array<int, size_t(Tab::Count)> cursor_{};
     int repeat_ = 0, held_dir_ = 0;
-    void move(int dir, bool at_sea);
+    ntr::travel::View travel_;
+    void move(int dir, const Inventory& inv, bool at_sea);
 };
 
 }  // namespace ph::adventure

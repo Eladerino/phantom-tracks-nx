@@ -43,7 +43,7 @@ For anyone who wants to join.
 - Language selector: English, French and Spanish, plus German and Italian on Europe dumps
 - Touch, keyboard and gamepad; mic and blow buttons
 - Full controller play **with no ROM patch needed**: the port does what StraDaMa's D-pad patch does in the game's own
-  code, on a clean dump of either release. D-pad or left stick runs (a light push walks), B slashes, Y + B or X spins,
+  code, on a clean dump of either release. The left stick (or the arrow keys) runs (a light push walks); a controller's D-pad is for menus, and its Up opens the Adventure menu, B slashes, Y + B or X spins,
   A + a direction rolls, A talks to, reads or picks up whoever or whatever is in front of Link, A or B turns a message's
   page. A on a block (a rock, a box, a crate) takes hold of it: then the D-pad or stick towards it pushes, away from it
   pulls, to the side or B lets go. Where Link cannot move (menus, the map, the Collection, a conversation's choices) a pointer appears on the touch
@@ -81,11 +81,11 @@ For anyone who wants to join.
   for sale or the Quit button, the D-pad (or left stick) moves it to the next one, and A taps it (the game sees a tap
   on it); after a pick, Buy and Quit are chosen the same way. Bringing up the pointer with the right stick sets it
   aside.
-- **Ship controls** (at sea, on any ROM): the ship's own buttons and keys while its Go / Stop lever is shown - D-pad
-  Up / Down (or the triggers) go and stop, A, the bottom face button (F), fires the cannon
-  (at the sight when a controller has it up, else straight ahead), the left one (Space) jumps, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
-  looks around; the left stick moves the cannon's sight (the pointer), and Fire (or the DS's A) shoots there - on a
-  game button there (Route) it presses it (on PC a click fires where it lands). Rebind them on the launcher's Controller
+- **Ship controls** (at sea, on any ROM): the ship's own buttons and keys while its Go / Stop lever is shown - the
+  triggers (Up / Down on the keyboard) go and stop, A, the bottom face button (F), fires the cannon
+  (at the crosshair, straight ahead until it is moved), the left one (Space) jumps, the top one (R) opens the sea chart; the right stick (or the mouse with its right button held)
+  looks around; the left stick or the mouse moves the crosshair, and Fire shoots there - on a
+  game button there (Route) it presses it (on PC a click fires where it lands, and works the lever, Jump, Menu and Route as the stylus). Rebind them on the launcher's Controller
   Mapping, Boat (the phone: Ship buttons). On a touch screen the ship is played as on the DS (its lever, Jump and
   Route, a tap on the sea fires); the chart and the Ghost Ship's wheel are the stylus's too. In
   widescreen the lever sits at the picture's edge with the rest of the HUD. On by default: *Ship controls* in the
@@ -163,11 +163,12 @@ Save states and the in-game save: a save state holds the game's save as it was w
   | USA, D-pad patch (PT-BR) | `2e61c66d449c64e4d79a4b8694712803f45878c1` |
   | USA, Button controls patch | `8915d99da2dd99bd2c05bc7a79fd2660a5e8ce5e` |
   | Europe | `02be55db55cf254bd064d2b3eb368b92a5b4156d` |
+  | Europe (Wii U) | `54741ac9ee867ec5022196d09e21d1ead8ccdadb` |
   | Europe, D-pad patch | `8e3bbda6056c47f06fecf1a06d9f144a19283d88` |
 
   A clean dump is the one to use: the D-pad patch's controls are built in. The USA D-pad patch plays as a clean dump
   (Button actions take over from the patch's code); the other patched dumps still work, with the patch's own controls. Controller play is tested on the USA release; Europe uses the same code at its own addresses
-  (reports welcome).
+  (reports welcome). The Wii U dump, whose secure area is still encrypted, plays as it is.
 - Windows 10/11 64-bit or Linux, about 10 GB of disk, and an OpenGL 3.3 GPU for the GPU renderer.
 - For Android: an Android 8+ arm64 phone (OpenGL ES 3.2 for the GPU renderer) and a USB cable.
 
@@ -192,7 +193,12 @@ See [the complete build guide](scripts/README.md) for setup, packaging, ROM sele
 ## Controls
 
 **PC:** mouse is the stylus. Arrows = D-pad, X/Z/S/A = A/B/X/Y, Q/W = L/R, Enter/Right Shift = Start/Select.
-M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "DS lid: Close and open" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes the lid for a second by itself once the chart is in view, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
+M (hold) = blow into the microphone, N (hold) = shout into it (a blow and a shout are different sounds to the game: Eddo's Salvage Arm wants a shout), C = close and open the lid (a tap; hold it to keep the DS shut, the menu's Game page has "Close the DS" too: at the Temple of the Ocean King's crest door, opening the Southwestern sea chart from the Sea Chart closes the lid for a second by itself once the chart is in view, which stamps the crest). F1 or Esc opens the menu. F5/F8 save/load a state, F9 continues.
+
+**VSync** (menu, Graphics; PC, off by default) makes each picture wait for the monitor, so none is torn; it adds a little lag. It does nothing on a monitor slower than 60 Hz or while fast-forwarding, and with a 3D frame rate above the monitor's only the pictures the monitor can show are drawn. `--vsync` / `--no-vsync` set it for a start.
+
+**Autosave** (menu, Game; off by default) keeps a state by itself every 5, 10, 15 or 30 minutes of play. Only play counts: not a pause, a menu, a cutscene, or the game left alone. The last three are in the States tab after your slots (`states/autosave-1..3`); they can be loaded, and never touch your slots, Continue or the game's own saves.
+
 Tab/F2 switch screens, F11 fullscreen, \` (hold) fast-forward. Gamepads work too.
 
 **Gamepad (PC and Android):** see Features for Link's moves, the pointer and Item aiming (right stick, RT, LT). Start taps the game's Menu button (on the touch screen), Select + Start (either first) opens or closes the menu, L3 swaps the screen shown (hold it to show or hide the minimap), R3 blows into the microphone, L3 + R3 together shout into it. In the menu: D-pad, A to choose, B to close, L / R for the settings' categories (Display, Graphics, Game, Dev), Select for the next page.
@@ -202,11 +208,11 @@ LID (a tap closes and opens the DS, held it stays shut; the menu's Game page has
 The menu has the renderer, save states and "Move and resize controls".
 
 **Temple of the Ocean King checkpoints:** every floor Link walks down to is remembered (in `temple_floors.txt`, in
-the data folder). Once he has been past B1, the Entry Hall (before 1F) shows *1F Stairs Down: B1 (L)* at the top of
-the screen: press L to step through the floors reached (B1, then the deeper ones). Then go down to 1F as usual, where
+the data folder). Once he has been past B1, the Entry Hall (before 1F) shows *1F stairs lead to B1* with your L and R
+buttons at the top of the screen: L steps through the floors reached (B1, then the deeper ones), R steps back. Then go down to 1F as usual, where
 the sand timer starts, and 1F's stairs down lead to the floor picked instead of B1. Link arrives as if he had come
-down that floor's own stairs: the floor starts fresh, and keys from floors above are not carried down. L is used only
-while the picker is shown; R and everything else go to the game. The floors are kept for every save file alike.
+down that floor's own stairs: the floor starts fresh, and keys from floors above are not carried down. In the hall, L and
+R only choose the floor; everything else goes to the game. The floors are kept for every save file alike.
 
 ## Testing and reporting issues
 

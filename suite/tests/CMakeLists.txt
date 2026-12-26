@@ -7,6 +7,18 @@ add_test(NAME game_registry COMMAND test_game_registry)
 add_executable(test_touch_seq ${NTR_ENGINE_DIR}/tests/test_touch_seq.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_touch_seq PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME touch_seq COMMAND test_touch_seq)
+
+add_executable(test_save_flow ${NTR_ENGINE_DIR}/tests/test_save_flow.cpp)
+target_include_directories(test_save_flow PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME save_flow COMMAND test_save_flow)
+
+add_executable(test_quick_wheel ${NTR_ENGINE_DIR}/tests/test_quick_wheel.cpp ${NTR_ENGINE_DIR}/frontend/src/quick_wheel.cpp)
+target_include_directories(test_quick_wheel PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME quick_wheel COMMAND test_quick_wheel)
+# Fast travel, the tab both games share (frontend/src/fast_travel.hpp).
+add_executable(test_fast_travel ${NTR_ENGINE_DIR}/tests/test_fast_travel.cpp ${NTR_ENGINE_DIR}/frontend/src/fast_travel.cpp)
+target_include_directories(test_fast_travel PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME fast_travel COMMAND test_fast_travel)
 add_executable(test_vehicle_input ${NTR_ENGINE_DIR}/tests/test_vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp)
 target_include_directories(test_vehicle_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME vehicle_input COMMAND test_vehicle_input)
@@ -16,6 +28,9 @@ add_test(NAME touch_zones COMMAND test_touch_zones)
 add_executable(test_vehicle_binds ${NTR_ENGINE_DIR}/tests/test_vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_binds.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp)
 target_include_directories(test_vehicle_binds PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME vehicle_binds COMMAND test_vehicle_binds)
+add_executable(test_cannon_aim ${NTR_ENGINE_DIR}/tests/test_cannon_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/cannon_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/vehicle_input.cpp ${NTR_ENGINE_DIR}/frontend/src/item_aim.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
+target_include_directories(test_cannon_aim PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME cannon_aim COMMAND test_cannon_aim)
 # Item-aware aiming (frontend/src/stroke.hpp, item_aim.hpp): the pen's timing rules and each profile (no SDL needed).
 add_executable(test_stroke ${NTR_ENGINE_DIR}/tests/test_stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/stroke.cpp ${NTR_ENGINE_DIR}/frontend/src/touch_seq.cpp)
 target_include_directories(test_stroke PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
@@ -35,6 +50,20 @@ add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME vblank_count COMMAND test_vblank_count)
 
+# Pure C++ scheduler (runtime/src/sched.{hpp,cpp}) matching the melonDS scheduler contract (a)-(h).
+add_executable(test_sched ${NTR_ENGINE_DIR}/tests/test_sched.cpp ${NTR_ENGINE_DIR}/runtime/src/sched.cpp)
+target_include_directories(test_sched PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME sched COMMAND test_sched)
+
+add_executable(test_context_search ${NTR_ENGINE_DIR}/tests/test_context_search.cpp)
+target_include_directories(test_context_search PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME context_search COMMAND test_context_search)
+
+# Pure C++ SPI bus and devices (runtime/src/spi.{hpp,cpp}) matching melonDS SPIHost/PowerMan/FirmwareMem/TSC.
+add_executable(test_spi ${NTR_ENGINE_DIR}/tests/test_spi.cpp ${NTR_ENGINE_DIR}/runtime/src/spi.cpp)
+target_include_directories(test_spi PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME spi COMMAND test_spi)
+
 # Whether the built game is this program's (frontend/src/game_id.hpp): Play builds it again when it is not.
 add_executable(test_game_id ${NTR_ENGINE_DIR}/tests/test_game_id.cpp)
 target_include_directories(test_game_id PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
@@ -45,10 +74,20 @@ add_executable(test_launcher_cli ${NTR_ENGINE_DIR}/tests/test_launcher_cli.cpp)
 target_include_directories(test_launcher_cli PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME launcher_cli COMMAND test_launcher_cli)
 
+# The launcher's launch options (frontend/src/launch_options.hpp, header only, GitHub issue #316).
+add_executable(test_launch_options ${NTR_ENGINE_DIR}/tests/test_launch_options.cpp)
+target_include_directories(test_launch_options PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME launch_options COMMAND test_launch_options)
+
 # Portable mode (frontend/src/suite_paths.hpp, header only): which data folder the launcher uses, the copy into it.
 add_executable(test_suite_paths ${NTR_ENGINE_DIR}/tests/test_suite_paths.cpp)
 target_include_directories(test_suite_paths PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME suite_paths COMMAND test_suite_paths)
+
+# The folder the clang build works in (frontend/src/build_folder.hpp, header only): one left behind by another version.
+add_executable(test_build_folder ${NTR_ENGINE_DIR}/tests/test_build_folder.cpp)
+target_include_directories(test_build_folder PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME build_folder COMMAND test_build_folder)
 
 # The game build's object cache (frontend/src/obj_cache.hpp), with TinyCC compiling for real.
 add_executable(test_obj_cache ${NTR_ENGINE_DIR}/tests/test_obj_cache.cpp ${NTR_ENGINE_DIR}/third_party/tinycc/libtcc.c)
@@ -100,6 +139,10 @@ add_test(NAME hd_layout COMMAND test_hd_layout)
 add_executable(test_single_layers ${NTR_ENGINE_DIR}/tests/test_single_layers.cpp)
 target_include_directories(test_single_layers PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
 add_test(NAME single_layers COMMAND test_single_layers)
+# The buffers those renders are read back through (runtime/src/read_ring.hpp, header only): never a wait for the GPU.
+add_executable(test_read_ring ${NTR_ENGINE_DIR}/tests/test_read_ring.cpp)
+target_include_directories(test_read_ring PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME read_ring COMMAND test_read_ring)
 # The seam camera (runtime/include/ntr/seam_camera.h, frontend/src/single_screen.hpp, header only): the clip matrix's
 # move to the one wide view, which 3D renders are made, touches on the one picture.
 add_executable(test_seam_camera ${NTR_ENGINE_DIR}/tests/test_seam_camera.cpp)
@@ -127,3 +170,32 @@ add_test(NAME continue_capture COMMAND test_continue_capture)
 add_executable(test_start_hold ${NTR_ENGINE_DIR}/tests/test_start_hold.cpp)
 target_include_directories(test_start_hold PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
 add_test(NAME start_hold COMMAND test_start_hold)
+
+add_executable(test_menu_chord ${NTR_ENGINE_DIR}/tests/test_menu_chord.cpp)
+target_include_directories(test_menu_chord PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME menu_chord COMMAND test_menu_chord)
+
+# Interpreter attribution census (engine/runtime/src/interp_census.{hpp,cpp}).
+add_executable(test_interp_census ${NTR_ENGINE_DIR}/tests/test_interp_census.cpp ${NTR_ENGINE_DIR}/runtime/src/interp_census.cpp)
+target_include_directories(test_interp_census PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME interp_census COMMAND test_interp_census)
+
+add_executable(test_log_safety ${NTR_ENGINE_DIR}/tests/test_log_safety.cpp)
+target_link_libraries(test_log_safety PRIVATE ntr_common)
+add_test(NAME log_safety COMMAND test_log_safety)
+
+add_executable(test_audio_gain ${NTR_ENGINE_DIR}/tests/test_audio_gain.cpp)
+target_include_directories(test_audio_gain PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME audio_gain COMMAND test_audio_gain)
+
+add_executable(test_screen_filter ${NTR_ENGINE_DIR}/tests/test_screen_filter.cpp ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp)
+target_include_directories(test_screen_filter PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME screen_filter COMMAND test_screen_filter)
+
+add_executable(test_input_mode ${NTR_ENGINE_DIR}/tests/test_input_mode.cpp)
+target_include_directories(test_input_mode PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+add_test(NAME input_mode COMMAND test_input_mode)
+
+add_executable(test_last_input ${NTR_ENGINE_DIR}/tests/test_last_input.cpp)
+target_include_directories(test_last_input PRIVATE ${NTR_ENGINE_DIR}/frontend/src)
+add_test(NAME last_input COMMAND test_last_input)

@@ -222,16 +222,17 @@ void old_rows_kept() {
                  "game.language", "game.lid",                                  // Language (restart), the DS lid
                  "display.screen", "display.fullscreen", "display.picture",    // Screen, Fullscreen, Picture
                  "display.hd_text", "display.subtitles",                       // HD text, Top text on touch
-                 "display.minimap", "display.minimap_edit",                    // Minimap (F6), its edit mode
+                 "display.minimap", "display.minimap_hints", "display.minimap_edit",  // Minimap (F6), its hints, its edit mode
                  "display.fps",                                                // FPS counter (and its corner)
                  "graphics.renderer", "graphics.resolution", "graphics.textures", "graphics.fixes",
                  "graphics.frame_rate", "graphics.wide",                       // Renderer .. Widescreen
                  "controls.mode", "controls.pad_play", "controls.stick",       // Controls, Button actions, left stick
-                 "controls.pointer_speed", "controls.choice_select",           // Pointer speed, Choices with D-pad
-                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold",
+                 "controls.pointer_speed", "controls.virtual_stylus", "controls.choice_select", // Pointer speed, Virtual stylus, Choices with D-pad
+                 "controls.aim_mode", "controls.aim_speed", "controls.item_hold", "controls.quick_cycle",
                  "controls.pad_layout", "controls.pad_page", "controls.key_layout", "controls.key_page",
                  "controls.reset",                                             // Reset all buttons and keys
-                 "bind.pad_reset", "bind.key_reset", "bind.blow", "bind.lid",  // (the pages' resets, Blow, the lid)
+                 "bind.key_reset", "bind.blow", "bind.lid",  // (the keys page's reset, Blow, the lid; the pad page's
+                                                              // duplicate reset went with the menu reorganization)
                  "info.unpaced",                                               // 3D frame rate unpaced (testing)
              }) {
             if (!has_key(m, g, k)) std::fprintf(stderr, "old row missing in %s: %s\n", g, k), failures++;
@@ -342,6 +343,10 @@ void choices() {
         CHECK(r && r->enabled.size() == 2 && r->enabled[0] && !r->enabled[1]);
     }
 
+    // The minimap's hints: on unless turned off, a choice of their own.
+    CHECK(s.minimap_hints && choose_row(kRowMinimapHints, 0, s) == MenuResult::Changed && !s.minimap_hints);
+    CHECK(choose_row(kRowMinimapHints, 1, s) == MenuResult::Changed && s.minimap_hints);
+
     // The minimap's edit mode: only with the minimap shown and one screen.
     s.minimap = true, s.layout = Layout::Bottom;
     CHECK(choose_row(kRowMinimapEdit, 0, s) == MenuResult::MinimapEdit);
@@ -397,7 +402,9 @@ void choices() {
         ntr::apply_default_keys(d);
         CHECK(d.key == s.buttons.key);
     }
+    CHECK(!s.vehicle_reset);  // (only "Reset all" touches the train's or the ship's)
     CHECK(choose_row(kRowBindReset, 0, s) == MenuResult::Changed);
+    CHECK(s.vehicle_reset);
     CHECK(s.buttons.pad == ntr::default_button_map().pad && s.buttons.key == ntr::default_button_map().key);
 
     // A developer row's choice says what it asks for.
@@ -412,13 +419,12 @@ void choices() {
 // text (both games, Spirit Tracks once it has rules) and Spirit Tracks' warp "Go now".
 void carried_rows() {
     const std::vector<std::string> m = all_manifest();
-    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "controls.free_camera", "controls.adventure_menu",
-                          "controls.rumble"}) {
+    for (const char* k : {"ship.sail_speed", "ship.sea_camera", "ship.fishing_assist", "fight.auto_hourglass", "controls.rumble"}) {
         CHECK(has_key(m, "ph", k));
         CHECK(!has_key(m, "st", k));
     }
-    for (const char* k : {"controls.button_text", "controls.button_icons", "display.action_prompt", "display.prompt_style",
-                          "display.two_screen"})
+    for (const char* k : {"controls.button_text", "controls.button_icons", "controls.adventure_menu", "controls.free_camera",
+                          "display.action_prompt", "display.prompt_style", "display.two_screen"})
         CHECK(has_key(m, "ph", k) && has_key(m, "st", k));
     for (const char* k : {"zelda.move", "bind.zelda"}) CHECK(has_key(m, "st", k) && !has_key(m, "ph", k));
 
@@ -429,16 +435,17 @@ void carried_rows() {
         d.game = game;
         d.gpu = true;
         for (int id : {int(kRowTextures), int(kRowFrameRate), int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam),
-                       int(kRowAdventureMenu), int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText),
+                       int(kRowRumble), int(kRowActionPrompt), int(kRowButtonText),
                        int(kRowZeldaMove)}) {
             const MenuRow* r = find(d, id);
             if (!r) continue;  // (a row the other game has)
             CHECK(r->chosen == 0);
         }
+        CHECK(d.adventure_menu && find(d, kRowAdventureMenu) && find(d, kRowAdventureMenu)->chosen == 1);
         CHECK(d.button_icons && find(d, kRowButtonIcons) && find(d, kRowButtonIcons)->chosen == 1);
         CHECK(!d.one_camera && find(d, kRowTwoScreen) && find(d, kRowTwoScreen)->chosen == 0);
         CHECK(d.textures == 0 && d.frame_rate == 0 && !d.interp && d.sail_speed == 0 && !d.sea_cam_invert &&
-              !d.free_cam && !d.adventure_menu && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0);
+              !d.free_cam && !d.rumble && !d.action_prompt && !d.button_text && d.zelda_move == 0 && !d.goron_direct);
     }
 
     MenuState s;
@@ -466,6 +473,22 @@ void carried_rows() {
     CHECK(choose_row(kRowTextures, 0, s) == MenuResult::Changed && s.textures == 0);
     s.gpu = false, s.compute = false;
     CHECK(choose_row(kRowTextures, 1, s) == MenuResult::None);
+
+    // Autosave: off until it is turned on; minutes.
+    {
+        const MenuRow* r = find(s, kRowAutosave);
+        CHECK(r && r->chosen == 0 && r->choices.size() == 5 && s.autosave == 0);
+    }
+    CHECK(choose_row(kRowAutosave, 2, s) == MenuResult::Changed && s.autosave == 10 && find(s, kRowAutosave)->chosen == 2);
+    CHECK(choose_row(kRowAutosave, 0, s) == MenuResult::Changed && s.autosave == 0);
+
+    // VSync: a PC row, off until it is turned on.
+    {
+        const MenuRow* r = find(s, kRowVsync);
+        CHECK(r && r->usable() && r->chosen == 0 && r->badge == "PC" && !s.vsync);
+    }
+    CHECK(choose_row(kRowVsync, 1, s) == MenuResult::Changed && s.vsync && find(s, kRowVsync)->chosen == 1);
+    CHECK(choose_row(kRowVsync, 0, s) == MenuResult::Changed && !s.vsync);
 
     // The 3D frame rate: Off, 60, 120, 144, 165, 240; on is the blended 3D (interp).
     {
@@ -496,13 +519,14 @@ void carried_rows() {
     // Phantom Hourglass's options, on the USA release.
     s.game = MenuGame::PhantomHourglass;
     s.europe = false;
-    CHECK(find(s, kRowShowcase) && !s.showcase);
-    CHECK(choose_row(kRowShowcase, 1, s) == MenuResult::Changed && s.showcase);
-    CHECK(choose_row(kRowShowcase, 0, s) == MenuResult::Changed && !s.showcase);
     CHECK(choose_row(kRowSailSpeed, 2, s) == MenuResult::Changed && s.sail_speed == 2);
     CHECK(find(s, kRowSailSpeed)->chosen == 2);
     CHECK(choose_row(kRowSeaCam, 1, s) == MenuResult::Changed && s.sea_cam_invert);
+    CHECK(find(s, kRowFishing)->chosen == 0 && choose_row(kRowFishing, 1, s) == MenuResult::Changed && s.fishing_assist);
+    CHECK(find(s, kRowAutoHourglass)->chosen == 0 && choose_row(kRowAutoHourglass, 1, s) == MenuResult::Changed && s.auto_hourglass);
+    CHECK(find(s, kRowGoron)->chosen == 0 && choose_row(kRowGoron, 1, s) == MenuResult::Changed && s.goron_direct);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::Changed && s.free_cam);
+    CHECK(choose_row(kRowAdventureMenu, 0, s) == MenuResult::Changed && !s.adventure_menu);
     CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::Changed && s.adventure_menu);
     CHECK(choose_row(kRowRumble, 1, s) == MenuResult::Changed && s.rumble);
     CHECK(choose_row(kRowActionPrompt, 1, s) == MenuResult::Changed && s.action_prompt);
@@ -523,23 +547,36 @@ void carried_rows() {
         for (int id : {int(kRowSeaCam), int(kRowRumble), int(kRowButtonText)}) CHECK(find(s, id)->usable());
     }
     CHECK(choose_row(kRowSailSpeed, 1, s) == MenuResult::None && s.sail_speed == 2);
+    CHECK(!find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 1);
     CHECK(choose_row(kRowFreeCam, 1, s) == MenuResult::None);
     CHECK(choose_row(kRowAdventureMenu, 1, s) == MenuResult::None);
     CHECK(choose_row(kRowSailSpeed, 0, s) == MenuResult::Changed && s.sail_speed == 0);
     CHECK(choose_row(kRowFreeCam, 0, s) == MenuResult::Changed && !s.free_cam);
     s.europe = false;
 
-    // Where they are: the ship's beside the ship, the camera, rumble and button names in Controls, the prompt in Display.
+    // Linebeck's sailing calls: off with Free sailing; without it always on, and what was chosen is kept.
+    CHECK(s.free_sailing && !s.sailing_calls && find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 0);
+    s.free_sailing = false;
+    CHECK(!find(s, kRowSailingCalls)->usable() && find(s, kRowSailingCalls)->chosen == 1);
+    CHECK(choose_row(kRowSailingCalls, 0, s) == MenuResult::None && !s.sailing_calls);
+    s.free_sailing = true;
+    CHECK(choose_row(kRowSailingCalls, 1, s) == MenuResult::Changed && s.sailing_calls && find(s, kRowSailingCalls)->chosen == 1);
+    CHECK(choose_row(kRowSailingCalls, 0, s) == MenuResult::Changed && !s.sailing_calls);
+
+    // Where they are: the ship's beside the ship, the camera, rumble, button names and the prompt in Controls
+    // (the prompt moved out of Display in the menu reorganization: it labels what A will do).
     {
         auto tab_of = [&](int id) {
             for (int t = 0; t < kMenuTabs; t++)
                 if (row_of(build_rows(s, MenuTab(t), MenuPage::Main), id)) return MenuTab(t);
             return MenuTab::Count;
         };
-        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game);
+        CHECK(tab_of(kRowSailSpeed) == MenuTab::Game && tab_of(kRowSeaCam) == MenuTab::Game &&
+              tab_of(kRowFishing) == MenuTab::Game && tab_of(kRowAutoHourglass) == MenuTab::Game);
         CHECK(tab_of(kRowFreeCam) == MenuTab::Controls && tab_of(kRowRumble) == MenuTab::Controls);
         CHECK(tab_of(kRowAdventureMenu) == MenuTab::Controls);
-        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Display);
+        CHECK(tab_of(kRowButtonText) == MenuTab::Controls && tab_of(kRowActionPrompt) == MenuTab::Controls);
+        CHECK(tab_of(kRowLid) == MenuTab::Game);
     }
 
     // Spirit Tracks: Button names in text only once it has rules; no ship, camera or rumble rows. Phantom Hourglass
@@ -550,8 +587,9 @@ void carried_rows() {
     CHECK(!find(s, kRowButtonText) && find(s, kRowButtonIcons));  // (the prompt and the hints have icons too)
     s.button_text_rules = true;
     CHECK(find(s, kRowButtonText) && find(s, kRowButtonText)->label == "Button names in text");
-    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFreeCam), int(kRowAdventureMenu), int(kRowRumble)})
-        CHECK(!find(s, id));
+    for (int id : {int(kRowSailSpeed), int(kRowSeaCam), int(kRowFishing), int(kRowAutoHourglass), int(kRowGoron), int(kRowRumble), int(kRowSailingCalls)}) CHECK(!find(s, id));
+    CHECK(find(s, kRowAdventureMenu) && find(s, kRowAdventureMenu)->label == "Adventure menu");
+    CHECK(find(s, kRowFreeCam) && find(s, kRowFreeCam)->label == "Free camera");
 
     // Two-screen scenes (Single's boss fights): in Display after Screen, both games.
     for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
@@ -564,6 +602,13 @@ void carried_rows() {
         CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.one_camera);
         CHECK(find(d, kRowTwoScreen)->chosen == 1);
         CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.one_camera);
+        // (Single has its own choice, on at first; the other layouts' stays as it was)
+        d.layout = Layout::Single;
+        CHECK(d.single_one_camera && find(d, kRowTwoScreen)->chosen == 1);
+        CHECK(choose_row(kRowTwoScreen, 0, d) == MenuResult::Changed && !d.single_one_camera && !d.one_camera);
+        CHECK(choose_row(kRowTwoScreen, 1, d) == MenuResult::Changed && d.single_one_camera && !d.one_camera);
+        d.layout = Layout::Bottom;
+        CHECK(find(d, kRowTwoScreen)->chosen == 0);
     }
 
     // Spirit Tracks' action prompt (st_prompt.hpp): on both of its releases.
@@ -587,14 +632,16 @@ void carried_rows() {
         d.game = MenuGame::SpiritTracks;
         d.zelda_ok = true;
         const MenuRow* r = find(d, kRowZeldaMove);
-        CHECK(r && r->label == "Phantom Zelda" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
-        CHECK(r->choices.size() == 2 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move");
+        CHECK(r && r->label == "Phantom Zelda controls" && r->section == "PHANTOM ZELDA" && r->usable() && r->chosen == 0);
+        CHECK(r->choices.size() == 3 && r->choices[0] == "Drawn path (DS)" && r->choices[1] == "Free move" && r->choices[2] == "Direct");
         CHECK(row_of(build_rows(d, MenuTab::Game, MenuPage::Main), kRowZeldaMove));
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         CHECK(find(d, kRowZeldaMove)->chosen == 1);
+        CHECK(choose_row(kRowZeldaMove, 2, d) == MenuResult::Changed && d.zelda_move == 2 && find(d, kRowZeldaMove)->chosen == 2);
+        CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::Changed && d.zelda_move == 1);
         d.zelda_ok = false;  // (Europe: the DS's stylus; the setting is kept for a USA ROM)
         r = find(d, kRowZeldaMove);
-        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->reason.empty());
+        CHECK(r && r->chosen == 0 && r->enabled[0] && !r->enabled[1] && !r->enabled[2] && !r->reason.empty());
         CHECK(choose_row(kRowZeldaMove, 1, d) == MenuResult::None && d.zelda_move == 1);
         // The Zelda key: the Keyboard keys page, after Blow and Lid; it swaps with a key already in use.
         const std::vector<MenuRow> keys = build_rows(d, MenuTab::Controls, MenuPage::KeyboardKeys);
@@ -694,6 +741,22 @@ void input() {
     keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE});  // (B: the question goes, the menu stays)
     CHECK(m.modal == -1 && m.open);
 
+    // Continue loads another moment: it asks first, Cancel chosen. Only Load loads.
+    s.resume_time = "12-11 18:00";
+    focus_on(m, s, MenuTab::Game, kRowContinue);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+    CHECK(row_of(m.rows(s), kRowContinue)->confirm.find("12-11 18:00") != std::string::npos);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.open);  // (A twice: nothing lost)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE}) == MenuResult::None && m.modal == -1 && m.open);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::Continue);
+    m.open = true;
+    s.resume_time.clear();  // (nothing to continue: nothing to ask)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1);
+    // Close the DS: at once, nothing is lost by it.
+    focus_on(m, s, MenuTab::Game, kRowLid);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::PulseLid && m.modal == -1);
+    m.open = true;
+
     // A toggle: Left / Right set it, A flips it.
     focus_on(m, s, MenuTab::Display, kRowFullscreen);
     s.fullscreen = false;
@@ -761,11 +824,16 @@ void input() {
     s.slot = 1;
     CHECK(keys(m, s, {SDL_SCANCODE_LEFT}) == MenuResult::Changed && s.slot == 12);
     CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
-    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::LoadState);
+    // (Y asks: one press, and what was played since would be gone. A opens the slot's list, whose Load does not.)
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.modal == -1 && m.open);  // (Cancel)
+    CHECK(keys(m, s, {SDL_SCANCODE_L, SDL_SCANCODE_L, SDL_SCANCODE_ESCAPE}) == MenuResult::None && m.modal == -1 && m.open);
+    CHECK(keys(m, s, {SDL_SCANCODE_L, SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::LoadState && s.slot == 4);
+    m.open = true;
     CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::None && m.modal == Menu::kAskOverwrite && m.modal_pick == 0);
     CHECK(keys(m, s, {SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::SaveState);
     s.slot = 2;
-    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None);  // (nothing to load)
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == -1);  // (nothing to load)
     CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::SaveState && m.modal == -1);
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.popup == Menu::kPopupSlot && m.popup_pick == 1);  // (an empty slot: "Save here")
@@ -774,6 +842,37 @@ void input() {
     keys(m, s, {SDL_SCANCODE_RETURN});
     CHECK(m.popup == Menu::kPopupSlot && m.popup_pick == 0);  // ("Load this state")
     CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
+    // The autosaves: three cards after the slots, once Autosave is on or there is one. Loaded, never saved to.
+    CHECK(menu_detail::state_cards(s) == kStateSlots);
+    s.autosave = 10;
+    CHECK(menu_detail::state_cards(s) == kStateCards);
+    s.autosave = 0, s.slot_time[size_t(kStateSlots)] = "12-12 10:00";
+    CHECK(menu_detail::state_cards(s) == kStateCards);
+    s.slot = 1;
+    CHECK(keys(m, s, {SDL_SCANCODE_LEFT}) == MenuResult::Changed && s.slot == 15);
+    CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 3);
+    CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 15);
+    {  // An autosave chosen, then none left: Save is for the slot the menu shows, and goes there.
+        MenuState t = s;
+        t.autosave = 0, t.slot = kStateSlots + 2;
+        for (int i = kStateSlots; i < kStateCards; i++) t.slot_time[size_t(i)].clear();
+        CHECK(m.key(SDL_SCANCODE_S, t) == MenuResult::SaveState && t.slot == kStateSlots);
+    }
+    s.slot = 4;  // (its column has no autosave under it)
+    CHECK(keys(m, s, {SDL_SCANCODE_UP}) == MenuResult::Changed && s.slot == 12);
+    CHECK(keys(m, s, {SDL_SCANCODE_DOWN}) == MenuResult::Changed && s.slot == 4);
+    s.slot = 13;
+    CHECK(keys(m, s, {SDL_SCANCODE_S}) == MenuResult::None && m.modal == -1);
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+    CHECK(keys(m, s, {SDL_SCANCODE_RIGHT, SDL_SCANCODE_RETURN}) == MenuResult::LoadState);  // (an autosave too)
+    m.open = true;
+    keys(m, s, {SDL_SCANCODE_RETURN});
+    CHECK(m.popup == Menu::kPopupSlot && menu_detail::popup_entries(m, s, {}).size() == 1);  // (Load alone)
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::LoadState);
+    s.slot = 14;
+    CHECK(keys(m, s, {SDL_SCANCODE_RETURN}) == MenuResult::None && m.popup == -1);
+    CHECK(keys(m, s, {SDL_SCANCODE_L}) == MenuResult::None);
+    s.slot_time[size_t(kStateSlots)].clear(), s.slot = 1;
 
     // Trophies: X goes through the filters (All, Locked, Unlocked), Left / Right too; the list holds only trophies.
     m.tab = int(MenuTab::Trophies);
@@ -920,6 +1019,44 @@ struct MenuLayoutTest {
                          m.pad_hints ? "gamepad" : "keyboard");
     }
 
+    // The mouse on Continue: a click on it asks, and Cancel or a click beside the question loads nothing.
+    static void continue_by_mouse() {
+        for (MenuGame game : {MenuGame::PhantomHourglass, MenuGame::SpiritTracks}) {
+            MenuState s = full_state(game);
+            s.resume_time = "12-11 18:00";
+            Menu m;
+            m.open = true;
+            m.tab = int(MenuTab::Game);
+            m.reset();
+            const int w = 1280, h = 720;
+            const auto click = [&](const Rect& r) { return m.click(r.x + r.w / 2, r.y + r.h / 2, w, h, 1, s); };
+            const auto load = [&] {
+                const Menu::Geometry g = m.geometry(s, w, h);
+                for (size_t i = 0; i < g.rows_data.size(); i++)
+                    if (g.rows_data[i].id == kRowContinue) return click(g.boxes[i].band);
+                return MenuResult::Quit;
+            };
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue && m.modal_pick == 0);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[0]) == MenuResult::None && m.modal == -1 && m.open);
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(m.click(2, 2, w, h, 1, s) == MenuResult::None && m.modal == -1);
+            m.open = true;
+            CHECK(load() == MenuResult::None && m.modal == kRowContinue);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::Continue);
+            // The States page's own Load button, the same.
+            m = Menu{};
+            m.open = true;
+            m.tab = int(MenuTab::States);
+            m.reset();
+            s.slot = 1;
+            CHECK(click(m.geometry(s, w, h).state_buttons[2]) == MenuResult::None && m.modal == Menu::kAskLoad && m.modal_pick == 0);
+            CHECK(inside(m.geometry(s, w, h).modal, m.geometry(s, w, h).panel));
+            CHECK(click(m.geometry(s, w, h).modal_buttons[0]) == MenuResult::None && m.modal == -1 && m.open);
+            CHECK(click(m.geometry(s, w, h).state_buttons[2]) == MenuResult::None && m.modal == Menu::kAskLoad);
+            CHECK(click(m.geometry(s, w, h).modal_buttons[1]) == MenuResult::LoadState);
+        }
+    }
+
     // A stepper with a mouse, both games: only the large arrows pick and only the verb acts; the label, value,
     // gaps and the rest of the band are inert, and a story save's Load asks first with Cancel chosen.
     static void stepper_clicks() {
@@ -1056,7 +1193,7 @@ void fuzz() {
                 failures++;
                 m.focus = 0;
             }
-            CHECK(s.slot >= 1 && s.slot <= kStateSlots);
+            CHECK(s.slot >= 1 && s.slot <= kStateCards);
         }
     }
 }
@@ -1202,6 +1339,7 @@ int main(int argc, char** argv) {
     repeat();
     mouse();
     MenuLayoutTest::run();
+    MenuLayoutTest::continue_by_mouse();
     fuzz();
     button_words();
     continue_offer();

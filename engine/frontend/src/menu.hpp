@@ -86,6 +86,7 @@ public:
     static constexpr int kPopupTrophies = kPopupSlot + 1;  // Trophies: the icons' download, their key, Reset
     static constexpr int kAskOverwrite = 1 << 21;     // States: save over a slot that has a state
     static constexpr int kAskResetTrophies = (1 << 21) + 1;
+    static constexpr int kAskLoad = (1 << 21) + 3;     // States: load at one press (Y, L, the Load button)
     static constexpr int kAskDevChoice = (1 << 21) + 2;  // a developer row's choice that loses something (modal_arg)
 
     MenuTab current() const { return MenuTab(tab); }

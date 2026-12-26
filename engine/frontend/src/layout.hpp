@@ -155,6 +155,54 @@ inline int unmove_hud_x(int wx, int y, const HudMove* moves = nullptr, int count
     return wx;
 }
 
+// The same for an exact point (to_ds_aim's): how far it is into its pixel is kept.
+inline float unmove_hud_exact(float x, float y, const HudMove* moves = nullptr, int count = 0) {
+    const int wx = int(std::floor(x));
+    return x + float(unmove_hud_x(wx, int(std::floor(y)), moves, count) - wx);
+}
+
+// A touch aimed at the scene where a moved HUD piece would be on the DS: the game still has its button there, out of
+// sight and a little bigger than its picture, so the touch goes beside it. False where it was clear already.
+inline bool clear_of_moved_hud(int& x, int& y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        constexpr int kAround = 12;
+        HudMove m = moves[i];
+        m.x0 -= kAround, m.y0 -= kAround, m.x1 += kAround, m.y1 += kAround;
+        if (m.dx == 0 || x < m.x0 || x >= m.x1 || y < m.y0 || y >= m.y1) continue;
+        const int to[4][2] = {{m.x0 - 1, y}, {m.x1, y}, {x, m.y0 - 1}, {x, m.y1}};
+        int best = -1, far = 1 << 20;
+        for (int k = 0; k < 4; k++) {
+            if (to[k][0] < 0 || to[k][0] > 255 || to[k][1] < 0 || to[k][1] > 191) continue;
+            const int d = std::abs(to[k][0] - x) + std::abs(to[k][1] - y);
+            if (d < far) best = k, far = d;
+        }
+        if (best >= 0) return x = to[best][0], y = to[best][1], true;
+    }
+    return false;
+}
+
+// Whether (x, y) is where a moved HUD piece would be on the DS (its button a little bigger than its picture, as above):
+// in the widescreen picture there is nothing there but the scene.
+inline bool moved_hud_was_at(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    return clear_of_moved_hud(x, y, moves, count);
+}
+// Whether the widescreen picture shows one of the game's controls at its pixel (wx, y); `at(x, y)`: the game has one at
+// that DS pixel. One that was moved out is where it is drawn, and no longer where it was.
+template <class At>
+bool control_shown_at(int wx, int y, const HudMove* moves, int count, At at) {
+    const int x = unmove_hud_x(wx, y, moves, count);
+    return !(x == wx && moved_hud_was_at(wx, y, moves, count)) && at(x, y);
+}
+
+// The other way: where the widescreen picture has the DS's pixel (x, y) - moved with the HUD cluster that covers it.
+inline int move_hud_x(int x, int y, const HudMove* moves = nullptr, int count = 0) {
+    for (int i = 0; i < count; i++) {
+        const HudMove& m = moves[i];
+        if (y >= m.y0 && y < m.y1 && x >= m.x0 && x < m.x1) return x + m.dx;
+    }
+    return x;
+}
+
 // A point in a shown screen `r` to the DS's pixel: with `extra` wide pixels on each side, the DS's 256 are the
 // middle ones (a point beside them goes to the nearest edge). A point on a moved HUD cluster goes to the pixel the
 // cluster covers on the DS, where the game looks for the touch.
@@ -182,6 +230,13 @@ inline void from_ds(const Rect& r, int extra, float dx, float dy, float& px, flo
     const float total = 256.0f + 2.0f * float(extra);
     px = r.x + (dx + float(extra)) * r.w / total;
     py = r.y + dy * r.h / 192.0f;
+}
+
+// Moves the middle (cx, cy) of a mark reaching `r` window pixels each way so that all of it is inside the shown screen
+// `s`. For drawing alone: the pointer may touch the screen's very edge, where half its mark would be off the picture.
+inline void keep_inside(const Rect& s, float r, float& cx, float& cy) {
+    if (s.w >= 2 * r) cx = std::clamp(cx, s.x + r, s.x + s.w - r);
+    if (s.h >= 2 * r) cy = std::clamp(cy, s.y + r, s.y + s.h - r);
 }
 
 // Single-screen Spirit Flute / Duet view: full top screen stacked above the lower 88 DS pixels of the bottom screen

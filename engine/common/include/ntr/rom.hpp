@@ -118,11 +118,13 @@ public:
     std::optional<NitroFile> find_file(std::string_view path) const;
 
     Arm9Image load_arm9() const;
+    Arm9Image load_arm7() const;
     Overlay load_overlay9(uint32_t index) const;
     std::span<const uint8_t> arm7_binary() const;
 
 private:
     void parse();
+    Arm9Image load_static(uint32_t rom_offset, uint32_t size, uint32_t ram_addr, uint32_t entry, const char* what) const;
     void parse_fnt(uint32_t dir_id, const std::string& prefix, int depth);
     uint32_t u32(uint32_t off) const;
     uint16_t u16(uint32_t off) const;
@@ -133,6 +135,23 @@ private:
     std::vector<OverlayEntry> overlays9_;
     std::vector<NitroFile> files_;
 };
+
+// The secure area: the ARM9 program's first 2 KB (at ROM offset 0x4000), encrypted on the cartridge. Most dumps have it
+// decrypted; one that keeps it as it is on the cartridge (some Wii U Virtual Console ones, GitHub issue #312) cannot be
+// decrypted without a key from a DS BIOS, which we do not have. We don't need it: all a game has there is 18 calls into
+// the BIOS, "swi n; bx lr", with random bytes between them, so they can be written again. Offsets from the start of
+// the area to each one's swi, in kSecureAreaSwi's order (rom.cpp).
+constexpr uint32_t kSecureAreaSize = 0x800;
+struct SecureAreaCalls {
+    std::array<uint16_t, 18> swi;
+};
+// The ROM has a secure area without the mark of a decrypted one.
+bool secure_area_encrypted(std::span<const uint8_t> rom);
+// Writes the secure area anew: the mark of a decrypted one, and the calls. `area` is its kSecureAreaSize bytes.
+void write_secure_area(std::span<uint8_t> area, const SecureAreaCalls& calls);
+// For a known dump with an encrypted secure area: writes it anew in `rom`, and returns true. (Its SHA-1 changes: look
+// the dump up first.)
+bool rebuild_secure_area(std::span<uint8_t> rom);
 
 // ROM dumps this project knows how to set up.
 // A dump is known by its SHA-1; a patched one whose SHA-1 is not listed yet (empty sha1_hex) by its CRC-32 and size, as
@@ -146,6 +165,7 @@ struct KnownRom {
     const char* description;
     bool supported;
     uint8_t revision = 0;  // the header's ROM version (0x1E): releases with one game code but different code
+    const SecureAreaCalls* secure_calls = nullptr;
 };
 
 std::span<const KnownRom> known_roms();  // the game's table: game/known_roms.cpp
