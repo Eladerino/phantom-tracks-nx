@@ -1015,10 +1015,9 @@ endif()
 # each paying the Execute entry, two RunTimers, a GPU3D step and a RunSystem. FfccMaxIterationCycles makes the cap a
 # setting (settings.ini sync_cycles, default 64 = melonDS's value). Larger values trade CPU-to-CPU latency (IPC
 # handshakes, polling) for far fewer slices; events still fire exactly on time, since NextTarget takes the earlier.
-ffcc_patch(nds_src NDS.cpp "const s32 kMaxIterationCycles = 64;\n"
-  "const s32 kMaxIterationCycles = 64;\ns32 FfccMaxIterationCycles = kMaxIterationCycles; // ffcc patch (sync interval)\n")
-ffcc_patch(nds_src NDS.cpp "    u64 max = SysTimestamp + kMaxIterationCycles;\n"
-  "    u64 max = SysTimestamp + FfccMaxIterationCycles; // ffcc patch (sync interval)\n")
+# (The two sync-interval patches that stood here in the fork are already applied by the block above:
+# its kMaxIterationCycles patch defines FfccMaxIterationCycles alongside NtrSched, and its NextTarget
+# patch reads it. Applying the fork's pair again would redefine the variable and miss its anchor.)
 # mic_fast: the runtime (runtime.cpp, MicFast) samples the silent microphone natively for PH and sets this; the ARM7
 # timer-3 IRQ (the SDK mic auto-sampler, 8 kHz) is then never raised. Setting mic_fast.
 ffcc_patch(nds_src NDS.cpp "void NDS::SetIRQ(u32 cpu, u32 irq)\n{\n"
