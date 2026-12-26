@@ -2080,11 +2080,13 @@ void RuntimeImpl::apply_video(VideoSettings s) {
 // (melonDS's GPU::DoSavestate). A new one for each load cost some 7 MB that never came back, though it
 // frees all it made (so the graphics driver's, it seems), and the time to compile the shaders again.
 void RuntimeImpl::restart_video() {
+#ifndef __SWITCH__  // (no GL renderer is kept on Switch, and cinema_ does not exist there: apply_video remakes the pictures)
     if (video_applied_ && dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer())) {
         layer_jobs_.reset(true);
         if (cinema_) cinema_->forget();
         return;
     }
+#endif
     video_applied_ = false;
     apply_video(video_);
 }
