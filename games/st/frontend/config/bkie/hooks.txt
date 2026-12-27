@@ -157,3 +157,27 @@ ov020 020cf1e8 before st_wm_set_port_callback     # WM_SetPortCallback
 ov020 020cf44c before st_wm_read_mp_data          # WM_ReadMPData
 ov020 020ced74 before st_wm_receive_fifo          # WmReceiveFifo
 ov020 020ceb58 before st_wm_send_command          # WMi_SendCommand (also logs the command buffer's first word)
+# Wireless evidence v2 (2026-12-27): `after` twins for the DataSharing family and the session calls, logging
+# the return value (r0 after the body ran) the entry hooks cannot see. The StepDataSharing twin also logs a
+# per-step FNV-1a hash of the shared area's per-node blocks and the receive staging buffer, and the
+# GetSharedDataAddress twin records the block address it returns (dsmap). WM_SetGameInfo, WmReceiveFifo and
+# WMi_SendCommand return void, so they have no twin. Same gate: with PT_WM_LOG unset every twin returns at once.
+ov020 020cf8c8 after  st_wm_initialize_ret            # WM_Initialize (return)
+ov020 020cf9bc after  st_wm_set_parent_parameter_ret  # WM_SetParentParameter (return)
+ov020 020cfb50 after  st_wm_start_parent_ret          # WM_StartParent (return)
+ov020 020cfba4 after  st_wm_start_scan_ret            # WM_StartScan (return)
+ov020 020cfe28 after  st_wm_start_connect_ret         # WM_StartConnectEx (return)
+ov020 020cf978 after  st_wm_end_ret                   # WM_End (return)
+ov020 020d04e4 after  st_wm_start_data_sharing_ret    # WM_StartDataSharing (return + dsInfo words)
+ov020 020d0770 after  st_wm_step_data_sharing_ret     # WM_StepDataSharing (return + per-step payload hashes)
+ov020 020d0724 after  st_wm_end_data_sharing_ret      # WM_EndDataSharing (return + final shared hash)
+ov020 020d0fb0 after  st_wm_get_shared_data_addr_ret  # WM_GetSharedDataAddress (returned block address)
+ov020 020d0d90 after  st_wm_ds_receive_data_ret       # WmDataSharingReceiveData (return)
+ov020 020d1034 after  st_wm_start_key_sharing_ret     # WM_StartKeySharing (return)
+ov020 020d1050 after  st_wm_end_key_sharing_ret       # WM_EndKeySharing (return)
+ov020 020d0208 after  st_wm_start_mp_ret              # WM_StartMP (return)
+ov020 020d0164 after  st_wm_start_mp_ex_ret           # WM_StartMPEx (return)
+ov020 020d0334 after  st_wm_set_mp_data_to_port_ret   # WM_SetMPDataToPortEx (return)
+ov020 020d046c after  st_wm_end_mp_ret                # WM_EndMP (return)
+ov020 020cf1e8 after  st_wm_set_port_callback_ret     # WM_SetPortCallback (return)
+ov020 020cf44c after  st_wm_read_mp_data_ret          # WM_ReadMPData (return)

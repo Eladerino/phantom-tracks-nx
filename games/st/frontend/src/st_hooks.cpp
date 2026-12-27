@@ -9,6 +9,7 @@
 #include <cstdlib>
 #include <cstring>
 
+#include "ntr/evidence_hash.hpp"
 #include "ntr/nitro.h"
 #include "ntr/recomp.h"
 #include "ntr/wireless_hooks.hpp"
@@ -448,6 +449,162 @@ extern "C" void st_wm_send_command(NtrCpu* c) {
     ntr::wireless_evidence_log(line);
 }
 
+// Wireless evidence v2 (the comm-error chase, 2026-12-27): the v1 hooks above log call entries and rates
+// only. The first evidence run's one defect — both games declaring a communication error at the same
+// aligned instant after 58 s of in-sync battle, with every logged call healthy to the last step — is
+// invisible to entry logs: a DataSharing payload going wrong-valued while arriving on time, or a call
+// returning a failure the game acts on, shows nowhere. V2 adds, under the same PT_WM_LOG gate:
+//
+//   * `after` hooks (the recompiled body runs first; the hook then sees r0 = the return value and `args`
+//     = the entry r0-r3) on the whole DataSharing family and on the session calls whose return the game
+//     can act on. WM_SetGameInfo, WmReceiveFifo and WMi_SendCommand return void in the SDK, so there is
+//     no return to capture for them; they stay entry-only above.
+//   * A per-step FNV-1a hash of the DataSharing payload bytes, read-only over guest memory, taken as
+//     WM_StepDataSharing returns: the shared area's per-node blocks (this side's own published block and
+//     the blocks it holds for the peers sit side by side in that one area) and the receive staging buffer
+//     (Step's r1; the area WmDataSharingReceiveData fills). Block addresses are learned from
+//     WM_GetSharedDataAddress's returns (logged as `dsmap` when first seen or changed); the per-node
+//     length starts at WM_StartDataSharing's r3 (0x40 in the Dec 27 run) and is corrected by the stride
+//     between learned block addresses once two are known. The same guest bytes hash identically in both
+//     windows, keyed by a per-session step counter, so a divergence — a side's published block differing
+//     from what the peer received for the same step, or a received block freezing while steps continue —
+//     is directly readable across the two logs. Hashing never writes guest memory.
+namespace {
+constexpr uint32_t kDsNodes = 4;     // Battle fields at most 4 nodes; run 1 saw aids 0-3 on both sides
+constexpr uint32_t kDsMaxAid = 16;   // learned-mapping table size (aids past kDsNodes are still recorded)
+uint32_t g_ds_step = 0;              // WM_StepDataSharing calls since WM_StartDataSharing returned
+uint32_t g_ds_len_hint = 0;          // per-node bytes from StartDataSharing's r3; 0 = none captured
+uint32_t g_ds_shared_base = 0;       // shared area base, from StepDataSharing's r2 (for the End hash)
+uint32_t g_ds_block[kDsMaxAid] = {}; // aid -> shared-area block address, from GetSharedDataAddress returns
+
+bool ds_addr_ok(uint32_t a, uint32_t len) { return ntr::evidence_addr_ok(a, len); }
+
+// The payload hash itself (FNV-1a over guest bytes) lives in ntr/evidence_hash.hpp, so the standalone
+// smoke test compiles the same code these hooks run.
+uint32_t ds_fnv1a(NtrCpu* c, uint32_t addr, uint32_t len) { return ntr::evidence_fnv1a(c, addr, len); }
+
+// The stride between neighbouring learned block addresses, when it is in a sane range; 0 = not known.
+uint32_t ds_stride() {
+    for (uint32_t a = 0; a + 1 < kDsMaxAid; a++) {
+        if (g_ds_block[a] && g_ds_block[a + 1]) {
+            const uint32_t d = g_ds_block[a + 1] - g_ds_block[a];
+            if (d >= 16 && d <= 512) return d;
+        }
+    }
+    return 0;
+}
+
+uint32_t ds_node_len() {
+    if (const uint32_t s = ds_stride()) return s;
+    if (g_ds_len_hint) return g_ds_len_hint;
+    return 64;
+}
+
+// Formats one hash field: the hash, or -------- when the area is not readable guest RAM.
+void ds_hash_field(char* out, size_t cap, NtrCpu* c, uint32_t addr, uint32_t len) {
+    if (ds_addr_ok(addr, len))
+        std::snprintf(out, cap, "%08x", ds_fnv1a(c, addr, len));
+    else
+        std::snprintf(out, cap, "--------");
+}
+
+void st_wm_ret(const char* name, NtrCpu* c) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    char line[160];
+    std::snprintf(line, sizeof line, "wm %s ret=%08x cycles=%lld", name, c->r[0], (long long)c->cycles);
+    ntr::wireless_evidence_log(line);
+}
+}  // namespace
+#define ST_WM_RET_HOOK(hook, guest) \
+    extern "C" void hook(NtrCpu* c, const uint32_t* args) { (void)args; st_wm_ret(guest, c); }
+ST_WM_RET_HOOK(st_wm_initialize_ret, "WM_Initialize")
+ST_WM_RET_HOOK(st_wm_set_parent_parameter_ret, "WM_SetParentParameter")
+ST_WM_RET_HOOK(st_wm_start_parent_ret, "WM_StartParent")
+ST_WM_RET_HOOK(st_wm_start_scan_ret, "WM_StartScan")
+ST_WM_RET_HOOK(st_wm_start_connect_ret, "WM_StartConnectEx")
+ST_WM_RET_HOOK(st_wm_end_ret, "WM_End")
+ST_WM_RET_HOOK(st_wm_ds_receive_data_ret, "WmDataSharingReceiveData")
+ST_WM_RET_HOOK(st_wm_start_key_sharing_ret, "WM_StartKeySharing")
+ST_WM_RET_HOOK(st_wm_end_key_sharing_ret, "WM_EndKeySharing")
+ST_WM_RET_HOOK(st_wm_start_mp_ret, "WM_StartMP")
+ST_WM_RET_HOOK(st_wm_start_mp_ex_ret, "WM_StartMPEx")
+ST_WM_RET_HOOK(st_wm_set_mp_data_to_port_ret, "WM_SetMPDataToPortEx")
+ST_WM_RET_HOOK(st_wm_end_mp_ret, "WM_EndMP")
+ST_WM_RET_HOOK(st_wm_set_port_callback_ret, "WM_SetPortCallback")
+ST_WM_RET_HOOK(st_wm_read_mp_data_ret, "WM_ReadMPData")
+#undef ST_WM_RET_HOOK
+
+extern "C" void st_wm_start_data_sharing_ret(NtrCpu* c, const uint32_t* args) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    g_ds_step = 0;
+    g_ds_shared_base = 0;
+    std::memset(g_ds_block, 0, sizeof g_ds_block);
+    g_ds_len_hint = (args[3] >= 16 && args[3] <= 256) ? args[3] : 0;
+    char line[448];
+    if (ds_addr_ok(args[0], 32)) {
+        // The dsInfo struct's first words (the buffer pointers live there), once per session, so the
+        // record can tie the hashed areas to the struct the game passed in.
+        std::snprintf(line, sizeof line,
+                      "wm WM_StartDataSharing ret=%08x cycles=%lld dsinfo=%08x "
+                      "w=%08x,%08x,%08x,%08x,%08x,%08x,%08x,%08x len_hint=%u",
+                      c->r[0], (long long)c->cycles, args[0], ntr_rd32(c, args[0]), ntr_rd32(c, args[0] + 4),
+                      ntr_rd32(c, args[0] + 8), ntr_rd32(c, args[0] + 12), ntr_rd32(c, args[0] + 16),
+                      ntr_rd32(c, args[0] + 20), ntr_rd32(c, args[0] + 24), ntr_rd32(c, args[0] + 28),
+                      g_ds_len_hint);
+    } else {
+        std::snprintf(line, sizeof line, "wm WM_StartDataSharing ret=%08x cycles=%lld dsinfo=%08x len_hint=%u",
+                      c->r[0], (long long)c->cycles, args[0], g_ds_len_hint);
+    }
+    ntr::wireless_evidence_log(line);
+}
+
+extern "C" void st_wm_step_data_sharing_ret(NtrCpu* c, const uint32_t* args) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    const uint32_t recv_base = args[1], shared_base = args[2];
+    if (shared_base) g_ds_shared_base = shared_base;
+    const uint32_t len = ds_node_len();
+    char shared[16], recv[16], node[kDsNodes][16];
+    ds_hash_field(shared, sizeof shared, c, shared_base, len * kDsNodes);
+    ds_hash_field(recv, sizeof recv, c, recv_base, len * kDsNodes);
+    for (uint32_t a = 0; a < kDsNodes; a++) {
+        // The learned block address wins; until it is known, the block is the a-th slice of the area.
+        const uint32_t addr = g_ds_block[a] ? g_ds_block[a] : shared_base + a * len;
+        ds_hash_field(node[a], sizeof node[a], c, addr, len);
+    }
+    char line[384];
+    std::snprintf(line, sizeof line,
+                  "wm WM_StepDataSharing step=%u cycles=%lld ret=%08x len=%u shared=%s n0=%s n1=%s n2=%s "
+                  "n3=%s recv=%s",
+                  g_ds_step, (long long)c->cycles, c->r[0], len, shared, node[0], node[1], node[2], node[3],
+                  recv);
+    ntr::wireless_evidence_log(line);
+    g_ds_step++;
+}
+
+extern "C" void st_wm_end_data_sharing_ret(NtrCpu* c, const uint32_t* args) {
+    (void)args;
+    if (!ntr::wireless_evidence_enabled()) return;
+    const uint32_t len = ds_node_len();
+    char shared[16];
+    ds_hash_field(shared, sizeof shared, c, g_ds_shared_base, len * kDsNodes);
+    char line[224];
+    std::snprintf(line, sizeof line, "wm WM_EndDataSharing ret=%08x cycles=%lld steps=%u len=%u final_shared=%s",
+                  c->r[0], (long long)c->cycles, g_ds_step, len, shared);
+    ntr::wireless_evidence_log(line);
+}
+
+extern "C" void st_wm_get_shared_data_addr_ret(NtrCpu* c, const uint32_t* args) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    const uint32_t addr = c->r[0], aid = args[2];
+    if (aid < kDsMaxAid && ds_addr_ok(addr, 4) && g_ds_block[aid] != addr) {
+        g_ds_block[aid] = addr;
+        char line[128];
+        std::snprintf(line, sizeof line, "wm dsmap aid=%u addr=%08x", aid, addr);
+        ntr::wireless_evidence_log(line);
+    }
+    st_wm_ret("WM_GetSharedDataAddress", c);
+}
+
 void* find_hook(const char* name) {
     static const struct {
         const char* name;
@@ -532,6 +689,25 @@ void* find_hook(const char* name) {
         {"st_wm_read_mp_data", reinterpret_cast<void*>(&st_wm_read_mp_data)},
         {"st_wm_receive_fifo", reinterpret_cast<void*>(&st_wm_receive_fifo)},
         {"st_wm_send_command", reinterpret_cast<void*>(&st_wm_send_command)},
+        {"st_wm_initialize_ret", reinterpret_cast<void*>(&st_wm_initialize_ret)},
+        {"st_wm_set_parent_parameter_ret", reinterpret_cast<void*>(&st_wm_set_parent_parameter_ret)},
+        {"st_wm_start_parent_ret", reinterpret_cast<void*>(&st_wm_start_parent_ret)},
+        {"st_wm_start_scan_ret", reinterpret_cast<void*>(&st_wm_start_scan_ret)},
+        {"st_wm_start_connect_ret", reinterpret_cast<void*>(&st_wm_start_connect_ret)},
+        {"st_wm_end_ret", reinterpret_cast<void*>(&st_wm_end_ret)},
+        {"st_wm_start_data_sharing_ret", reinterpret_cast<void*>(&st_wm_start_data_sharing_ret)},
+        {"st_wm_step_data_sharing_ret", reinterpret_cast<void*>(&st_wm_step_data_sharing_ret)},
+        {"st_wm_end_data_sharing_ret", reinterpret_cast<void*>(&st_wm_end_data_sharing_ret)},
+        {"st_wm_get_shared_data_addr_ret", reinterpret_cast<void*>(&st_wm_get_shared_data_addr_ret)},
+        {"st_wm_ds_receive_data_ret", reinterpret_cast<void*>(&st_wm_ds_receive_data_ret)},
+        {"st_wm_start_key_sharing_ret", reinterpret_cast<void*>(&st_wm_start_key_sharing_ret)},
+        {"st_wm_end_key_sharing_ret", reinterpret_cast<void*>(&st_wm_end_key_sharing_ret)},
+        {"st_wm_start_mp_ret", reinterpret_cast<void*>(&st_wm_start_mp_ret)},
+        {"st_wm_start_mp_ex_ret", reinterpret_cast<void*>(&st_wm_start_mp_ex_ret)},
+        {"st_wm_set_mp_data_to_port_ret", reinterpret_cast<void*>(&st_wm_set_mp_data_to_port_ret)},
+        {"st_wm_end_mp_ret", reinterpret_cast<void*>(&st_wm_end_mp_ret)},
+        {"st_wm_set_port_callback_ret", reinterpret_cast<void*>(&st_wm_set_port_callback_ret)},
+        {"st_wm_read_mp_data_ret", reinterpret_cast<void*>(&st_wm_read_mp_data_ret)},
     };
     for (const auto& h : kHooks)
         if (std::strcmp(h.name, name) == 0) return h.fn;
