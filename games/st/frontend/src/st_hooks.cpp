@@ -437,8 +437,25 @@ ST_WM_HOOK(st_wm_set_mp_data_to_port, "WM_SetMPDataToPortEx")
 ST_WM_HOOK(st_wm_end_mp, "WM_EndMP")
 ST_WM_HOOK(st_wm_set_port_callback, "WM_SetPortCallback")
 ST_WM_HOOK(st_wm_read_mp_data, "WM_ReadMPData")
-ST_WM_HOOK(st_wm_receive_fifo, "WmReceiveFifo")
 #undef ST_WM_HOOK
+// WmReceiveFifo gets a custom body (v2): beside the entry registers it logs the first words of the
+// indication buffer r1 points at (0x020de840 throughout run 1). Those words are the ARM7's own report —
+// API id, error code, state code — which is where the radio layer announces a missed ack, a lost beacon
+// or a disconnect. V1 logged only the registers, never the indication itself.
+extern "C" void st_wm_receive_fifo(NtrCpu* c) {
+    if (!ntr::wireless_evidence_enabled()) return;
+    char line[320];
+    if (ntr::evidence_addr_ok(c->r[1], 16)) {
+        std::snprintf(line, sizeof line,
+                      "wm WmReceiveFifo cycles=%lld r0=%08x r1=%08x r2=%08x r3=%08x ind=%08x,%08x,%08x,%08x",
+                      (long long)c->cycles, c->r[0], c->r[1], c->r[2], c->r[3], ntr_rd32(c, c->r[1]),
+                      ntr_rd32(c, c->r[1] + 4), ntr_rd32(c, c->r[1] + 8), ntr_rd32(c, c->r[1] + 12));
+    } else {
+        std::snprintf(line, sizeof line, "wm WmReceiveFifo cycles=%lld r0=%08x r1=%08x r2=%08x r3=%08x",
+                      (long long)c->cycles, c->r[0], c->r[1], c->r[2], c->r[3]);
+    }
+    ntr::wireless_evidence_log(line);
+}
 // WMi_SendCommand: every WM call ends up sending its command buffer to the ARM7 through here; the buffer's
 // first word is logged with it (the command code lives there), as the catch-all beside WmReceiveFifo.
 extern "C" void st_wm_send_command(NtrCpu* c) {
@@ -469,6 +486,11 @@ extern "C" void st_wm_send_command(NtrCpu* c) {
 //     windows, keyed by a per-session step counter, so a divergence — a side's published block differing
 //     from what the peer received for the same step, or a received block freezing while steps continue —
 //     is directly readable across the two logs. Hashing never writes guest memory.
+//   * The step line also carries both areas' head words raw (shw0/rvw0), and WmReceiveFifo's hook logs
+//     the indication buffer's first words (ind=). Together with the return codes, that is what lets the
+//     next run CLASSIFY the error: a radio-layer give-up (missed ack, lost beacon, disconnect) shows in
+//     the indication words, a step return code, or a head-word bitmap losing a player's bit, while the
+//     game's own payload check tripping shows as delivered-set hashes diverging with all of those clean.
 namespace {
 constexpr uint32_t kDsNodes = 4;     // Battle fields at most 4 nodes; run 1 saw aids 0-3 on both sides
 constexpr uint32_t kDsMaxAid = 16;   // learned-mapping table size (aids past kDsNodes are still recorded)
@@ -571,12 +593,17 @@ extern "C" void st_wm_step_data_sharing_ret(NtrCpu* c, const uint32_t* args) {
         const uint32_t addr = g_ds_block[a] ? g_ds_block[a] : shared_base + a * len;
         ds_hash_field(node[a], sizeof node[a], c, addr, len);
     }
-    char line[384];
+    // The head words of both areas, raw: if the library keeps the step's per-player received bitmap at
+    // the head of either area (the classification signal for a radio-layer give-up), it is readable
+    // verbatim here rather than folded into a hash.
+    const uint32_t shw0 = ds_addr_ok(shared_base, 4) ? ntr_rd32(c, shared_base) : 0;
+    const uint32_t rvw0 = ds_addr_ok(recv_base, 4) ? ntr_rd32(c, recv_base) : 0;
+    char line[448];
     std::snprintf(line, sizeof line,
                   "wm WM_StepDataSharing step=%u cycles=%lld ret=%08x len=%u shared=%s n0=%s n1=%s n2=%s "
-                  "n3=%s recv=%s",
+                  "n3=%s recv=%s shw0=%08x rvw0=%08x",
                   g_ds_step, (long long)c->cycles, c->r[0], len, shared, node[0], node[1], node[2], node[3],
-                  recv);
+                  recv, shw0, rvw0);
     ntr::wireless_evidence_log(line);
     g_ds_step++;
 }
