@@ -4606,8 +4606,9 @@ private:
             if (extra > 0 && (single ? single_.scene == ntr::SingleScene::Catch : layer_wide(1)) && dual_3d_ &&
                 ph::warp::current_course() == ph::minigames::kCourseSalvage)
                 gl_->continue_sides(frame, 1, v.bottom, layer_held(1), ph::minigames::kSeaHalf, ph::minigames::kDeepSea);
-            const ntr::HudMove* const hud_moves = text_extra > 0 ? touch_moves : nullptr;
-            const int hud_move_count = text_extra > 0 ? touch_move_count : 0;
+            const bool wide_bot = extra > 0 && frame.wide_layer == 1;
+            const ntr::HudMove* const hud_moves = text_extra > 0 ? frame_hud.data() : nullptr;
+            const int hud_move_count = text_extra > 0 ? frame_hud_count : 0;
             const int bot_extra = layer_wide(1) ? text_extra : 0;
             gl_->draw_hd_text(1, flat, bot_extra, hud_moves, hud_move_count);
             draw_pause_buttons(1, flat, bot_extra);
@@ -4703,7 +4704,7 @@ private:
             gl_->round_glass(frame, 0, single_.mini, float(h), layer_wide(0), layer_held(0));
         if (single && single_hints_)  // (the key hints beside the minimap: "Map", "Hide")
             ntr::draw_mini_hints(*gl_, single_, view.minimap, hint_keys, hint_hits, single_.mini_shown ? hint_fade_.shown() : 1.0f,
-                                  view.minimap_hints, corner_item_.rect(v.bottom, layer_wide(1) ? text_extra : 0, touch_moves, touch_move_count));
+                                  view.minimap_hints, corner_item_.rect(v.bottom, layer_wide(1) ? text_extra : 0, frame_hud.data(), frame_hud_count));
         if (single && single_.scene == ntr::SingleScene::Peek) {  // (the map peek: the big map over the darkened scene)
             gl_->fill({0, 0, float(w), float(h)}, 0x6E000000u);
             ntr::draw_single_minimap(*gl_, frame, single_.mini, view.subtitles, float(h), 1.0f);
@@ -5107,7 +5108,6 @@ private:
             ms.build = PH_BUILD_LABEL;
 #endif
             ms.rom_name = s_.rom_name;
-            ms.fps_now = float(ntr::pad::game_fps10.load()) / 10.0f;
             const int layer = ntr::effective_layout(view.layout) == Layout::Top ? 0 : 1;  // the screen the player looks at
             menu.draw(*gl_, ms, float(w), float(h), ui, menu_art_, SDL_GetTicks(),
                       [&](int slot, const ntr::Rect& r) { gl_->thumbnail(slot, layer, r); }, &menu_motion_);
