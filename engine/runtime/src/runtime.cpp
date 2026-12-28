@@ -12,6 +12,7 @@
 #include <cstring>
 #include <fstream>
 
+#include "ntr/recorded_mix.hpp"
 #include "Args.h"
 #include "arm7core.hpp"
 #include "GPU.h"
@@ -40,6 +41,8 @@ namespace melonDS {
 #ifdef __SWITCH__
 extern int FfccSmoothTex;  // deko_renderer3d.cpp: 0 off, 1 smooth, 2 sharp, 3 xBR
 #endif
+// GPU3D_OpenGL.cpp: during the 3D hook, the depth texture without the translucent polygons.
+extern unsigned FfccDofBackTex;
 extern int FfccComputeOutputWidth;
 // (frame-time probe, sys split: third_party/CMakeLists.txt patches NDS.cpp to time each fired scheduler event
 // inside RunSystem into these arrays — raw clock ticks (ntr::ftclock::kHz per second) per event id since boot,
@@ -233,17 +236,16 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
         melonDS::FfccInterpCensus.execute = &interp_census_execute;
         log("interp-census: recording to %s\n", interp_census_path_.c_str());
     }
-    audio_gain_.set_gains(options.master_volume, options.music_volume, options.sfx_volume);
+    audio_gain_.start({options.master_volume, options.music_volume, options.sfx_volume, options.beep_volume});
+    if (const char* e = std::getenv("NTR_SOUND_TRACE")) sound_trace_ = e[0] == '1';
     melonDS::FfccAudioPerChannel = false;
     melonDS::FfccAudioMasterGainQ16 = 65536u;
-    melonDS::FfccAudioContext = &audio_gain_;
+    melonDS::FfccAudioContext = this;
     melonDS::FfccAudioTickHook = [](void* self) {
-        static_cast<AudioGainController*>(self)->tick(
+        static_cast<RuntimeImpl*>(self)->audio_gain_.tick(
             melonDS::FfccAudioMasterGainQ16, melonDS::FfccAudioPerChannel, melonDS::FfccAudioChannelGainQ16);
     };
-    melonDS::FfccAudioKeyOnHook = [](void* self, int ch, u32 src_addr) {
-        static_cast<AudioGainController*>(self)->on_key_on(ch, src_addr);
-    };
+    melonDS::FfccAudioKeyOnHook = [](void* self, int ch, u32) { static_cast<RuntimeImpl*>(self)->sound_starts(ch); };
     melonDS::NDSArgs args;
 #ifndef JIT_ENABLED
     // (JIT off: the ARM7 stays on the interpreter, exactly as before this spike.)
@@ -307,6 +309,11 @@ RuntimeImpl::RuntimeImpl(std::vector<uint8_t> rom, const GameCode& code, Host& h
     auto cart = melonDS::NDSCart::ParseROM(rom.data(), u32(rom.size()), this, std::move(cart_args));
     if (!cart) fatal("melonDS could not parse the ROM");
     nds->SetNDSCart(std::move(cart));
+    if (const auto* c = nds->NDSCartSlot.GetCart(); c && c->GetROM())
+        sound_groups_ = std::make_unique<SoundGroups>(std::span<const uint8_t>(nds->MainRAM, 0x400000),  // (a DS's 4 MB)
+                                                      nds->ARM7WRAM, nds->ARM7WRAMSize,
+                                                      std::span<const uint8_t>(c->GetROM(), c->GetROMLength()),
+                                                      options.sound_rules);
     nds->Reset();
     nds->ReleaseScreen();
     if (options.arm7_hot) {
@@ -440,10 +447,10 @@ RuntimeImpl::~RuntimeImpl() {
     spi_shadow_.reset();
     spi_native_.reset();
 #ifndef __SWITCH__  // (the hook lives in GPU3D_OpenGL.cpp, not built on Switch)
-    melonDS::FfccPost3DHook = nullptr;  // (cinema_ goes with this object)
+    melonDS::FfccPost3DHook = nullptr;  // (cinema_ and lighting_ go with this object)
     melonDS::FfccPost3DContext = nullptr;
 #endif
-    if (melonDS::FfccAudioContext == &audio_gain_) {
+    if (melonDS::FfccAudioContext == this) {
         melonDS::FfccAudioTickHook = nullptr;
         melonDS::FfccAudioKeyOnHook = nullptr;
         melonDS::FfccAudioContext = nullptr;
@@ -954,6 +961,7 @@ void RuntimeImpl::end_frame() {
         // (FfccHudSeen and the HUD moves live in GPU2D_OpenGL.cpp, not built on Switch)
         frame.hud_absent = melonDS::FfccHudSeen;
         // (Bars and blur coming in or going out: the 3D is drawn again with them even if the scene did not change.)
+        if (lighting_) lighting_->frame();
         if (cinema_ && cinema_->frame(melonDS::FfccHudSeen > 20)) n.GPU.GPU3D.RenderFrameIdentical = false;
         if (melonDS::FfccHudEdges) {
             frame.hud_moves = std::clamp(melonDS::FfccHudMovedCount, 0, 32);
@@ -1860,6 +1868,7 @@ int RuntimeImpl::run() {
         if (ok && gx_) gx_->reset();  // (3D interpolation: nothing from before the load is blended or put back)
         if (ok) vblank_gate_.reset();
         if (ok) apply_clock(clock_);  // (the state's own time is that of when it was taken)
+        if (ok) sort_playing_sounds();
         host.on_state_loaded(ok, error);
         fiber_switch(root_fiber_, fibers_[current_fiber_].fiber);  // the loaded state's first thread, or the same one
     }
@@ -1867,6 +1876,35 @@ int RuntimeImpl::run() {
     if (spi_shadow_) spi_shadow_->finish_compare();
     if (spi_native_) spi_native_->finish();
     return exit_code_;
+}
+
+void RuntimeImpl::sound_starts(int channel) {
+    if (!sound_groups_) return;
+    // (what the console records of its own mix is no sound of its own: recorded_mix.hpp)
+    const bool own_mix = (channel == 1 || channel == 3) && (nds->SPU.Read8(0x04000508 + u32(channel) / 2) & 0x80) &&
+                         nds->SPU.Read32(0x04000510 + u32(channel) / 2 * 8) == nds->SPU.Read32(0x04000404 + u32(channel) * 16);
+    if (own_mix) return audio_gain_.set_group(channel, SoundGroup::Unknown);
+    const SoundGroups::Sound s = sound_trace_ ? sound_groups_->names(uint32_t(channel)) : sound_groups_->of(uint32_t(channel));
+    audio_gain_.set_group(channel, s.group);
+    if (!sound_trace_ || s == sound_traced_[size_t(channel)]) return;
+    sound_traced_[size_t(channel)] = s;
+    static constexpr const char* kGroups[] = {"no group", "music", "effect", "low health"};
+    char what[48] = "stream";
+    if (s.player >= 0 && s.song) std::snprintf(what, sizeof what, "song %d", s.number);
+    else if (s.player >= 0) std::snprintf(what, sizeof what, "effect %d:%d", s.number, s.entry);
+    if (recorded_mix.samples())
+        log("sound: recorded mix: %u samples, rework %d, misfit %.4f, echo %u at %.4f\n", recorded_mix.samples(),
+            int(recorded_mix.mode()), double(recorded_mix.misfit()), recorded_mix.echo_age(), double(recorded_mix.echo_gain()));
+    log("sound: frame %llu channel %d player %d %s: %s (mixer %04x)\n", (unsigned long long)frames_, channel, s.player, what,
+        kGroups[size_t(s.group)], unsigned(nds->SPU.Read16(0x04000500)));
+}
+
+void RuntimeImpl::sort_playing_sounds() {
+    recorded_mix.forget();
+    for (int ch = 0; ch < 16 && sound_groups_; ch++) {
+        audio_gain_.set_group(ch, SoundGroup::Unknown);
+        if (nds->SPU.Read32(0x04000400 + u32(ch) * 16) >> 31) sound_starts(ch);
+    }
 }
 
 void RuntimeImpl::set_buttons(uint32_t held, uint32_t pressed) {
@@ -2068,6 +2106,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     video_applied_ = true;
 #ifndef __SWITCH__
     if (cinema_) cinema_->forget();
+    if (lighting_) lighting_->forget();
 #endif
     log("video: %s renderer, %dx (%dx%d per screen)%s\n", renderer_name(s.renderer), s.scale,
         (256 + 2 * s.wide_extra) * s.scale, 192 * s.scale,
@@ -2084,6 +2123,7 @@ void RuntimeImpl::restart_video() {
     if (video_applied_ && dynamic_cast<melonDS::GLRenderer*>(&nds->GetRenderer())) {
         layer_jobs_.reset(true);
         if (cinema_) cinema_->forget();
+        if (lighting_) lighting_->forget();
         return;
     }
 #endif
@@ -2098,13 +2138,43 @@ void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
     if (!cinema_) {
         if (!bars && !depth_of_field) return;
         cinema_ = std::make_unique<GlCinema>();
-        melonDS::FfccPost3DContext = cinema_.get();
-        melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
-            static_cast<GlCinema*>(self)->post(color, depth, w, h, scale);
-        };
+        hook_post3d();
     }
     cinema_->bars_mode = bars;
     cinema_->dof_mode = depth_of_field;
+#endif
+}
+
+void RuntimeImpl::set_lighting(bool on) {
+#ifdef __SWITCH__
+    (void)on;  // (real-time lighting is drawn by the GL renderer, not built on Switch)
+#else
+    if (!lighting_) {
+        if (!on) return;
+        lighting_ = std::make_unique<GlLighting>();
+        hook_post3d();
+    }
+    if (lighting_->set(on)) nds->GPU.GPU3D.RenderFrameIdentical = false;
+#endif
+}
+
+void RuntimeImpl::set_lighting_indoors(bool indoors) {
+#ifdef __SWITCH__
+    (void)indoors;  // (no GlLighting on Switch: see set_lighting)
+#else
+    if (lighting_) lighting_->set_indoors(indoors);
+#endif
+}
+
+void RuntimeImpl::hook_post3d() {
+#ifndef __SWITCH__  // (the hook lives in GPU3D_OpenGL.cpp, not built on Switch)
+    melonDS::FfccPost3DContext = this;
+    melonDS::FfccPost3DHook = [](void* self, unsigned color, unsigned depth, int w, int h, int scale) {
+        auto* rt = static_cast<RuntimeImpl*>(self);
+        // (the depth with the translucent polygons is the blur's: light falls on what is behind them)
+        if (rt->lighting_) rt->lighting_->post(rt->nds->GPU, color, depth ? melonDS::FfccDofBackTex : 0, w, h);
+        if (rt->cinema_) rt->cinema_->post(color, depth, w, h, scale);
+    };
 #endif
 }
 
@@ -2143,6 +2213,10 @@ bool RuntimeImpl::screen_swap() const { return nds && (nds->PowerControl9 & 0x80
 uint16_t RuntimeImpl::video16(uint32_t a) const {
     const bool regs = (a & ~0x1000u) - 0x04000000u < 0x70u;
     if (!nds || !(regs || (a >= 0x05000000u && a < 0x08000000u))) return 0;
+    if (const uint32_t r = a & 0xFFEu; regs && r >= 0x10 && r < 0x20) {  // (the layers' scroll: the DS cannot read it back)
+        const auto& engine = (a & 0x1000u) ? nds->GPU.GPU2D_B : nds->GPU.GPU2D_A;
+        return (r & 2) ? engine.BGYPos[(r - 0x10) / 4] : engine.BGXPos[(r - 0x10) / 4];
+    }
     return nds->ARM9Read16(a & ~1u);
 }
 

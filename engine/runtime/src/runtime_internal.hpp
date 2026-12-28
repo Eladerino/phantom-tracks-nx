@@ -20,6 +20,7 @@
 #include "ft_clock.hpp"
 #include "gl_between.hpp"
 #include "gl_cinema.hpp"
+#include "gl_lighting.hpp"
 #include "input_latch.hpp"
 #include "layer_jobs.hpp"
 #include "vblank_count.hpp"
@@ -27,6 +28,7 @@
 #include "interp_census.hpp"
 #include "ntr/recomp.h"
 #include "ntr/runtime.hpp"
+#include "sound_groups.hpp"
 
 namespace ntr {
 
@@ -157,9 +159,14 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
-    void set_audio_gains(int master_percent, int music_percent = 100, int sfx_percent = 100) override {
-        audio_gain_.set_gains(master_percent, music_percent, sfx_percent);
+    void set_lighting(bool on) override;
+    void set_lighting_indoors(bool indoors) override;
+    void hook_post3d();  // the 3D picture goes through lighting_, then cinema_
+    void set_audio_gains(int master_percent, int music_percent, int sfx_percent, int beep_percent) override {
+        audio_gain_.set_gains({master_percent, music_percent, sfx_percent, beep_percent});
     }
+    void sound_starts(int channel);  // (a note, on one of the sound chip's channels)
+    void sort_playing_sounds();      // after a state was loaded: those that play already
     unsigned render_between(double x) override;
     void set_layer_jobs(const LayerJob* jobs, int count) override {
         layer_jobs_.set(jobs, count, video_.renderer != Renderer::Software);
@@ -342,6 +349,9 @@ private:
     int touch_x_ = -1, touch_y_ = -1;
     std::vector<int16_t> audio_buf_;
     AudioGainController audio_gain_;
+    std::unique_ptr<SoundGroups> sound_groups_;
+    bool sound_trace_ = false;  // NTR_SOUND_TRACE=1
+    std::array<SoundGroups::Sound, 16> sound_traced_{};
     uint64_t frames_ = 0;
     uint64_t interp_calls_ = 0, interp_steps_ = 0;
     struct InterpStat { u64 calls = 0, steps = 0; };
@@ -415,8 +425,9 @@ private:
 #ifndef __SWITCH__
     // (GlBetween is the GL renderer's frame interpolation and GlCinema its bars and depth of field; the OpenGL
     // renderer, gl_between.cpp and gl_cinema.cpp are not built on Switch, so the members do not exist there.)
-    std::unique_ptr<GlBetween> between_;  // frames between emulated frames (display_rate)
-    std::unique_ptr<GlCinema> cinema_;    // bars and depth of field (set_cinema)
+    std::unique_ptr<GlBetween> between_;    // frames between emulated frames (display_rate)
+    std::unique_ptr<GlCinema> cinema_;      // bars and depth of field (set_cinema)
+    std::unique_ptr<GlLighting> lighting_;  // set_lighting (gl_lighting.cpp is GL-only too: same guard)
 #endif
     LayerJobs layer_jobs_;  // the Single layout's layer renders (layer_jobs.hpp; a stub on Switch)
     double perf_host_s_ = 0, perf_max_s_ = 0;

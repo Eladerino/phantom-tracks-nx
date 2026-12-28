@@ -43,6 +43,8 @@ public final class NativeInput {
 
     /** A menu, a map or a conversation is on, where the stylus does everything. */
     public static native boolean nativeStylusScreen();
+    /** Whether a round button (its middle and reach, pixels) lies over the game's file list (the Single layout). */
+    public static native boolean nativeOverFileList(float x, float y, float reach);
 
     /** How far up (pixels, negative) the minimap is drawn this frame: a text box is under its place. */
     public static native int nativeMapOffset();
@@ -56,8 +58,15 @@ public final class NativeInput {
     /** Top text on touch: with only the touch screen shown, the top screen's dialogue as subtitles on it. */
     public static native void nativeSetSubtitles(boolean on);
 
+    /** The minimap on / off, for the one the game draws itself (Single); the corner one is nativeSetMap's. */
+    public static native void nativeSetMinimap(boolean on);
+
+    /** The minimap was switched in the picture (a finger on "Hide" or "Show"): 0 off, 1 on, -1 nothing new. */
+    public static native int nativeTakeMinimap();
+
     /** The hints beside the Single screen's minimap ("Map", "Hide"). */
     public static native void nativeSetMinimapHints(boolean on);
+    public static native void nativeSetVehicleHints(boolean on);
 
     /** The Single screen's two-screen scenes (a boss fight on both screens): one picture from one camera (on), or the
      *  two halves one above the other (off). */
@@ -65,7 +74,9 @@ public final class NativeInput {
 
     /** The pad editor's controller map (PadMap's text: the gamepad button each DS button is). */
     public static native void nativeSetPadMap(String map);
-    /** A vehicle's buttons (VehicleMap's text: the DS button each action is); set: 0 the train, 1 the ship. */
+    /** The screen swap's button is an action of the vehicle driven now (its own buttons come first). */
+    public static native boolean nativeSwapTaken();
+    /** A vehicle's buttons (VehicleMap's text); set: 0 the train, 1 the ship, 2 its salvage arm. */
     public static native void nativeSetVehicleMap(int set, String map);
 
     /** Button actions: controller and on-screen buttons. */
@@ -148,14 +159,20 @@ public final class NativeInput {
     /** Host master audio volume (0..100%). */
     public static native void nativeSetMasterVolume(int percent);
 
+    /** The songs', the sound effects' and the low health beep's own volume (0..100%), under the master volume. */
+    public static native void nativeSetMixVolumes(int music, int effects, int beep);
+
     /** Cinema effects (0 Off, 1 Cutscenes, 2 Always): bars (any GPU renderer) and depth of field (OpenGL only). */
     public static native void nativeSetCinema(int bars, int dof);
+    /** Real-time lighting (OpenGL only): sun shadows and light from flames and magic. */
+    public static native void nativeSetLighting(boolean on);
 
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);
     public static native void nativeSetSeaCamInvert(boolean on);
     public static native void nativeSetFishingAssist(boolean on);
     public static native void nativeSetAutoHourglass(boolean on);
+    public static native void nativeSetAutoPuzzles(boolean on);
     // Phantom Hourglass: Gongoron on buttons (gongoron_ph.hpp)
     public static native void nativeSetGoronDirect(boolean on);
     public static native void nativeSetFreeSailing(boolean on);
