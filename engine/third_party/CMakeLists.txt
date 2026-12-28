@@ -113,8 +113,6 @@ ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n          
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc)
 file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_light_capture.inc ffcc_light_capture_body)
 string(REPLACE "\r\n" "\n" ffcc_light_capture_body "${ffcc_light_capture_body}")
-ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
-  "bool FfccGxReplaying = false;\n${ffcc_light_capture_body}")
 ffcc_patch(gpu3d_src GPU3D.cpp "#include <algorithm>\n"
   "#include <algorithm>\n#include \"ntr/light_capture.h\"\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "void GPU3D::SubmitPolygon() noexcept\n{\n"
@@ -129,9 +127,10 @@ ffcc_patch(gpu3d_src GPU3D.cpp "        if (FlushRequest)\n        {\n          
   "        if (FlushRequest)\n        {\n            ffcc_light_flush(); // ffcc patch\n            if (ffcc_seam_build_half >= 0)")
 # Interpolation's blended scene is replayed on a thread of its own, in a second geometry engine (FfccGxShadow,
 # runtime/src/gx_stream.cpp), while the console's goes on: for that one FfccGxReplaying is always on, and what our patches
-# remember between calls is kept apart for it. (The last patch of this file: it renames what the ones above added.
-# It runs after the lighting block above on purpose: the capture body indexes its state by FfccGxReplaying, so the
-# rename gives it the same per-engine macro as every other patch's state.)
+# remember between calls is kept apart for it. (The last rename of this file: it renames what the patches above added.
+# The lighting capture body is inserted after it, below, on purpose: its helpers are free functions, which index
+# their two banks by the plain flag - the shadow engine is only ever fed while the flag is set, so the flag alone
+# tells them whose scene they are building - and the macro cannot expand outside a member function.)
 string(REPLACE "FfccGxReplaying" "FFCC_REPLAYING" gpu3d_src "${gpu3d_src}")
 ffcc_patch(gpu3d_src GPU3D.cpp "bool FFCC_REPLAYING = false;\n"
   "bool FfccGxReplaying = false;\nGPU3D* FfccGxShadow = nullptr;\n#define FFCC_REPLAYING (FfccGxReplaying || this == FfccGxShadow) // ffcc patch\n")
@@ -139,6 +138,9 @@ ffcc_patch(gpu3d_src GPU3D.cpp "static bool ffcc_subdividing = false;\n"
   "static bool ffcc_subdividing_of[2] = {}; // ffcc patch: [the shadow engine's]\n#define ffcc_subdividing ffcc_subdividing_of[this == FfccGxShadow]\n")
 ffcc_patch(gpu3d_src GPU3D.cpp "    static int ffcc_seam_was[5] = {-1, 0x1000, 0, -1, 0};\n"
   "    static int ffcc_seam_was_of[2][5] = {{-1, 0x1000, 0, -1, 0}, {-1, 0x1000, 0, -1, 0}}; // ffcc patch: the seam camera's view the matrix was made for\n    int (&ffcc_seam_was)[5] = ffcc_seam_was_of[this == FfccGxShadow];\n")
+# The lighting capture body itself, after the rename above (see there): its FfccGxReplaying reads stay the plain flag.
+ffcc_patch(gpu3d_src GPU3D.cpp "bool FfccGxReplaying = false;\n"
+  "bool FfccGxReplaying = false;\n${ffcc_light_capture_body}")
 ffcc_write_patched(gpu3d_src ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/GPU3D.cpp)
 
 # GPU3D_OpenGL.cpp: with FfccWideExtra set, the 3D texture is (256 + 2 * extra) pixels wide (a widescreen picture; the
