@@ -14,14 +14,17 @@ add_library(ntr_runtime STATIC
   src/sched.cpp
   src/sched_owner.cpp
   src/sched_shadow.cpp
+  src/sound_groups.cpp
   src/spi.cpp
   src/spi_shadow.cpp)
 # (gl_between.cpp is the GL renderer's frame interpolation: it names GLRenderer members and glad functions, and
 # the OpenGL renderer is not built on Switch. The runtime never calls it there — display_rate is always off
 # with the software renderer — so it is left out of the Switch library entirely. gl_cinema.cpp, the bars and
-# depth of field, is the same: it draws with GL and hooks GLRenderer3D, so it is left out too.)
+# depth of field, is the same: it draws with GL and hooks GLRenderer3D, so it is left out too. gl_lighting.cpp
+# and remaster/realtime_light.cpp, upstream's real-time lighting, are GL-only in the same way: set_lighting
+# is stubbed on Switch, so they are left out there too.)
 if(NOT PH_SWITCH)
-  target_sources(ntr_runtime PRIVATE src/gl_between.cpp src/gl_cinema.cpp)
+  target_sources(ntr_runtime PRIVATE src/gl_between.cpp src/gl_cinema.cpp src/gl_lighting.cpp ../remaster/realtime_light.cpp)
 endif()
 # Phase 1 deko3d renderer (DEKO3D-PHASE1-DESIGN-20261201.md): the DekoRenderer plus the vendored uam
 # shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 1
@@ -81,5 +84,5 @@ if(PH_SWITCH)
   add_dependencies(ntr_runtime uamlib-local)
 endif()
 
-target_include_directories(ntr_runtime PUBLIC include PRIVATE src)
+target_include_directories(ntr_runtime PUBLIC include PRIVATE src ../remaster)
 target_link_libraries(ntr_runtime PUBLIC melonds_core ntr_common)
