@@ -16,15 +16,18 @@ add_library(ntr_runtime STATIC
   src/sched_shadow.cpp
   src/sound_groups.cpp
   src/spi.cpp
-  src/spi_shadow.cpp)
+  src/spi_shadow.cpp
+  ../remaster/realtime_light.cpp)
 # (gl_between.cpp is the GL renderer's frame interpolation: it names GLRenderer members and glad functions, and
 # the OpenGL renderer is not built on Switch. The runtime never calls it there — display_rate is always off
 # with the software renderer — so it is left out of the Switch library entirely. gl_cinema.cpp, the bars and
-# depth of field, is the same: it draws with GL and hooks GLRenderer3D, so it is left out too. gl_lighting.cpp
-# and remaster/realtime_light.cpp, upstream's real-time lighting, are GL-only in the same way: set_lighting
-# is stubbed on Switch, so they are left out there too.)
+# depth of field, is the same: it draws with GL and hooks GLRenderer3D, so it is left out too. gl_lighting.cpp,
+# which draws upstream's real-time lighting with GL, is left out in the same way: set_lighting is stubbed on
+# Switch. remaster/realtime_light.cpp is NOT in that group: it is the lighting maths only, no graphics calls
+# (its header says so), and both games call its is_indoors_ph / is_indoors_st from prepare_draw on every
+# platform to feed set_lighting_indoors, so it is in the unconditional list above.)
 if(NOT PH_SWITCH)
-  target_sources(ntr_runtime PRIVATE src/gl_between.cpp src/gl_cinema.cpp src/gl_lighting.cpp ../remaster/realtime_light.cpp)
+  target_sources(ntr_runtime PRIVATE src/gl_between.cpp src/gl_cinema.cpp src/gl_lighting.cpp)
 endif()
 # Phase 1 deko3d renderer (DEKO3D-PHASE1-DESIGN-20261201.md): the DekoRenderer plus the vendored uam
 # shader compiler, built always on Switch — the GPU-slot backend, not a build option. Slice 1
