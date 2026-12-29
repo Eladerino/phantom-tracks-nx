@@ -251,7 +251,7 @@ StudioLookError validate_file(const char* file, const std::string& raw, int sour
             // header, so every line after the loop keeps its number.
             const int header_lines = close->line - t.line;
             std::string header = "for (int pt_loop_ctr = 0; pt_loop_ctr < " + bound->text +
-                                 "; ++pt_loop_ctr) { const int " + idx->text + " = pt_loop_ctr;";
+                                 "; ++pt_loop_ctr) { int " + idx->text + " = pt_loop_ctr;";
             for (int k = 0; k < header_lines; k++) header += '\n';
             edits->push_back({t.begin, close->end, header});
             edits->push_back({toks[close_at].end, toks[close_at].end, " }"});

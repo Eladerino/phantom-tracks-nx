@@ -55,7 +55,8 @@ void test_loop_rewritten_onto_host_counter() {
     const ntr::StudioLookError e = ntr::validate_studio_look("", post, &co, &po);
     CHECK(e.ok);
     CHECK(has(po, "for (int pt_loop_ctr = 0; pt_loop_ctr < 6; ++pt_loop_ctr)"));
-    CHECK(has(po, "const int i = pt_loop_ctr;"));
+    CHECK(has(po, "int i = pt_loop_ctr;"));  // (not const: a const initializer must be a constant
+    // expression, and the counter is not one; strict GLSL compilers refuse the shader whole)
     CHECK(!has(po, "for (int i = 0"));
 }
 
