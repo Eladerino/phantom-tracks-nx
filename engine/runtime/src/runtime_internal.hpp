@@ -158,6 +158,8 @@ public:
     void set_studio_look(std::string common, std::string post, bool needs_depth, float intensity,
                          bool keep_on_failure) override;
     std::string studio_look_status() override;
+    void set_grade(bool on, float exposure, float contrast, float highlights, float shadows,
+                   float saturation, float hue_degrees) override;
     void set_lighting(bool on) override;
     void set_lighting_indoors(bool indoors) override;
     void set_contact_shadows(int mode) override;

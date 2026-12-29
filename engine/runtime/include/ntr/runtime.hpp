@@ -353,6 +353,20 @@ public:
         (void)keep_on_failure;
     }
     virtual std::string studio_look_status() { return {}; }
+    // The built-in colour grade in the cinema pass (after a Studio look, before the blur and the
+    // bars; OpenGL renderer only): six sliders in the spirit of NX Optimizer's "Grade It Yourself"
+    // (cinema_grade.hpp for the parameters and their ranges). Off, or every slider at its neutral,
+    // leaves the picture exactly as it was.
+    virtual void set_grade(bool on, float exposure, float contrast, float highlights, float shadows,
+                           float saturation, float hue_degrees) {
+        (void)on;
+        (void)exposure;
+        (void)contrast;
+        (void)highlights;
+        (void)shadows;
+        (void)saturation;
+        (void)hue_degrees;
+    }
     // Real-time lighting on the 3D picture (before 2D; OpenGL renderer only): shadows from a sun, and light from flames
     // and magic. Off by default; nothing is done while it is off.
     virtual void set_lighting(bool on) { (void)on; }

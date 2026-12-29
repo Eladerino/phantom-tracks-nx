@@ -26,6 +26,12 @@ add_executable(test_studio_look ${NTR_ENGINE_DIR}/tests/test_studio_look.cpp ${N
 target_include_directories(test_studio_look PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
 add_test(NAME studio_look COMMAND test_studio_look)
 
+# The built-in colour grade (runtime/src/cinema_grade.cpp): the parameters' ranges and neutrality,
+# and the reference arithmetic's identity at the defaults.
+add_executable(test_grade ${NTR_ENGINE_DIR}/tests/test_grade.cpp ${NTR_ENGINE_DIR}/runtime/src/cinema_grade.cpp)
+target_include_directories(test_grade PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME grade COMMAND test_grade)
+
 # The ARM9 takes VBlank after the ARM7 counts it (runtime/src/vblank_count.hpp, issue #204: the game's tick).
 add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)

@@ -1542,6 +1542,26 @@ void RuntimeImpl::set_studio_look(std::string common, std::string post, bool nee
 
 std::string RuntimeImpl::studio_look_status() { return cinema_ ? cinema_->look_status() : std::string(); }
 
+void RuntimeImpl::set_grade(bool on, float exposure, float contrast, float highlights, float shadows,
+                            float saturation, float hue_degrees) {
+    CinemaGrade g;
+    g.exposure = exposure;
+    g.contrast = contrast;
+    g.highlights = highlights;
+    g.shadows = shadows;
+    g.saturation = saturation;
+    g.hue = hue_degrees;
+    g = g.clamped();
+    if (!cinema_) {
+        if (!on || g.neutral()) return;
+        cinema_ = std::make_unique<GlCinema>();
+        hook_post3d();
+    }
+    cinema_->grade_on = on;
+    cinema_->grade = g;
+    nds->GPU.GPU3D.RenderFrameIdentical = false;  // (the grade is on the next drawn frame)
+}
+
 void RuntimeImpl::set_lighting(bool on) {
     if (!lighting_) {
         if (!on) return;

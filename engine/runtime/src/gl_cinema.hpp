@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include "cinema_grade.hpp"
+
 namespace ntr {
 
 class GlCinema {
@@ -31,6 +33,13 @@ public:
     const std::string& look_status() const { return look_status_; }
     bool look_running() const { return look_program_ != 0; }
 
+    // The built-in colour grade (cinema_grade.hpp): six sliders over the picture, run after the
+    // look and before the blur and the bars. Off, or every slider at its neutral, leaves the
+    // picture exactly as it was (the stage does not run).
+    bool grade_on = false;
+    CinemaGrade grade;
+    bool grade_wanted() const { return grade_on && !grade.neutral(); }
+
     // The DS clock's time of day, 0 to 1 across the day (the Runtime sets it each frame from the
     // emulated RTC, the same clock the game reads). Given to looks as `dayTime`.
     float day_time = 0.5f;
@@ -45,7 +54,8 @@ public:
     // The GL context was made again (another renderer): its objects are gone, make them again when next needed.
     void forget() {
         program_ = tile_program_ = focus_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
-        look_program_ = stage_tex_ = depth_dummy_ = 0;
+        look_program_ = stage_tex_ = depth_dummy_ = grade_program_ = 0;
+        grade_failed_ = false;
         look_tried_common_.clear(), look_tried_post_.clear();  // (the look builds again in the new context)
         focus_tex_[0] = focus_tex_[1] = focus_tex_[2] = 0;
         w_ = h_ = tile_w_ = tile_h_ = 0, failed_ = false, focus_fresh_ = true;
@@ -85,6 +95,8 @@ private:
     bool failed_ = false;
 
     unsigned look_program_ = 0, stage_tex_ = 0, depth_dummy_ = 0;  // the look's program, its picture, the far depth
+    unsigned grade_program_ = 0;  // the built-in grade's program (built once, the first frame it is wanted)
+    bool grade_failed_ = false;   // ...or it did not build on this driver: the grade stays off
     std::string look_common_, look_post_;              // the look asked for (an empty post: off)
     std::string look_tried_common_, look_tried_post_;  // the look last attempted, built or not
     std::string look_status_;                          // why the look asked for is not running ("" : it is, or none is)

@@ -5,6 +5,7 @@
 #include <cstdlib>
 
 #include "OpenGLSupport.h"
+#include "cinema_grade.hpp"
 #include "runtime_internal.hpp"
 #include "studio_look.hpp"
 
@@ -322,6 +323,31 @@ GLuint compile_body(const std::string& body, std::string& log_out) {
     return s;
 }
 
+// The built-in grade's program (cinema_grade.cpp's fragment, under the usual header).
+GLuint link_grade() {
+    std::string ignored;
+    const GLuint vs = compile(GL_VERTEX_SHADER, "", kVertex), fs = compile_body(cinema_grade_fragment(), ignored);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    const GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        log("cinema: the grade shader did not link\n");
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
 GLuint link_studio(const std::string& fragment, std::string& log_out) {
     const GLuint vs = compile(GL_VERTEX_SHADER, "", kVertex), fs = compile_body(fragment, log_out);
     if (!vs || !fs) {
@@ -372,6 +398,8 @@ void GlCinema::release() {
     if (copy_tex_) glDeleteTextures(1, &copy_tex_);
     if (tile_tex_) glDeleteTextures(1, &tile_tex_);
     if (look_program_) glDeleteProgram(look_program_);
+    if (grade_program_) glDeleteProgram(grade_program_);
+    grade_program_ = 0;
     if (stage_tex_) glDeleteTextures(1, &stage_tex_);
     if (depth_dummy_) glDeleteTextures(1, &depth_dummy_);
     if (focus_program_) glDeleteProgram(focus_program_);
@@ -392,8 +420,9 @@ bool GlCinema::frame(bool cutscene) {
     // (Smoke, steam: translucent, the DS keeps the depth of what is behind them; for the blur, their own.)
     melonDS::FfccTranslucentDepth = dof_ > 0 ? 1 : 0;
     // (A look running: the picture is drawn again every frame, so `time` moves and `dayTime` follows
-    // the DS clock even while the game's scene stands still.)
-    return bars_ != bars || dof_ != dof || look_program_ != 0;
+    // the DS clock even while the game's scene stands still. The grade likewise: a slider moved
+    // over a still scene must show at once.)
+    return bars_ != bars || dof_ != dof || look_program_ != 0 || grade_wanted();
 }
 
 void GlCinema::set_look(std::string common, std::string post, bool needs_depth, float intensity,
@@ -474,7 +503,7 @@ bool GlCinema::ensure(int w, int h, int tile) {
 }
 
 void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
-    if ((!active() && !look_program_ && !look_pending()) || w <= 0 || h <= 0) return;
+    if ((!active() && !look_program_ && !look_pending() && !grade_wanted()) || w <= 0 || h <= 0) return;
     // The GL state the 3D renderer and the compositor after it rely on.
     GLint fb_draw = 0, fb_read = 0, program = 0, vao = 0, tex0 = 0, tex1 = 0, tex2 = 0, tex3 = 0, active_tex = 0;
     GLint viewport[4] = {}, sampler0 = 0, sampler1 = 0, sampler2 = 0, sampler3 = 0;
@@ -507,6 +536,10 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
                     blend = glIsEnabled(GL_BLEND), scissor = glIsEnabled(GL_SCISSOR_TEST);
 
     if (look_pending()) build_look();  // (a look builds once, when it is asked for, never per frame)
+    if (grade_wanted() && !grade_program_ && !grade_failed_) {  // (the grade's program, likewise once)
+        grade_program_ = link_grade();
+        if (!grade_program_) grade_failed_ = true;
+    }
     if (look_post_.empty() && look_program_) {  // (the stage was turned off)
         glDeleteProgram(look_program_);
         look_program_ = 0;
@@ -612,6 +645,28 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
             glDrawArrays(GL_TRIANGLES, 0, 3);
             main_source = stage_tex_;
             glBindTexture(GL_TEXTURE_2D, depth);  // (unit 1 is the depth again for the picture's program)
+        }
+        // The built-in grade, over the look's picture (or the clean one), before the blur and the
+        // bars: it reads the picture the stages so far produced and writes the other of the two
+        // textures, which the picture's program then works from.
+        if (grade_program_ && grade_wanted()) {
+            const GLuint target = main_source == copy_tex_ ? stage_tex_ : copy_tex_;
+            glBindFramebuffer(GL_FRAMEBUFFER, fb_);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, target, 0);
+            glDrawBuffers(1, &attachment);
+            glViewport(0, 0, w, h);
+            glUseProgram(grade_program_);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, main_source);
+            glBindSampler(0, 0);
+            const CinemaGrade g = grade.clamped();
+            glUniform1i(glGetUniformLocation(grade_program_, "uScene"), 0);
+            glUniform4f(glGetUniformLocation(grade_program_, "uGradeA"), g.exposure, g.contrast,
+                        g.highlights, g.shadows);
+            glUniform4f(glGetUniformLocation(grade_program_, "uGradeB"), g.saturation,
+                        g.hue * 3.14159265358979323846f / 180.0f, 0.0f, 0.0f);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            main_source = target;
         }
         // Back into the picture, through the effects.
         glBindFramebuffer(GL_FRAMEBUFFER, fb_);
