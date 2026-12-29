@@ -5,6 +5,7 @@
 
 #include <array>
 #include <cstdint>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -20,6 +21,20 @@ public:
     // 0 off, 1 in cutscenes (the game's HUD gone), 2 always.
     int bars_mode = 0, dof_mode = 0;
 
+    // A player's shader look (studio_look.hpp), run on the clean picture before the blur and the bars.
+    // The sources are kept until they build, at the next frame: a look that does not build leaves the
+    // stage off and look_status() says why (the menu shows it on the look's row), unless
+    // `keep_on_failure` was set (a rescan of the look already running) and a good program exists.
+    // An empty `post` turns the stage off.
+    void set_look(std::string common, std::string post, bool needs_depth, float intensity,
+                  bool keep_on_failure);
+    const std::string& look_status() const { return look_status_; }
+    bool look_running() const { return look_program_ != 0; }
+
+    // The DS clock's time of day, 0 to 1 across the day (the Runtime sets it each frame from the
+    // emulated RTC, the same clock the game reads). Given to looks as `dayTime`.
+    float day_time = 0.5f;
+
     // Once per emulated frame: moves the bars and the blur towards what they should be (in or out over half a
     // second). True while they change: the 3D must be drawn again even if the game's scene did not change.
     bool frame(bool cutscene);
@@ -30,6 +45,8 @@ public:
     // The GL context was made again (another renderer): its objects are gone, make them again when next needed.
     void forget() {
         program_ = tile_program_ = focus_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
+        look_program_ = stage_tex_ = depth_dummy_ = 0;
+        look_tried_common_.clear(), look_tried_post_.clear();  // (the look builds again in the new context)
         focus_tex_[0] = focus_tex_[1] = focus_tex_[2] = 0;
         w_ = h_ = tile_w_ = tile_h_ = 0, failed_ = false, focus_fresh_ = true;
     }
@@ -49,6 +66,10 @@ public:
 private:
     void release();
     bool ensure(int w, int h, int tile);
+    void build_look();  // validate, assemble and compile the look asked for (post()'s thread, GL current)
+    bool look_pending() const {
+        return !look_post_.empty() && (look_post_ != look_tried_post_ || look_common_ != look_tried_common_);
+    }
 
     float bars_ = 0, dof_ = 0;  // 0 to 1: how far in
     unsigned program_ = 0, vao_ = 0, fb_ = 0, copy_fb_ = 0, copy_tex_ = 0;
@@ -62,6 +83,14 @@ private:
     int focus_transition_ = 0, transition_seen_ = 0;
     std::vector<std::array<float, 3>> spots_;
     bool failed_ = false;
+
+    unsigned look_program_ = 0, stage_tex_ = 0, depth_dummy_ = 0;  // the look's program, its picture, the far depth
+    std::string look_common_, look_post_;              // the look asked for (an empty post: off)
+    std::string look_tried_common_, look_tried_post_;  // the look last attempted, built or not
+    std::string look_status_;                          // why the look asked for is not running ("" : it is, or none is)
+    float look_intensity_ = 1.0f;
+    bool look_needs_depth_ = false, look_keep_on_failure_ = false;
+    unsigned long long frames_ = 0;  // emulated frames since the start (the looks' `time`, in frames)
 };
 
 }  // namespace ntr

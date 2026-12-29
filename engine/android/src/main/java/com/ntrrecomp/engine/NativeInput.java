@@ -170,6 +170,12 @@ public final class NativeInput {
     public static native void nativeSetContactShadows(int mode);
     /** Glow / bloom (OpenGL only): 0 Off, 1 Soft, 2 Strong. */
     public static native void nativeSetGlow(int mode);
+    /** The Studio looks' names (the looks folder, in scan order), for the Studio look row. */
+    public static native String[] nativeStudioLookNames();
+    /** The Studio look (OpenGL only): 0 Off, 1.. the looks folder's looks, in scan order. */
+    public static native void nativeSetStudioLook(int index);
+    /** The Studio look's intensity percent (0..100). */
+    public static native void nativeSetStudioIntensity(int percent);
 
     /** Phantom Hourglass enhancements (Phase 0 settings): Sailing speed (0 Normal, 1 1.5x, 2 2x). */
     public static native void nativeSetSailSpeed(int speed);

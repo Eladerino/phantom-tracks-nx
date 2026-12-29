@@ -210,6 +210,13 @@ final class MenuRows {
         add("graphics.glow", GRAPHICS, MAIN, "", "Glow", CHOICE,
                 "Soft bloom around flames, lava, lamps, warp pads, bright windows and the sun on the sea.",
                 false, BOTH_GAMES, "");
+        add("graphics.studio_look", GRAPHICS, MAIN, "GRADE", "Studio look", CHOICE,
+                "A player-made colour grade on the finished 3D picture, from the looks folder in the game's data. "
+                        + "Dialogue text and the HUD stay as the game draws them.",
+                false, BOTH_GAMES, "");
+        add("graphics.studio_intensity", GRAPHICS, MAIN, "", "Intensity", CHOICE,
+                "How strongly the Studio look is mixed over the picture (0% turns the effect off).",
+                false, BOTH_GAMES, "");
         add("graphics.screen_filter", GRAPHICS, MAIN, "SCREEN FILTER", "Screen filter", CHOICE,
                 "Post-processing screen shader on the DS picture: None (default, uses Picture's Sharp/Smooth), "
                         + "Sharp, Smooth, CRT, Scanlines, LCD Grid, Handheld Color, LCD + Handheld, CRT Plus, "

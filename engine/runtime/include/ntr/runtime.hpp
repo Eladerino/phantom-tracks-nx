@@ -339,6 +339,20 @@ public:
         (void)bars;
         (void)depth_of_field;
     }
+    // A player's shader look in the cinema pass (before 2D; OpenGL renderer only): the look's two
+    // sources (studio_look.hpp; an empty `post` turns the stage off), whether it reads the depth, and
+    // its intensity 0..1. The look is checked and built at the next frame; one that does not build
+    // stays off and studio_look_status() says why. `keep_on_failure` (a rescan of the look already
+    // running) keeps a good program across a failed rebuild.
+    virtual void set_studio_look(std::string common, std::string post, bool needs_depth, float intensity,
+                                 bool keep_on_failure) {
+        (void)common;
+        (void)post;
+        (void)needs_depth;
+        (void)intensity;
+        (void)keep_on_failure;
+    }
+    virtual std::string studio_look_status() { return {}; }
     // Real-time lighting on the 3D picture (before 2D; OpenGL renderer only): shadows from a sun, and light from flames
     // and magic. Off by default; nothing is done while it is off.
     virtual void set_lighting(bool on) { (void)on; }

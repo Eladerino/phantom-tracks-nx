@@ -675,6 +675,11 @@ void RuntimeImpl::end_frame() {
         // (Bars and blur coming in or going out: the 3D is drawn again with them even if the scene did not change.)
         if (lighting_) lighting_->frame();
         if (cinema_ && cinema_->frame(melonDS::FfccHudSeen > 20)) n.GPU.GPU3D.RenderFrameIdentical = false;
+        if (cinema_) {  // (the looks' dayTime: the emulated RTC, read-only, the clock the game reads)
+            int year, month, day, hour, minute, second;
+            n.RTC.GetDateTime(year, month, day, hour, minute, second);
+            cinema_->day_time = (float(hour) + float(minute) / 60.0f + float(second) / 3600.0f) / 24.0f;
+        }
         if (melonDS::FfccHudEdges) {
             frame.hud_moves = std::clamp(melonDS::FfccHudMovedCount, 0, 32);
             for (int i = 0; i < frame.hud_moves; i++) {
@@ -1523,6 +1528,19 @@ void RuntimeImpl::set_cinema(int bars, int depth_of_field) {
     cinema_->bars_mode = bars;
     cinema_->dof_mode = depth_of_field;
 }
+
+void RuntimeImpl::set_studio_look(std::string common, std::string post, bool needs_depth, float intensity,
+                                  bool keep_on_failure) {
+    if (!cinema_) {
+        if (post.empty()) return;
+        cinema_ = std::make_unique<GlCinema>();
+        hook_post3d();
+    }
+    cinema_->set_look(std::move(common), std::move(post), needs_depth, intensity, keep_on_failure);
+    nds->GPU.GPU3D.RenderFrameIdentical = false;  // (the look is on the next drawn frame)
+}
+
+std::string RuntimeImpl::studio_look_status() { return cinema_ ? cinema_->look_status() : std::string(); }
 
 void RuntimeImpl::set_lighting(bool on) {
     if (!lighting_) {

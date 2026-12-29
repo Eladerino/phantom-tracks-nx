@@ -94,6 +94,7 @@
 #include "renderer_choice.hpp"
 #include "pad_icons.hpp"
 #include "pad_input.hpp"
+#include "studio_looks.hpp"
 #include "pad_triggers.hpp"
 #include "input_mode.hpp"
 #include "stylus.hpp"
@@ -447,6 +448,9 @@ struct Settings {
     bool rt_light = false;  // real-time lighting (OpenGL renderer; Runtime::set_lighting)
     int contact_shadows = 0;  // contact shadows / AO (0 Off, 1 Soft, 2 Strong)
     int glow = 0;             // glow / bloom (0 Off, 1 Soft, 2 Strong)
+    std::string studio_look;  // the Studio look chosen (a looks folder id; "" : off)
+    int studio_intensity = -1;  // its intensity percent (0..100; -1: the look's own default)
+    std::vector<ntr::StudioLook> studio_looks;  // the looks folder's looks, as last scanned (not kept)
     int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
     int filter_strength = 100; // screen filter intensity percent (0..100)
     int master_volume = 100;   // host master audio volume percent (0..100)
@@ -522,6 +526,10 @@ Settings load_settings(const fs::path& p) {
             s.contact_shadows = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "glow") {
             s.glow = std::clamp(std::atoi(v.c_str()), 0, 2);
+        } else if (k == "studio_look") {
+            if (ntr::studio_look_id_ok(v)) s.studio_look = v;
+        } else if (k == "studio_intensity") {
+            s.studio_intensity = std::clamp(std::atoi(v.c_str()), 0, 100);
         } else if (k == "cinema_dof") {
             s.cinema_dof = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "screen_filter") {
@@ -654,6 +662,8 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "rt_light=" << (s.rt_light ? 1 : 0) << "\n";
     f << "contact_shadows=" << std::clamp(s.contact_shadows, 0, 2) << "\n";
     f << "glow=" << std::clamp(s.glow, 0, 2) << "\n";
+    f << "studio_look=" << s.studio_look << "\n";
+    if (s.studio_intensity >= 0) f << "studio_intensity=" << s.studio_intensity << "\n";
     f << "screen_filter=" << s.screen_filter << "\n";
     f << "filter_strength=" << s.filter_strength << "\n";
     f << "master_volume=" << s.master_volume << "\n";
@@ -713,6 +723,14 @@ bool save_settings(const fs::path& p, const Settings& s) {
     if (s.single_map_place.custom) f << "single_minimap_place=" << ntr::minimap::format(s.single_map_place) << "\n";
     if (s.dev) f << "dev=1\n";  // (developer only: written back only when set)
     return ntr::write_if_changed(p, f.str()) != ntr::FileWrite::Failed;
+}
+
+// The Studio looks in the data folder's looks/ folder, rescanned; the names are also published
+// for the phone's menu, whose rows are built on the Java side.
+static void rescan_studio_looks(Settings& s, const fs::path& data_dir) {
+    s.studio_looks = ntr::scan_studio_looks(data_dir / "looks");
+    ntr::pad::studio_look_names_list.clear();
+    for (const auto& l : s.studio_looks) ntr::pad::studio_look_names_list.push_back(l.name);
 }
 
 ntr::VideoSettings video_for(const Settings& s) {
@@ -3448,6 +3466,34 @@ private:
                 cinema_sent_ = {bars, dof};
                 rt_->set_cinema(bars, dof);
             }
+            {
+                // The Studio look: resent when the choice, the intensity or the look's own files
+                // change (a rescan of the look already running keeps its program across a bad edit).
+                const ntr::StudioLook* look = nullptr;
+                if (view.gpu && !view.compute)
+                    for (const auto& l : view.studio_looks)
+                        if (l.id == view.studio_look && l.error.empty()) {
+                            look = &l;
+                            break;
+                        }
+                const int intensity =
+                    look ? (view.studio_intensity >= 0
+                                ? view.studio_intensity
+                                : int(std::lround(look->default_intensity * 100.0f)))
+                         : 100;
+                const std::string want = look ? look->id + "\n" + std::to_string(intensity) + "\n" + look->common +
+                                                    "\n" + look->post
+                                              : std::string();
+                if (want != studio_sent_) {
+                    const bool keep = look && look->id == studio_sent_id_;
+                    studio_sent_ = want;
+                    studio_sent_id_ = look ? look->id : std::string();
+                    if (look)
+                        rt_->set_studio_look(look->common, look->post, look->needs_depth, intensity / 100.0f, keep);
+                    else
+                        rt_->set_studio_look("", "", false, 1.0f, false);
+                }
+            }
             const bool muted = view.mute_background && !s_.has_focus.load(std::memory_order_relaxed);
             const std::array<int, 4> levels{muted ? 0 : view.master_volume, view.music_volume, view.sfx_volume,
                                             view.beep_volume};
@@ -4105,6 +4151,23 @@ private:
             ms.rt_light = view.rt_light;
             ms.contact_shadows = view.contact_shadows;
             ms.glow = view.glow;
+            ms.studio_look = 0;
+            ms.studio_look_names.clear();
+            for (const auto& l : view.studio_looks) {
+                ms.studio_look_names.push_back(l.name);
+                if (l.id == view.studio_look) ms.studio_look = int(ms.studio_look_names.size());
+            }
+            ms.studio_intensity =
+                view.studio_intensity >= 0
+                    ? view.studio_intensity
+                    : (ms.studio_look > 0
+                           ? int(std::lround(view.studio_looks[size_t(ms.studio_look - 1)].default_intensity * 100.0f))
+                           : 100);
+            ms.studio_look_reason.clear();
+            if (ms.studio_look > 0) {
+                const ntr::StudioLook& l = view.studio_looks[size_t(ms.studio_look - 1)];
+                ms.studio_look_reason = !l.error.empty() ? l.error : rt_->studio_look_status();
+            }
             ms.screen_filter = view.screen_filter;
             ms.filter_strength = view.filter_strength;
             ms.master_volume = view.master_volume;
@@ -4307,6 +4370,7 @@ private:
     ntr::SwapWatch swap_watch_;  // (and whether waiting for it holds the game up)
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
+    std::string studio_sent_, studio_sent_id_;  // the Studio look last sent to the runtime, and its id
     bool light_sent_ = false;
     int ao_sent_ = 0;
     int glow_sent_ = 0;
@@ -5823,6 +5887,7 @@ int main(int argc, char** argv) {
     if (!script_path.empty() && !load_script(script_path, script, error)) return error_box(error), 1;
 
     Settings settings = testing && !test_settings_arg ? Settings{} : load_settings(settings_path);
+    rescan_studio_looks(settings, data_dir);
     // (the Single layout's seam camera, another framing to try in game: PT_SEAM="s,cy,k", single_screen.hpp)
     if (const char* seam = std::getenv("PT_SEAM"); seam && !ntr::parse_seam_view(seam, ntr::seam_view()))
         std::fprintf(stderr, "PT_SEAM=%s: not s,cy,k (s 1-4, cy 0-2, k 0 or 1); left as it was\n", seam);
@@ -6206,6 +6271,21 @@ int main(int argc, char** argv) {
         ms.rt_light = settings.rt_light;
         ms.contact_shadows = settings.contact_shadows;
         ms.glow = settings.glow;
+        rescan_studio_looks(settings, data_dir);  // (the folder, rescanned as the menu opens)
+        ms.studio_look = 0;
+        ms.studio_look_names.clear();
+        for (const auto& l : settings.studio_looks) {
+            ms.studio_look_names.push_back(l.name);
+            if (l.id == settings.studio_look) ms.studio_look = int(ms.studio_look_names.size());
+        }
+        ms.studio_intensity =
+            settings.studio_intensity >= 0
+                ? settings.studio_intensity
+                : (ms.studio_look > 0
+                       ? int(std::lround(settings.studio_looks[size_t(ms.studio_look - 1)].default_intensity * 100.0f))
+                       : 100);
+        ms.studio_look_reason =
+            ms.studio_look > 0 ? settings.studio_looks[size_t(ms.studio_look - 1)].error : std::string();
         ms.screen_filter = settings.screen_filter;
         ms.filter_strength = settings.filter_strength;
         ms.master_volume = settings.master_volume;
@@ -6352,6 +6432,20 @@ int main(int argc, char** argv) {
         settings.rt_light = ms.rt_light;
         settings.contact_shadows = ms.contact_shadows;
         settings.glow = ms.glow;
+        {
+            const std::string id = ms.studio_look > 0 && ms.studio_look <= int(settings.studio_looks.size())
+                                       ? settings.studio_looks[size_t(ms.studio_look - 1)].id
+                                       : std::string();
+            if (id != settings.studio_look) {  // (a new look: its own default intensity comes with it)
+                settings.studio_look = id;
+                settings.studio_intensity =
+                    ms.studio_look > 0
+                        ? int(std::lround(settings.studio_looks[size_t(ms.studio_look - 1)].default_intensity * 100.0f))
+                        : 100;
+            } else {
+                settings.studio_intensity = std::clamp(ms.studio_intensity, 0, 100);
+            }
+        }
         settings.screen_filter = std::clamp(ms.screen_filter, 0, ntr::kScreenFilterCount - 1);
         settings.filter_strength = std::clamp(ms.filter_strength, 0, 100);
         settings.master_volume = std::clamp(ms.master_volume, 0, 100);
@@ -7797,6 +7891,20 @@ int main(int argc, char** argv) {
             settings.contact_shadows = std::clamp(want, 0, 2), changed = true;
         if (const int want = ntr::pad::glow.exchange(-1); want >= 0 && want != settings.glow)
             settings.glow = std::clamp(want, 0, 2), changed = true;
+        if (const int want = ntr::pad::studio_look.exchange(-1); want >= 0) {
+            rescan_studio_looks(settings, data_dir);
+            const std::string id = want > 0 && want <= int(settings.studio_looks.size())
+                                       ? settings.studio_looks[size_t(want - 1)].id
+                                       : std::string();
+            if (id != settings.studio_look) {
+                settings.studio_look = id;
+                settings.studio_intensity =
+                    want > 0 ? int(std::lround(settings.studio_looks[size_t(want - 1)].default_intensity * 100.0f)) : 100;
+                changed = true;
+            }
+        }
+        if (const int want = ntr::pad::studio_intensity.exchange(-1); want >= 0 && want != settings.studio_intensity)
+            settings.studio_intensity = std::clamp(want, 0, 100), changed = true;
         if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
             ntr::pad::interpolate.exchange(-1);
             if (want != settings.frame_rate || (want > 0) != settings.interp) {

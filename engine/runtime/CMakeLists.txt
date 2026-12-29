@@ -8,6 +8,7 @@ add_library(ntr_runtime STATIC
   src/fiber.cpp
   src/gl_between.cpp
   src/gl_cinema.cpp
+  src/studio_look.cpp
   src/gl_lighting.cpp
   ../remaster/realtime_light.cpp
   src/gx_match.cpp

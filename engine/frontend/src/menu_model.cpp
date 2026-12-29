@@ -642,6 +642,30 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                    {true, dof_ok, dof_ok});
         if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
+        {
+            std::vector<std::string> look_names{"Off"};
+            for (const std::string& n : s.studio_look_names) look_names.push_back(n);
+            if (s.studio_look_names.empty()) look_names.push_back("None");  // (a placeholder: never choosable, the row says why)
+            std::vector<bool> look_on(look_names.size(), dof_ok);
+            look_on[0] = true;
+            if (s.studio_look_names.empty()) look_on[1] = false;
+            r = choice(kRowStudioLook, "graphics.studio_look", "Studio look", look_names,
+                       dof_ok ? std::clamp(s.studio_look, 0, int(look_names.size()) - 1) : 0,
+                       "A shader look of your own, from the looks folder in the game's data folder, laid over "
+                       "the 3D picture before the blur and the bars. Dialogue text and the HUD stay as they are.",
+                       look_on);
+            r.section = "GRADE";
+            if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+            else if (s.studio_look_names.empty()) r.reason = "No looks in the looks folder.";
+            else if (s.studio_look > 0 && !s.studio_look_reason.empty()) r.reason = s.studio_look_reason;
+            out.push_back(std::move(r));
+            r = choice(kRowStudioIntensity, "graphics.studio_intensity", "Intensity",
+                       {"0%", "10%", "20%", "30%", "40%", "50%", "60%", "70%", "80%", "90%", "100%"},
+                       std::clamp(s.studio_intensity, 0, 100) / 10,
+                       "How much of the Studio look is laid over the picture.");
+            if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+            out.push_back(std::move(r));
+        }
         r = toggle(kRowRtLight, "graphics.rt_light", "Real-time lighting", dof_ok && s.rt_light,
                    "Sun shadows and light from flames and magic on the 3D scene, leaving dialogue text and the HUD untouched.");
         r.section = "LIGHTING";
@@ -1387,6 +1411,13 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowGlow:
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.glow = std::clamp(c, 0, 2);
+            break;
+        case kRowStudioLook:
+            if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.studio_look = std::clamp(c, 0, int(s.studio_look_names.size()));
+            break;
+        case kRowStudioIntensity:
+            s.studio_intensity = std::clamp(c, 0, 10) * 10;
             break;
         case kRowScreenFilter:
             s.screen_filter = std::clamp(c, 0, kScreenFilterCount - 1);

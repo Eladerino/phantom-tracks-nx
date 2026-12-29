@@ -6,6 +6,7 @@
 
 #include "OpenGLSupport.h"
 #include "runtime_internal.hpp"
+#include "studio_look.hpp"
 
 namespace melonDS {
 extern int FfccTranslucentDepth;  // (third_party/CMakeLists.txt: the depth given to post() has the translucent polygons)
@@ -302,6 +303,50 @@ GLuint link(const char* fragment) {
     return program;
 }
 
+// A studio look's fragment shader: one string under the usual header (the #line markers inside it
+// name the author's files). The driver's log comes back in `log_out` for the diagnostic.
+GLuint compile_body(const std::string& body, std::string& log_out) {
+    const GLuint s = glCreateShader(GL_FRAGMENT_SHADER);
+    const char* parts[2] = {kHeader, body.c_str()};
+    glShaderSource(s, 2, parts, nullptr);
+    glCompileShader(s);
+    GLint ok = 0;
+    glGetShaderiv(s, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char msg[4096] = {};
+        glGetShaderInfoLog(s, sizeof msg, nullptr, msg);
+        log_out = msg;
+        glDeleteShader(s);
+        return 0;
+    }
+    return s;
+}
+
+GLuint link_studio(const std::string& fragment, std::string& log_out) {
+    const GLuint vs = compile(GL_VERTEX_SHADER, "", kVertex), fs = compile_body(fragment, log_out);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    const GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint ok = 0;
+    glGetProgramiv(program, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char msg[4096] = {};
+        glGetProgramInfoLog(program, sizeof msg, nullptr, msg);
+        log_out = msg;
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
 GLuint make_texture(int w, int h, GLint filter) {
     GLuint t = 0;
     glGenTextures(1, &t);
@@ -326,6 +371,9 @@ void GlCinema::release() {
     if (copy_fb_) glDeleteFramebuffers(1, &copy_fb_);
     if (copy_tex_) glDeleteTextures(1, &copy_tex_);
     if (tile_tex_) glDeleteTextures(1, &tile_tex_);
+    if (look_program_) glDeleteProgram(look_program_);
+    if (stage_tex_) glDeleteTextures(1, &stage_tex_);
+    if (depth_dummy_) glDeleteTextures(1, &depth_dummy_);
     if (focus_program_) glDeleteProgram(focus_program_);
     if (focus_tex_[0]) glDeleteTextures(3, focus_tex_);
     program_ = tile_program_ = focus_program_ = vao_ = fb_ = copy_fb_ = copy_tex_ = tile_tex_ = 0;
@@ -334,6 +382,7 @@ void GlCinema::release() {
 }
 
 bool GlCinema::frame(bool cutscene) {
+    frames_++;
     const auto want = [&](int mode) { return mode == 2 || (mode == 1 && cutscene) ? 1.0f : 0.0f; };
     const float step = 1.0f / 30.0f;  // (half a second in or out)
     const float bars = bars_, dof = dof_;
@@ -342,7 +391,47 @@ bool GlCinema::frame(bool cutscene) {
     dof_ = toward(dof_, want(dof_mode));
     // (Smoke, steam: translucent, the DS keeps the depth of what is behind them; for the blur, their own.)
     melonDS::FfccTranslucentDepth = dof_ > 0 ? 1 : 0;
-    return bars_ != bars || dof_ != dof;
+    // (A look running: the picture is drawn again every frame, so `time` moves and `dayTime` follows
+    // the DS clock even while the game's scene stands still.)
+    return bars_ != bars || dof_ != dof || look_program_ != 0;
+}
+
+void GlCinema::set_look(std::string common, std::string post, bool needs_depth, float intensity,
+                        bool keep_on_failure) {
+    look_common_ = std::move(common);
+    look_post_ = std::move(post);
+    look_needs_depth_ = needs_depth;
+    look_intensity_ = std::clamp(intensity, 0.0f, 1.0f);
+    look_keep_on_failure_ = keep_on_failure;
+    if (look_post_.empty()) look_status_.clear();
+}
+
+void GlCinema::build_look() {
+    look_tried_common_ = look_common_;
+    look_tried_post_ = look_post_;
+    const auto drop_program = [&] {
+        if (look_keep_on_failure_ && look_program_) return;  // (a rescan: the good program stays)
+        if (look_program_) glDeleteProgram(look_program_);
+        look_program_ = 0;
+    };
+    std::string common, post;
+    if (const StudioLookError err = validate_studio_look(look_common_, look_post_, &common, &post); !err.ok) {
+        look_status_ = err.file + ":" + std::to_string(err.line) + ": " + err.message;
+        log("cinema: studio look: %s\n", look_status_.c_str());
+        drop_program();
+        return;
+    }
+    std::string driver_log;
+    const GLuint program = link_studio(assemble_studio_fragment(common, post), driver_log);
+    if (!program) {
+        look_status_ = studio_diagnostic(driver_log);
+        log("cinema: studio look: %s\n", look_status_.c_str());
+        drop_program();
+        return;
+    }
+    if (look_program_) glDeleteProgram(look_program_);
+    look_program_ = program;
+    look_status_.clear();
 }
 
 bool GlCinema::ensure(int w, int h, int tile) {
@@ -358,6 +447,11 @@ bool GlCinema::ensure(int w, int h, int tile) {
         glGenVertexArrays(1, &vao_);
         glGenFramebuffers(1, &fb_);
         glGenFramebuffers(1, &copy_fb_);
+        // The depth a look reads where the renderer gave none: the far plane, in one white pixel.
+        depth_dummy_ = make_texture(1, 1, GL_NEAREST);
+        glBindTexture(GL_TEXTURE_2D, depth_dummy_);
+        const unsigned char far_pixel[4] = {255, 255, 255, 255};
+        glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, 1, 1, GL_RGBA, GL_UNSIGNED_BYTE, far_pixel);
         focus_tex_[0] = make_texture(1, 1, GL_NEAREST);
         focus_tex_[1] = make_texture(1, 1, GL_NEAREST);
         focus_tex_[2] = make_texture(1, 1, GL_NEAREST);
@@ -366,6 +460,8 @@ bool GlCinema::ensure(int w, int h, int tile) {
     if (w != w_ || h != h_) {
         if (copy_tex_) glDeleteTextures(1, &copy_tex_);
         copy_tex_ = make_texture(w, h, GL_LINEAR);
+        if (stage_tex_) glDeleteTextures(1, &stage_tex_);
+        stage_tex_ = make_texture(w, h, GL_LINEAR);  // (the look's picture, the blur's input when one runs)
         w_ = w, h_ = h;
     }
     const int tw = (w + tile - 1) / tile, th = (h + tile - 1) / tile;
@@ -378,7 +474,7 @@ bool GlCinema::ensure(int w, int h, int tile) {
 }
 
 void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
-    if (!active() || w <= 0 || h <= 0) return;
+    if ((!active() && !look_program_ && !look_pending()) || w <= 0 || h <= 0) return;
     // The GL state the 3D renderer and the compositor after it rely on.
     GLint fb_draw = 0, fb_read = 0, program = 0, vao = 0, tex0 = 0, tex1 = 0, tex2 = 0, tex3 = 0, active_tex = 0;
     GLint viewport[4] = {}, sampler0 = 0, sampler1 = 0, sampler2 = 0, sampler3 = 0;
@@ -410,6 +506,11 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
     const GLboolean depth_test = glIsEnabled(GL_DEPTH_TEST), stencil_test = glIsEnabled(GL_STENCIL_TEST),
                     blend = glIsEnabled(GL_BLEND), scissor = glIsEnabled(GL_SCISSOR_TEST);
 
+    if (look_pending()) build_look();  // (a look builds once, when it is asked for, never per frame)
+    if (look_post_.empty() && look_program_) {  // (the stage was turned off)
+        glDeleteProgram(look_program_);
+        look_program_ = 0;
+    }
     const float dof_ease = dof_ * dof_ * (3 - 2 * dof_);
     const float radius = depth ? 5.0f * float(std::max(scale, 1)) * dof_ease : 0.0f;
     // (A tile at least as wide as the largest blur: the 3 x 3 tiles around a pixel hold all that can reach it.)
@@ -486,6 +587,32 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER, fb_);
         glFramebufferTexture2D(GL_DRAW_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, copy_tex_, 0);
         glBlitFramebuffer(0, 0, w, h, 0, 0, w, h, GL_COLOR_BUFFER_BIT, GL_NEAREST);
+        // The player's look, on the clean picture, before the blur and the bars: it reads the copy and
+        // writes the picture the effects below then work from. (The depth is the far dummy where the
+        // renderer gave none, so ptDepth reads the far plane there.)
+        GLuint main_source = copy_tex_;
+        if (look_program_) {
+            glBindFramebuffer(GL_FRAMEBUFFER, fb_);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, stage_tex_, 0);
+            glDrawBuffers(1, &attachment);
+            glViewport(0, 0, w, h);
+            glUseProgram(look_program_);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D, copy_tex_);
+            glBindSampler(0, 0);
+            glActiveTexture(GL_TEXTURE1);
+            glBindTexture(GL_TEXTURE_2D, depth ? depth : depth_dummy_);
+            glBindSampler(1, 0);
+            glUniform1i(glGetUniformLocation(look_program_, "ptScene"), 0);
+            glUniform1i(glGetUniformLocation(look_program_, "ptDepthTex"), 1);
+            glUniform2f(glGetUniformLocation(look_program_, "pixel"), 1.0f / float(w), 1.0f / float(h));
+            glUniform1f(glGetUniformLocation(look_program_, "time"), float(frames_) / 60.0f);
+            glUniform1f(glGetUniformLocation(look_program_, "dayTime"), day_time);
+            glUniform1f(glGetUniformLocation(look_program_, "ptIntensity"), look_intensity_);
+            glDrawArrays(GL_TRIANGLES, 0, 3);
+            main_source = stage_tex_;
+            glBindTexture(GL_TEXTURE_2D, depth);  // (unit 1 is the depth again for the picture's program)
+        }
         // Back into the picture, through the effects.
         glBindFramebuffer(GL_FRAMEBUFFER, fb_);
         glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, color, 0);
@@ -493,7 +620,7 @@ void GlCinema::post(unsigned color, unsigned depth, int w, int h, int scale) {
         glViewport(0, 0, w, h);
         glUseProgram(program_);
         glActiveTexture(GL_TEXTURE0);
-        glBindTexture(GL_TEXTURE_2D, copy_tex_);
+        glBindTexture(GL_TEXTURE_2D, main_source);
         glBindSampler(0, 0);
         glActiveTexture(GL_TEXTURE2);
         glBindTexture(GL_TEXTURE_2D, tile_tex_);

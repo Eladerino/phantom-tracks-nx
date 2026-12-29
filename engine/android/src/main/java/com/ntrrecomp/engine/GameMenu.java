@@ -1368,6 +1368,33 @@ final class GameMenu {
                     NativeInput.nativeSetGlow(i);
                 });
         if (!opengl) glowItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.glow").help);
+        final String[] lookNames = NativeInput.nativeStudioLookNames();
+        final String[] studioNames = new String[lookNames.length + 1];
+        studioNames[0] = "Off";
+        System.arraycopy(lookNames, 0, studioNames, 1, lookNames.length);
+        final int studioLook = Math.min(ScopedPrefs.getStudioLook(prefs), studioNames.length - 1);
+        final Item studioItem = choiceRow(list, "graphics.studio_look", null, studioNames,
+                opengl ? studioLook : 0, null, i -> {
+                    prefs.edit().putInt("studio_look", i).apply();
+                    NativeInput.nativeSetStudioLook(i);
+                });
+        if (!opengl) {
+            studioItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.studio_look").help);
+        } else if (lookNames.length == 0) {
+            studioItem.disable("No looks in the looks folder. " + MenuRows.get("graphics.studio_look").help);
+        }
+        final Item studioIntensityItem = choiceRow(list, "graphics.studio_intensity", null, ScopedPrefs.PERCENT_NAMES,
+                studioLook > 0 ? ScopedPrefs.studioIntensityIndex(prefs) : 0, null, i -> {
+                    if (ScopedPrefs.getStudioLook(prefs) <= 0) return;
+                    final int pct = i * 10;
+                    prefs.edit().putInt("studio_intensity", pct).apply();
+                    NativeInput.nativeSetStudioIntensity(pct);
+                });
+        if (!opengl) {
+            studioIntensityItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.studio_intensity").help);
+        } else if (studioLook <= 0) {
+            studioIntensityItem.disable("Pick a Studio look first. " + MenuRows.get("graphics.studio_intensity").help);
+        }
 
         final int sf = ScopedPrefs.getScreenFilter(prefs);
         choiceRow(list, "graphics.screen_filter", null, ScopedPrefs.SCREEN_FILTER_NAMES, sf, null, i -> {

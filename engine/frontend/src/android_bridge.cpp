@@ -332,6 +332,27 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetGlow)(JNIEnv
     ntr::pad::glow.store(std::clamp(int(mode), 0, 2));
 }
 
+// The Studio looks' names (the looks folder, in scan order), for the phone menu's Studio look row.
+extern "C" JNIEXPORT jobjectArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeStudioLookNames)(JNIEnv* env, jclass) {
+    std::lock_guard<std::mutex> lock(ntr::pad::dev_data_mutex);
+    jclass strCls = env->FindClass("java/lang/String");
+    jobjectArray arr = env->NewObjectArray(jsize(ntr::pad::studio_look_names_list.size()), strCls, nullptr);
+    for (size_t i = 0; i < ntr::pad::studio_look_names_list.size(); i++) {
+        jstring s = env->NewStringUTF(ntr::pad::studio_look_names_list[i].c_str());
+        env->SetObjectArrayElement(arr, jsize(i), s);
+        env->DeleteLocalRef(s);
+    }
+    return arr;
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStudioLook)(JNIEnv*, jclass, jint index) {
+    ntr::pad::studio_look.store(std::clamp(int(index), 0, 64));
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStudioIntensity)(JNIEnv*, jclass, jint percent) {
+    ntr::pad::studio_intensity.store(std::clamp(int(percent), 0, 100));
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
     ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
 }

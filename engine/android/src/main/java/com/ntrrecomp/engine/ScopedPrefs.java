@@ -86,6 +86,18 @@ final class ScopedPrefs {
         return Math.max(0, Math.min(2, p.getInt("glow", 0)));
     }
 
+    static int getStudioLook(SharedPreferences p) {
+        return Math.max(0, Math.min(64, p.getInt("studio_look", 0)));
+    }
+
+    static int getStudioIntensity(SharedPreferences p) {
+        return Math.max(0, Math.min(100, p.getInt("studio_intensity", 100)));
+    }
+
+    static int studioIntensityIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(10, getStudioIntensity(p) / 10));
+    }
+
     static int getPromptStyle(SharedPreferences p) {
         return Math.max(0, Math.min(PROMPT_STYLE_NAMES.length - 1, p.getInt("prompt_style", 0)));
     }

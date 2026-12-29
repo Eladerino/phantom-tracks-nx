@@ -20,6 +20,12 @@ find_package(Threads REQUIRED)
 target_link_libraries(test_lid_pulse PRIVATE Threads::Threads)
 add_test(NAME lid_pulse COMMAND test_lid_pulse)
 
+# Studio looks (runtime/src/studio_look.cpp): the token scanner's accept and reject cases, the loop
+# rewrite onto the host's counter, and the assembled program's shape.
+add_executable(test_studio_look ${NTR_ENGINE_DIR}/tests/test_studio_look.cpp ${NTR_ENGINE_DIR}/runtime/src/studio_look.cpp)
+target_include_directories(test_studio_look PRIVATE ${NTR_ENGINE_DIR}/runtime/src)
+add_test(NAME studio_look COMMAND test_studio_look)
+
 # The ARM9 takes VBlank after the ARM7 counts it (runtime/src/vblank_count.hpp, issue #204: the game's tick).
 add_executable(test_vblank_count ${NTR_ENGINE_DIR}/tests/test_vblank_count.cpp)
 target_include_directories(test_vblank_count PRIVATE ${NTR_ENGINE_DIR}/runtime/src)

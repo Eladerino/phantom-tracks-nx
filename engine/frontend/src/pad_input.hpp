@@ -43,6 +43,8 @@ extern std::atomic<int> cinema_dof;        // depth of field (0 off, 1 cutscenes
 extern std::atomic<int> rt_light;          // real-time lighting (0 off, 1 on); -1: no change
 extern std::atomic<int> contact_shadows;   // contact shadows (0 off, 1 soft, 2 strong); -1: no change
 extern std::atomic<int> glow;              // glow / bloom (0 off, 1 soft, 2 strong); -1: no change
+extern std::atomic<int> studio_look;       // the Studio look (0 off, 1.. the looks folder's looks, in scan order); -1: no change
+extern std::atomic<int> studio_intensity;  // the Studio look's intensity percent (0..100); -1: no change
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change
@@ -167,6 +169,7 @@ extern std::mutex dev_data_mutex;
 extern std::vector<std::string> test_states_list;
 extern std::string load_test_state_req;
 extern std::vector<std::string> sandbox_saves_list;  // the story saves (dev/saves/, dev_save.hpp): their labels
+extern std::vector<std::string> studio_look_names_list;  // the Studio looks' names (the looks folder, in scan order), for the phone's menu
 extern int load_sandbox_save_req;                     // -1: none; else the story save to start the dev sandbox on
 extern std::vector<std::string> warp_courses_list;
 extern std::string warp_where_text;

@@ -155,6 +155,9 @@ public:
     void set_cpu_speed(int multiplier) override { pending_cpu_speed_ = multiplier; }
     void set_clock(int hour) override { pending_clock_ = hour; }
     void set_cinema(int bars, int depth_of_field) override;
+    void set_studio_look(std::string common, std::string post, bool needs_depth, float intensity,
+                         bool keep_on_failure) override;
+    std::string studio_look_status() override;
     void set_lighting(bool on) override;
     void set_lighting_indoors(bool indoors) override;
     void set_contact_shadows(int mode) override;
