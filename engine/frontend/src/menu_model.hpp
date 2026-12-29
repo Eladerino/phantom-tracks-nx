@@ -54,6 +54,13 @@ struct MenuState {
     bool rt_light = false;     // Real-time lighting (OpenGL renderer): sun shadows and light from flames/magic
     int contact_shadows = 0;   // Contact shadows / AO (OpenGL renderer): 0 Off, 1 Soft, 2 Strong
     int glow = 0;              // Glow / bloom (OpenGL renderer): 0 Off, 1 Soft, 2 Strong
+    bool grade_on = false;     // The built-in colour grade (cinema_grade.hpp): the six sliders below
+    int grade_exposure = 100;  // Exposure percent: 40..160 (100: neutral)
+    int grade_contrast = 0;    // Contrast: -100..100 (0: neutral)
+    int grade_highlights = 0;  // Highlights: -100..100 (0: neutral)
+    int grade_shadows = 0;     // Shadows: -100..100 (0: neutral)
+    int grade_saturation = 100;  // Saturation percent: 0..200 (100: neutral)
+    int grade_hue = 0;           // Hue shift, degrees: -180..180 (0: neutral)
     int studio_look = 0;       // Studio look (the player's shader grade): 0 Off, 1.. the looks folder's looks
     int studio_intensity = 100;              // Studio look intensity percent: 0..100
     std::vector<std::string> studio_look_names;  // the looks folder's display names (the frontend's scan)
@@ -218,6 +225,8 @@ enum MenuRowId {
     kRowWheelCycle,
     kRowKeyItem0, kRowKeyItemLast = kRowKeyItem0 + kMaxItemKeys - 1,
     kRowStudioLook, kRowStudioIntensity,
+    kRowGrade, kRowGradeExposure, kRowGradeContrast, kRowGradeHighlights, kRowGradeShadows,
+    kRowGradeSaturation, kRowGradeHue,
     kMenuRowCount
 };
 

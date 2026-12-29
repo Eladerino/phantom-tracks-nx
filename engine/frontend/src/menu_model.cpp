@@ -77,6 +77,32 @@ MenuRow choice(int id, const char* key, std::string label, std::vector<std::stri
     return r;
 }
 
+// The grade sliders' choice labels, built from their ranges (menu_model.hpp's grade fields).
+std::vector<std::string> percent_labels(int lo, int hi, int step) {
+    std::vector<std::string> out;
+    for (int v = lo; v <= hi; v += step) out.push_back(std::to_string(v) + "%");
+    return out;
+}
+std::vector<std::string> signed_labels(int lo, int hi, int step) {
+    std::vector<std::string> out;
+    for (int v = lo; v <= hi; v += step) out.push_back(v > 0 ? "+" + std::to_string(v) : std::to_string(v));
+    return out;
+}
+std::vector<std::string> degree_labels(int lo, int hi, int step) {
+    std::vector<std::string> out;
+    for (int v = lo; v <= hi; v += step)
+        out.push_back((v > 0 ? "+" + std::to_string(v) : std::to_string(v)) + "°");
+    return out;
+}
+
+// A grade slider: a choice over its labels, drawn as a slider.
+MenuRow grade_slider(int id, const char* key, std::string label, std::vector<std::string> labels, int chosen,
+                     std::string help) {
+    MenuRow r = choice(id, key, std::move(label), std::move(labels), chosen, std::move(help));
+    r.kind = RowKind::Slider;
+    return r;
+}
+
 // A level in percent, in steps of ten.
 MenuRow slider(int id, const char* key, std::string label, int percent, std::string help) {
     static const std::vector<std::string> kPercentSteps = {"0%",  "10%", "20%", "30%", "40%", "50%",
@@ -643,6 +669,62 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
         out.push_back(std::move(r));
         {
+            // The built-in grade: six sliders over the picture (cinema_grade.hpp), in the spirit of
+            // NX Optimizer's "Grade It Yourself". Every slider at its middle leaves the picture as
+            // it was; the whole grade is off until the row above them is on.
+            r = toggle(kRowGrade, "graphics.grade", "Grade", dof_ok && s.grade_on,
+                       "The built-in colour grade: the six sliders below, laid over the 3D picture "
+                       "after any Studio look and before the blur and the bars. Dialogue text and "
+                       "the HUD stay as they are.");
+            r.section = "GRADE";
+            if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
+            out.push_back(std::move(r));
+            const auto grade_reason = [&](MenuRow& row) {
+                if (!dof_ok) row.reason = "Needs the OpenGL renderer.";
+                else if (!s.grade_on) row.reason = "Turn Grade on first.";
+            };
+            r = grade_slider(kRowGradeExposure, "graphics.grade_exposure", "Exposure",
+                             percent_labels(40, 160, 5),
+                             std::clamp((std::clamp(s.grade_exposure, 40, 160) - 40 + 2) / 5, 0, 24),
+                             "How bright the picture is, overall. 100% is the game's own light.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+            r = grade_slider(kRowGradeContrast, "graphics.grade_contrast", "Contrast",
+                             signed_labels(-100, 100, 10),
+                             std::clamp((std::clamp(s.grade_contrast, -100, 100) + 100 + 5) / 10, 0, 20),
+                             "Darks darker and brights brighter, about the middle. 0 is the game's own.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+            r = grade_slider(kRowGradeHighlights, "graphics.grade_highlights", "Highlights",
+                             signed_labels(-100, 100, 10),
+                             std::clamp((std::clamp(s.grade_highlights, -100, 100) + 100 + 5) / 10, 0, 20),
+                             "The bright end of the picture only: up lifts it, down brings it in. 0 is "
+                             "the game's own.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+            r = grade_slider(kRowGradeShadows, "graphics.grade_shadows", "Shadows",
+                             signed_labels(-100, 100, 10),
+                             std::clamp((std::clamp(s.grade_shadows, -100, 100) + 100 + 5) / 10, 0, 20),
+                             "The dark end of the picture only: up lifts it, down deepens it. 0 is the "
+                             "game's own.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+            r = grade_slider(kRowGradeSaturation, "graphics.grade_saturation", "Saturation",
+                             percent_labels(0, 200, 10),
+                             std::clamp((std::clamp(s.grade_saturation, 0, 200) + 5) / 10, 0, 20),
+                             "How much colour the picture has. 0% is grey, 100% is the game's own, "
+                             "200% is twice as much.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+            r = grade_slider(kRowGradeHue, "graphics.grade_hue", "Hue shift",
+                             degree_labels(-180, 180, 15),
+                             std::clamp((std::clamp(s.grade_hue, -180, 180) + 180 + 7) / 15, 0, 24),
+                             "Turns every colour around the wheel (reds towards green, and so on). "
+                             "0° is the game's own colours.");
+            grade_reason(r);
+            out.push_back(std::move(r));
+        }
+        {
             std::vector<std::string> look_names{"Off"};
             for (const std::string& n : s.studio_look_names) look_names.push_back(n);
             if (s.studio_look_names.empty()) look_names.push_back("None");  // (a placeholder: never choosable, the row says why)
@@ -654,7 +736,6 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
                        "A shader look of your own, from the looks folder in the game's data folder, laid over "
                        "the 3D picture before the blur and the bars. Dialogue text and the HUD stay as they are.",
                        look_on);
-            r.section = "GRADE";
             if (!dof_ok) r.reason = "Needs the OpenGL renderer.";
             else if (s.studio_look_names.empty()) r.reason = "No looks in the looks folder.";
             else if (s.studio_look > 0 && !s.studio_look_reason.empty()) r.reason = s.studio_look_reason;
@@ -1411,6 +1492,34 @@ MenuResult choose_row(int id, int c, MenuState& s) {
         case kRowGlow:
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;
             s.glow = std::clamp(c, 0, 2);
+            break;
+        case kRowGrade:
+            if (c == 1 && (!s.gpu || s.compute)) return MenuResult::None;
+            s.grade_on = c == 1;
+            break;
+        case kRowGradeExposure:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_exposure = std::clamp(40 + c * 5, 40, 160);
+            break;
+        case kRowGradeContrast:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_contrast = std::clamp(c * 10 - 100, -100, 100);
+            break;
+        case kRowGradeHighlights:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_highlights = std::clamp(c * 10 - 100, -100, 100);
+            break;
+        case kRowGradeShadows:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_shadows = std::clamp(c * 10 - 100, -100, 100);
+            break;
+        case kRowGradeSaturation:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_saturation = std::clamp(c * 10, 0, 200);
+            break;
+        case kRowGradeHue:
+            if (!s.grade_on) return MenuResult::None;
+            s.grade_hue = std::clamp(c * 15 - 180, -180, 180);
             break;
         case kRowStudioLook:
             if (c != 0 && (!s.gpu || s.compute)) return MenuResult::None;

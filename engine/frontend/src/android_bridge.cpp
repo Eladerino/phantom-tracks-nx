@@ -353,6 +353,22 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetStudioIntens
     ntr::pad::studio_intensity.store(std::clamp(int(percent), 0, 100));
 }
 
+// The built-in colour grade, set whole (the phone's grade rows each send the full set, so the
+// signed sliders need no no-change encoding of their own).
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetGrade)(JNIEnv*, jclass, jint on,
+                                                                           jint exposure, jint contrast,
+                                                                           jint highlights, jint shadows,
+                                                                           jint saturation, jint hue) {
+    ntr::pad::grade_on.store(on != 0 ? 1 : 0);
+    ntr::pad::grade_exposure.store(std::clamp(int(exposure), 40, 160));
+    ntr::pad::grade_contrast.store(std::clamp(int(contrast), -100, 100));
+    ntr::pad::grade_highlights.store(std::clamp(int(highlights), -100, 100));
+    ntr::pad::grade_shadows.store(std::clamp(int(shadows), -100, 100));
+    ntr::pad::grade_saturation.store(std::clamp(int(saturation), 0, 200));
+    ntr::pad::grade_hue.store(std::clamp(int(hue), -180, 180));
+    ntr::pad::grade_pending.store(1);
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetSailSpeed)(JNIEnv*, jclass, jint speed) {
     ntr::pad::sail_speed.store(std::clamp(int(speed), 0, 2));
 }

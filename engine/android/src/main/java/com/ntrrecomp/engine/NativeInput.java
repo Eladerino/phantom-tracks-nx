@@ -172,6 +172,11 @@ public final class NativeInput {
     public static native void nativeSetGlow(int mode);
     /** The Studio looks' names (the looks folder, in scan order), for the Studio look row. */
     public static native String[] nativeStudioLookNames();
+
+    /** The built-in colour grade, set whole: on/off plus the six sliders (exposure and saturation
+     *  percents, contrast/highlights/shadows -100..100, hue shift in degrees). */
+    public static native void nativeSetGrade(boolean on, int exposure, int contrast, int highlights,
+                                             int shadows, int saturation, int hue);
     /** The Studio look (OpenGL only): 0 Off, 1.. the looks folder's looks, in scan order. */
     public static native void nativeSetStudioLook(int index);
     /** The Studio look's intensity percent (0..100). */

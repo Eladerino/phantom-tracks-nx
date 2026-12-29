@@ -98,6 +98,52 @@ final class ScopedPrefs {
         return Math.max(0, Math.min(10, getStudioIntensity(p) / 10));
     }
 
+    // The built-in colour grade (the GRAPHICS grade rows; cinema_grade.hpp).
+    static boolean getGrade(SharedPreferences p) {
+        return p.getBoolean("grade", false);
+    }
+
+    static int getGradeExposure(SharedPreferences p) {
+        return Math.max(40, Math.min(160, p.getInt("grade_exposure", 100)));
+    }
+
+    static int getGradeContrast(SharedPreferences p) {
+        return Math.max(-100, Math.min(100, p.getInt("grade_contrast", 0)));
+    }
+
+    static int getGradeHighlights(SharedPreferences p) {
+        return Math.max(-100, Math.min(100, p.getInt("grade_highlights", 0)));
+    }
+
+    static int getGradeShadows(SharedPreferences p) {
+        return Math.max(-100, Math.min(100, p.getInt("grade_shadows", 0)));
+    }
+
+    static int getGradeSaturation(SharedPreferences p) {
+        return Math.max(0, Math.min(200, p.getInt("grade_saturation", 100)));
+    }
+
+    static int getGradeHue(SharedPreferences p) {
+        return Math.max(-180, Math.min(180, p.getInt("grade_hue", 0)));
+    }
+
+    // A grade slider's choice index (the menu model's ranges and steps).
+    static int gradeExposureIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(24, (getGradeExposure(p) - 40 + 2) / 5));
+    }
+
+    static int gradeSignedIndex(int v) {
+        return Math.max(0, Math.min(20, (v + 100 + 5) / 10));
+    }
+
+    static int gradeSaturationIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(20, (getGradeSaturation(p) + 5) / 10));
+    }
+
+    static int gradeHueIndex(SharedPreferences p) {
+        return Math.max(0, Math.min(24, (getGradeHue(p) + 180 + 7) / 15));
+    }
+
     static int getPromptStyle(SharedPreferences p) {
         return Math.max(0, Math.min(PROMPT_STYLE_NAMES.length - 1, p.getInt("prompt_style", 0)));
     }

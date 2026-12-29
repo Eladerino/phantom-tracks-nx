@@ -45,6 +45,14 @@ extern std::atomic<int> contact_shadows;   // contact shadows (0 off, 1 soft, 2 
 extern std::atomic<int> glow;              // glow / bloom (0 off, 1 soft, 2 strong); -1: no change
 extern std::atomic<int> studio_look;       // the Studio look (0 off, 1.. the looks folder's looks, in scan order); -1: no change
 extern std::atomic<int> studio_intensity;  // the Studio look's intensity percent (0..100); -1: no change
+extern std::atomic<int> grade_pending;     // the phone set the whole grade (the seven values below); 0: no change
+extern std::atomic<int> grade_on;          // the built-in colour grade: 0 off, 1 on (read when grade_pending is)
+extern std::atomic<int> grade_exposure;    // exposure percent (40..160)
+extern std::atomic<int> grade_contrast;    // contrast (-100..100)
+extern std::atomic<int> grade_highlights;  // highlights (-100..100)
+extern std::atomic<int> grade_shadows;     // shadows (-100..100)
+extern std::atomic<int> grade_saturation;  // saturation percent (0..200)
+extern std::atomic<int> grade_hue;         // hue shift, degrees (-180..180)
 extern std::atomic<int> fixes;             // the 3D fixes asked for (bits: 1 fewer seams, 2 stable textures); -1: no change
 extern std::atomic<int> wide_mode;         // widescreen asked for (0 off, 1 16:9, 2 21:9, 3 16:10); -1: no change
 extern std::atomic<int> hd_text;           // HD vector dialogue text (0 off, 1 on); -1: no change

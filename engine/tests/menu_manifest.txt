@@ -32,6 +32,13 @@ ph GRAPHICS main graphics.smooth_cuts choice Camera cuts
 ph GRAPHICS main graphics.wide choice Widescreen
 ph GRAPHICS main graphics.cinema_bars choice Cinema bars
 ph GRAPHICS main graphics.cinema_dof choice Depth of field
+ph GRAPHICS main graphics.grade toggle Grade
+ph GRAPHICS main graphics.grade_exposure slider Exposure
+ph GRAPHICS main graphics.grade_contrast slider Contrast
+ph GRAPHICS main graphics.grade_highlights slider Highlights
+ph GRAPHICS main graphics.grade_shadows slider Shadows
+ph GRAPHICS main graphics.grade_saturation slider Saturation
+ph GRAPHICS main graphics.grade_hue slider Hue shift
 ph GRAPHICS main graphics.studio_look choice Studio look
 ph GRAPHICS main graphics.studio_intensity choice Intensity
 ph GRAPHICS main graphics.rt_light toggle Real-time lighting
@@ -171,6 +178,13 @@ st GRAPHICS main graphics.smooth_cuts choice Camera cuts
 st GRAPHICS main graphics.wide choice Widescreen
 st GRAPHICS main graphics.cinema_bars choice Cinema bars
 st GRAPHICS main graphics.cinema_dof choice Depth of field
+st GRAPHICS main graphics.grade toggle Grade
+st GRAPHICS main graphics.grade_exposure slider Exposure
+st GRAPHICS main graphics.grade_contrast slider Contrast
+st GRAPHICS main graphics.grade_highlights slider Highlights
+st GRAPHICS main graphics.grade_shadows slider Shadows
+st GRAPHICS main graphics.grade_saturation slider Saturation
+st GRAPHICS main graphics.grade_hue slider Hue shift
 st GRAPHICS main graphics.studio_look choice Studio look
 st GRAPHICS main graphics.studio_intensity choice Intensity
 st GRAPHICS main graphics.rt_light toggle Real-time lighting

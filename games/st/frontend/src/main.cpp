@@ -449,6 +449,13 @@ struct Settings {
     int contact_shadows = 0;  // contact shadows / AO (0 Off, 1 Soft, 2 Strong)
     int glow = 0;             // glow / bloom (0 Off, 1 Soft, 2 Strong)
     std::string studio_look;  // the Studio look chosen (a looks folder id; "" : off)
+    bool grade = false;          // the built-in colour grade (Runtime::set_grade; cinema_grade.hpp)
+    int grade_exposure = 100;    // exposure percent (40..160; 100: neutral)
+    int grade_contrast = 0;      // contrast (-100..100; 0: neutral)
+    int grade_highlights = 0;    // highlights (-100..100; 0: neutral)
+    int grade_shadows = 0;       // shadows (-100..100; 0: neutral)
+    int grade_saturation = 100;  // saturation percent (0..200; 100: neutral)
+    int grade_hue = 0;           // hue shift, degrees (-180..180; 0: neutral)
     int studio_intensity = -1;  // its intensity percent (0..100; -1: the look's own default)
     std::vector<ntr::StudioLook> studio_looks;  // the looks folder's looks, as last scanned (not kept)
     int screen_filter = 0;     // post-processing screen filter (ScreenFilter, screen_filter.hpp)
@@ -530,6 +537,20 @@ Settings load_settings(const fs::path& p) {
             if (ntr::studio_look_id_ok(v)) s.studio_look = v;
         } else if (k == "studio_intensity") {
             s.studio_intensity = std::clamp(std::atoi(v.c_str()), 0, 100);
+        } else if (k == "grade") {
+            s.grade = std::atoi(v.c_str()) != 0;
+        } else if (k == "grade_exposure") {
+            s.grade_exposure = std::clamp(std::atoi(v.c_str()), 40, 160);
+        } else if (k == "grade_contrast") {
+            s.grade_contrast = std::clamp(std::atoi(v.c_str()), -100, 100);
+        } else if (k == "grade_highlights") {
+            s.grade_highlights = std::clamp(std::atoi(v.c_str()), -100, 100);
+        } else if (k == "grade_shadows") {
+            s.grade_shadows = std::clamp(std::atoi(v.c_str()), -100, 100);
+        } else if (k == "grade_saturation") {
+            s.grade_saturation = std::clamp(std::atoi(v.c_str()), 0, 200);
+        } else if (k == "grade_hue") {
+            s.grade_hue = std::clamp(std::atoi(v.c_str()), -180, 180);
         } else if (k == "cinema_dof") {
             s.cinema_dof = std::clamp(std::atoi(v.c_str()), 0, 2);
         } else if (k == "screen_filter") {
@@ -662,6 +683,13 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "rt_light=" << (s.rt_light ? 1 : 0) << "\n";
     f << "contact_shadows=" << std::clamp(s.contact_shadows, 0, 2) << "\n";
     f << "glow=" << std::clamp(s.glow, 0, 2) << "\n";
+    f << "grade=" << (s.grade ? 1 : 0) << "\n";
+    f << "grade_exposure=" << std::clamp(s.grade_exposure, 40, 160) << "\n";
+    f << "grade_contrast=" << std::clamp(s.grade_contrast, -100, 100) << "\n";
+    f << "grade_highlights=" << std::clamp(s.grade_highlights, -100, 100) << "\n";
+    f << "grade_shadows=" << std::clamp(s.grade_shadows, -100, 100) << "\n";
+    f << "grade_saturation=" << std::clamp(s.grade_saturation, 0, 200) << "\n";
+    f << "grade_hue=" << std::clamp(s.grade_hue, -180, 180) << "\n";
     f << "studio_look=" << s.studio_look << "\n";
     if (s.studio_intensity >= 0) f << "studio_intensity=" << s.studio_intensity << "\n";
     f << "screen_filter=" << s.screen_filter << "\n";
@@ -3494,6 +3522,18 @@ private:
                         rt_->set_studio_look("", "", false, 1.0f, false);
                 }
             }
+            {
+                // The built-in grade: resent when it is turned on or off, or a slider moves.
+                const bool gon = view.gpu && !view.compute && view.grade;
+                const std::array<float, 6> gp = {view.grade_exposure / 100.0f, view.grade_contrast / 100.0f,
+                                                 view.grade_highlights / 100.0f, view.grade_shadows / 100.0f,
+                                                 view.grade_saturation / 100.0f, float(view.grade_hue)};
+                if (gon != grade_sent_on_ || (gon && gp != grade_sent_)) {
+                    grade_sent_on_ = gon;
+                    grade_sent_ = gp;
+                    rt_->set_grade(gon, gp[0], gp[1], gp[2], gp[3], gp[4], gp[5]);
+                }
+            }
             const bool muted = view.mute_background && !s_.has_focus.load(std::memory_order_relaxed);
             const std::array<int, 4> levels{muted ? 0 : view.master_volume, view.music_volume, view.sfx_volume,
                                             view.beep_volume};
@@ -4151,6 +4191,13 @@ private:
             ms.rt_light = view.rt_light;
             ms.contact_shadows = view.contact_shadows;
             ms.glow = view.glow;
+            ms.grade_on = view.grade;
+            ms.grade_exposure = view.grade_exposure;
+            ms.grade_contrast = view.grade_contrast;
+            ms.grade_highlights = view.grade_highlights;
+            ms.grade_shadows = view.grade_shadows;
+            ms.grade_saturation = view.grade_saturation;
+            ms.grade_hue = view.grade_hue;
             ms.studio_look = 0;
             ms.studio_look_names.clear();
             for (const auto& l : view.studio_looks) {
@@ -4371,6 +4418,8 @@ private:
     double display_hz_ = 0;  // 3D at the display's rate: 120, 144, 165 or 240 pictures a second (0: off, or 60)
     std::array<int, 2> cinema_sent_{0, 0};
     std::string studio_sent_, studio_sent_id_;  // the Studio look last sent to the runtime, and its id
+    bool grade_sent_on_ = false;                // the built-in grade last sent to the runtime, and its sliders
+    std::array<float, 6> grade_sent_{1.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f};
     bool light_sent_ = false;
     int ao_sent_ = 0;
     int glow_sent_ = 0;
@@ -6272,6 +6321,13 @@ int main(int argc, char** argv) {
         ms.contact_shadows = settings.contact_shadows;
         ms.glow = settings.glow;
         rescan_studio_looks(settings, data_dir);  // (the folder, rescanned as the menu opens)
+        ms.grade_on = settings.grade;
+        ms.grade_exposure = settings.grade_exposure;
+        ms.grade_contrast = settings.grade_contrast;
+        ms.grade_highlights = settings.grade_highlights;
+        ms.grade_shadows = settings.grade_shadows;
+        ms.grade_saturation = settings.grade_saturation;
+        ms.grade_hue = settings.grade_hue;
         ms.studio_look = 0;
         ms.studio_look_names.clear();
         for (const auto& l : settings.studio_looks) {
@@ -6432,6 +6488,13 @@ int main(int argc, char** argv) {
         settings.rt_light = ms.rt_light;
         settings.contact_shadows = ms.contact_shadows;
         settings.glow = ms.glow;
+        settings.grade = ms.grade_on;
+        settings.grade_exposure = std::clamp(ms.grade_exposure, 40, 160);
+        settings.grade_contrast = std::clamp(ms.grade_contrast, -100, 100);
+        settings.grade_highlights = std::clamp(ms.grade_highlights, -100, 100);
+        settings.grade_shadows = std::clamp(ms.grade_shadows, -100, 100);
+        settings.grade_saturation = std::clamp(ms.grade_saturation, 0, 200);
+        settings.grade_hue = std::clamp(ms.grade_hue, -180, 180);
         {
             const std::string id = ms.studio_look > 0 && ms.studio_look <= int(settings.studio_looks.size())
                                        ? settings.studio_looks[size_t(ms.studio_look - 1)].id
@@ -7905,6 +7968,16 @@ int main(int argc, char** argv) {
         }
         if (const int want = ntr::pad::studio_intensity.exchange(-1); want >= 0 && want != settings.studio_intensity)
             settings.studio_intensity = std::clamp(want, 0, 100), changed = true;
+        if (ntr::pad::grade_pending.exchange(0)) {  // (the phone set the whole grade at once)
+            settings.grade = ntr::pad::grade_on.load() != 0;
+            settings.grade_exposure = ntr::pad::grade_exposure.load();
+            settings.grade_contrast = ntr::pad::grade_contrast.load();
+            settings.grade_highlights = ntr::pad::grade_highlights.load();
+            settings.grade_shadows = ntr::pad::grade_shadows.load();
+            settings.grade_saturation = ntr::pad::grade_saturation.load();
+            settings.grade_hue = ntr::pad::grade_hue.load();
+            changed = true;
+        }
         if (const int want = ntr::pad::frame_rate.exchange(-1); want >= 0 && want <= 5) {
             ntr::pad::interpolate.exchange(-1);
             if (want != settings.frame_rate || (want > 0) != settings.interp) {

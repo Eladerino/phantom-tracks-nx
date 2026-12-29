@@ -210,7 +210,30 @@ final class MenuRows {
         add("graphics.glow", GRAPHICS, MAIN, "", "Glow", CHOICE,
                 "Soft bloom around flames, lava, lamps, warp pads, bright windows and the sun on the sea.",
                 false, BOTH_GAMES, "");
-        add("graphics.studio_look", GRAPHICS, MAIN, "GRADE", "Studio look", CHOICE,
+        add("graphics.grade", GRAPHICS, MAIN, "GRADE", "Grade", TOGGLE,
+                "The built-in colour grade: the six sliders below, laid over the 3D picture after any "
+                        + "Studio look and before the blur and the bars. Dialogue text and the HUD stay as they are.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_exposure", GRAPHICS, MAIN, "", "Exposure", SLIDER,
+                "How bright the picture is, overall. 100% is the game's own light.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_contrast", GRAPHICS, MAIN, "", "Contrast", SLIDER,
+                "Darks darker and brights brighter, about the middle. 0 is the game's own.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_highlights", GRAPHICS, MAIN, "", "Highlights", SLIDER,
+                "The bright end of the picture only: up lifts it, down brings it in. 0 is the game's own.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_shadows", GRAPHICS, MAIN, "", "Shadows", SLIDER,
+                "The dark end of the picture only: up lifts it, down deepens it. 0 is the game's own.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_saturation", GRAPHICS, MAIN, "", "Saturation", SLIDER,
+                "How much colour the picture has. 0% is grey, 100% is the game's own, 200% is twice as much.",
+                false, BOTH_GAMES, "");
+        add("graphics.grade_hue", GRAPHICS, MAIN, "", "Hue shift", SLIDER,
+                "Turns every colour around the wheel (reds towards green, and so on). 0° is the game's "
+                        + "own colours.",
+                false, BOTH_GAMES, "");
+        add("graphics.studio_look", GRAPHICS, MAIN, "", "Studio look", CHOICE,
                 "A player-made colour grade on the finished 3D picture, from the looks folder in the game's data. "
                         + "Dialogue text and the HUD stay as the game draws them.",
                 false, BOTH_GAMES, "");

@@ -1368,6 +1368,90 @@ final class GameMenu {
                     NativeInput.nativeSetGlow(i);
                 });
         if (!opengl) glowItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.glow").help);
+        final Runnable sendGrade = () -> NativeInput.nativeSetGrade(ScopedPrefs.getGrade(prefs),
+                ScopedPrefs.getGradeExposure(prefs), ScopedPrefs.getGradeContrast(prefs),
+                ScopedPrefs.getGradeHighlights(prefs), ScopedPrefs.getGradeShadows(prefs),
+                ScopedPrefs.getGradeSaturation(prefs), ScopedPrefs.getGradeHue(prefs));
+        final boolean gradeOn = ScopedPrefs.getGrade(prefs);
+        final Item gradeItem = toggleRow(list, "graphics.grade", null, opengl && gradeOn, on -> {
+            prefs.edit().putBoolean("grade", on).apply();
+            sendGrade.run();
+        });
+        if (!opengl) gradeItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade").help);
+        final String[] exposureNames = new String[25];
+        for (int i = 0; i < exposureNames.length; i++) exposureNames[i] = (40 + i * 5) + "%";
+        final String[] signedNames = new String[21];
+        for (int i = 0; i < signedNames.length; i++) {
+            final int v = i * 10 - 100;
+            signedNames[i] = v > 0 ? "+" + v : "" + v;
+        }
+        final String[] saturationNames = new String[21];
+        for (int i = 0; i < saturationNames.length; i++) saturationNames[i] = (i * 10) + "%";
+        final String[] hueNames = new String[25];
+        for (int i = 0; i < hueNames.length; i++) {
+            final int v = i * 15 - 180;
+            hueNames[i] = (v > 0 ? "+" + v : "" + v) + "°";
+        }
+        final Item exposureItem = choiceRow(list, "graphics.grade_exposure", null, exposureNames,
+                opengl ? ScopedPrefs.gradeExposureIndex(prefs) : 20, null, i -> {
+                    prefs.edit().putInt("grade_exposure", 40 + i * 5).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            exposureItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_exposure").help);
+        } else if (!gradeOn) {
+            exposureItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_exposure").help);
+        }
+        final Item contrastItem = choiceRow(list, "graphics.grade_contrast", null, signedNames,
+                opengl ? ScopedPrefs.gradeSignedIndex(ScopedPrefs.getGradeContrast(prefs)) : 10, null, i -> {
+                    prefs.edit().putInt("grade_contrast", i * 10 - 100).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            contrastItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_contrast").help);
+        } else if (!gradeOn) {
+            contrastItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_contrast").help);
+        }
+        final Item highlightsItem = choiceRow(list, "graphics.grade_highlights", null, signedNames,
+                opengl ? ScopedPrefs.gradeSignedIndex(ScopedPrefs.getGradeHighlights(prefs)) : 10, null, i -> {
+                    prefs.edit().putInt("grade_highlights", i * 10 - 100).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            highlightsItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_highlights").help);
+        } else if (!gradeOn) {
+            highlightsItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_highlights").help);
+        }
+        final Item shadowsItem = choiceRow(list, "graphics.grade_shadows", null, signedNames,
+                opengl ? ScopedPrefs.gradeSignedIndex(ScopedPrefs.getGradeShadows(prefs)) : 10, null, i -> {
+                    prefs.edit().putInt("grade_shadows", i * 10 - 100).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            shadowsItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_shadows").help);
+        } else if (!gradeOn) {
+            shadowsItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_shadows").help);
+        }
+        final Item saturationItem = choiceRow(list, "graphics.grade_saturation", null, saturationNames,
+                opengl ? ScopedPrefs.gradeSaturationIndex(prefs) : 10, null, i -> {
+                    prefs.edit().putInt("grade_saturation", i * 10).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            saturationItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_saturation").help);
+        } else if (!gradeOn) {
+            saturationItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_saturation").help);
+        }
+        final Item hueItem = choiceRow(list, "graphics.grade_hue", null, hueNames,
+                opengl ? ScopedPrefs.gradeHueIndex(prefs) : 12, null, i -> {
+                    prefs.edit().putInt("grade_hue", i * 15 - 180).apply();
+                    sendGrade.run();
+                });
+        if (!opengl) {
+            hueItem.disable("Needs the OpenGL renderer. " + MenuRows.get("graphics.grade_hue").help);
+        } else if (!gradeOn) {
+            hueItem.disable("Turn Grade on first. " + MenuRows.get("graphics.grade_hue").help);
+        }
         final String[] lookNames = NativeInput.nativeStudioLookNames();
         final String[] studioNames = new String[lookNames.length + 1];
         studioNames[0] = "Off";
