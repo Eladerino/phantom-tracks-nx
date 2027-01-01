@@ -28,6 +28,8 @@ struct MenuPictures {
     RomPicture bubble;                       // the game's speech bubble, the action prompt's box (action_prompt.hpp)
     RomPicture rupee;                        // the green rupee beside a price (Phantom Hourglass's shop, single_draw.hpp;
                                              // empty for Spirit Tracks, which has no Single shop page yet)
+    std::array<RomPicture, kArtSlots> full;  // each slot's picture before it was halved to fit, its outline as thick
+                                             // (as it is where it was not): HD pictures begin from it (hd_pictures.hpp)
 };
 
 // The menu's pictures for `game` from its ROM (the whole .nds file).
@@ -36,7 +38,12 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game);
 // The phone: the game keeps its pictures here as it starts, and the phone's menu (GameMenu.java) asks for them through
 // android_bridge.cpp (nativeMenuPicture). Empty until then.
 void publish_menu_pictures(const MenuPictures& pictures);
+// The sharper ones instead of them (the HD pictures setting; an empty one: the DS's own). None: all the DS's own again.
+void publish_hd_menu_pictures(std::array<RomPicture, kArtSlots> slots);
+// The picture to draw in `slot`: the sharper one when there is one.
 RomPicture published_menu_picture(int slot);
+// Which pictures those are: another number when they changed, odd when they are to be drawn smooth (sharper ones).
+int published_menu_pictures_state();
 
 namespace rom_art {
 
@@ -55,6 +62,8 @@ std::vector<NarcFile> narc(std::span<const uint8_t> data);
 RomPicture cell(const std::vector<NarcFile>& files, const std::string& stem, int cell, uint32_t pieces = 0);
 // Half the size, each pixel the average of four (a pixel shown where two or more of the four are).
 RomPicture half_size(const RomPicture& p);
+// An odd width or height made even with a clear column or row at the end: half_size()'s picture is then exactly half.
+RomPicture evened(const RomPicture& p);
 // A one pixel outline of `argb` around what is drawn (a pixel wider each side).
 RomPicture outlined(const RomPicture& p, uint32_t argb);
 

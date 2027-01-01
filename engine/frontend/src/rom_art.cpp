@@ -471,6 +471,17 @@ RomPicture half_size(const RomPicture& p) {
     return out;
 }
 
+RomPicture evened(const RomPicture& p) {
+    if (p.empty() || (p.w % 2 == 0 && p.h % 2 == 0)) return p;
+    RomPicture out;
+    out.w = p.w + p.w % 2, out.h = p.h + p.h % 2;
+    out.argb.assign(size_t(out.w) * size_t(out.h), 0);
+    for (int y = 0; y < p.h; y++)
+        std::copy_n(p.argb.begin() + std::ptrdiff_t(size_t(y) * size_t(p.w)), p.w,
+                    out.argb.begin() + std::ptrdiff_t(size_t(y) * size_t(out.w)));
+    return out;
+}
+
 RomPicture outlined(const RomPicture& p, uint32_t argb) {
     RomPicture out;
     if (p.empty()) return out;
@@ -547,8 +558,13 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
         }
         RomPicture p = rom_art::cell(files, r.stem, r.cell, r.pieces);
         if (p.empty()) continue;
+        RomPicture full = r.half ? rom_art::evened(p) : p;
         if (r.half) p = rom_art::half_size(p);
-        if (r.outline) p = rom_art::outlined(p, kInk);
+        if (r.outline) {
+            p = rom_art::outlined(p, kInk);
+            for (int i = 0; i < (r.half ? 2 : 1); i++) full = rom_art::outlined(full, kInk);
+        }
+        out.full[size_t(r.slot)] = std::move(full);
         out.slot[size_t(r.slot)] = std::move(p);
         found++;
     }
@@ -568,16 +584,34 @@ MenuPictures menu_pictures(std::span<const uint8_t> rom, MenuGame game) {
 namespace {
 std::mutex g_published_mutex;
 MenuPictures g_published;
+std::array<RomPicture, kArtSlots> g_published_hd;
+int g_published_state = 0;
 }  // namespace
 
 void publish_menu_pictures(const MenuPictures& pictures) {
     std::lock_guard<std::mutex> lock(g_published_mutex);
     g_published = pictures;
+    g_published_hd = {};
+    g_published_state = (g_published_state / 2 + 1) * 2;
+}
+
+void publish_hd_menu_pictures(std::array<RomPicture, kArtSlots> slots) {
+    bool any = false;
+    for (const RomPicture& p : slots) any = any || !p.empty();
+    std::lock_guard<std::mutex> lock(g_published_mutex);
+    g_published_hd = std::move(slots);
+    g_published_state = (g_published_state / 2 + 1) * 2 + (any ? 1 : 0);
+}
+
+int published_menu_pictures_state() {
+    std::lock_guard<std::mutex> lock(g_published_mutex);
+    return g_published_state;
 }
 
 RomPicture published_menu_picture(int slot) {
     std::lock_guard<std::mutex> lock(g_published_mutex);
     if (slot < 0 || slot >= int(g_published.slot.size())) return {};
+    if (!g_published_hd[size_t(slot)].empty()) return g_published_hd[size_t(slot)];
     return g_published.slot[size_t(slot)];
 }
 

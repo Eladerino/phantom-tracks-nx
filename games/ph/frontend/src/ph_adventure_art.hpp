@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "hd_pictures.hpp"
+
 namespace ph::adventure {
 
 // The pieces, by id.
@@ -42,6 +44,9 @@ enum Scheme : int { kInk, kGold, kCream, kNavy, kDim, kSchemes };
 
 constexpr int kAtlasSlot = 9;  // (GlPresenter's UI images: the menu's 0-5, the bubble 6, the trophies 7, the rupee 8)
 
+// A piece's name in the player's hd-ui folder (docs/HD-PICTURES.md), or "".
+std::string piece_name(int id);
+
 class Art {
 public:
     // From the ROM (the whole .nds file). Plain work, any thread.
@@ -59,6 +64,10 @@ public:
     // it could not be made (the 1x atlas is drawn instead).
     int hd_scale() const { return hd_k_; }
     const std::vector<uint32_t>& hd_pixels() const { return hd_px_; }
+    // Its pieces, for the HD pictures setting (hd_pictures.hpp) to make that larger atlas another way, on any thread
+    // once build() is done; use_hd() then draws from it (the drawing thread; the presenter's copy has to be sent again).
+    ntr::hd::Atlas atlas() const;
+    void use_hd(std::vector<uint32_t>&& px);
 
     struct Piece {
         int x = 0, y = 0, w = 0, h = 0;
@@ -80,7 +89,6 @@ private:
     std::vector<uint32_t> px_;
     int hd_k_ = 0;
     std::vector<uint32_t> hd_px_;
-    void enlarge(int k);
     std::vector<Piece> pieces_;
     std::vector<Glyph> glyphs_;  // scheme * 96 + (c - 32)
     int font_h_ = 16;

@@ -72,22 +72,24 @@ inline std::string label_key(bool button_actions, const std::string& key) {
 // The game's speech bubble `art` made `w` x `h` (its own pixels; the pointer's kTip rows are under that), its pointer's
 // tip at column `tip`: the corners as they are, the edges and the middle repeated. Both games draw it alike: 32 wide,
 // round corners, the pointer under the middle, its sides going up through the lower edge. Empty when `art` is not that.
+// `k`: the art is that many times larger (the HD pictures setting, hd_pictures.hpp), and so is the bubble made.
 constexpr int kTip = 6, kCorner = 5, kArtTip = 16;
-inline RomPicture bubble(const RomPicture& art, int w, int h, int tip) {
+inline RomPicture bubble(const RomPicture& art, int w, int h, int tip, int k = 1) {
     RomPicture out;
-    const int body = art.h - kTip;
-    if (art.w != 32 || body < 2 * kCorner + 2 || w < 4 * kCorner || h < 2 * kCorner) return out;
+    if (k < 1 || art.w != 32 * k || art.h % k) return out;
+    const int body = art.h / k - kTip, aw = art.w / k;
+    if (body < 2 * kCorner + 2 || w < 4 * kCorner || h < 2 * kCorner) return out;
     tip = std::clamp(tip, 2 * kCorner - 1, w - 2 * kCorner);
-    out.w = w, out.h = h + kTip;
+    out.w = w * k, out.h = (h + kTip) * k;
     out.argb.assign(size_t(out.w) * size_t(out.h), 0);
-    const auto from = [&](int x, int y) { return art.argb[size_t(y) * size_t(art.w) + size_t(x)]; };
-    for (int y = 0; y < out.h; y++) {
-        const int sy = y < kCorner ? y : y >= h - kCorner ? y - h + body : kCorner;
-        for (int x = 0; x < w; x++) {
-            const int sx = x < kCorner ? x : x >= w - kCorner ? x - w + art.w : kCorner + 2;
-            uint32_t c = y < h ? from(sx, sy) : 0;
-            if (y >= h - 2 && std::abs(x - tip) <= 4) c = from(x - tip + kArtTip, sy);
-            out.argb[size_t(y) * size_t(w) + size_t(x)] = c;
+    for (int Y = 0; Y < out.h; Y++) {
+        const int y = Y / k, sy = y < kCorner ? y : y >= h - kCorner ? y - h + body : kCorner;
+        for (int X = 0; X < out.w; X++) {
+            const int x = X / k, sx = x < kCorner ? x : x >= w - kCorner ? x - w + aw : kCorner + 2;
+            const auto from = [&](int ax) { return art.argb[size_t(sy * k + Y % k) * size_t(art.w) + size_t(ax * k + X % k)]; };
+            uint32_t c = y < h ? from(sx) : 0;
+            if (y >= h - 2 && std::abs(x - tip) <= 4) c = from(x - tip + kArtTip);
+            out.argb[size_t(Y) * size_t(out.w) + size_t(X)] = c;
         }
     }
     return out;
@@ -105,10 +107,11 @@ constexpr int kBubbleSlot = 6;  // (the presenter's UI image: MenuArt's slots ar
 // The label drawn above (x, y), the target's point on the touch screen (DS pixels; with a wide picture x runs from
 // -extra to 256 + extra), on `bottom` (the touch screen's rectangle in the window), `ui` the window's scale. Kept inside
 // the rectangle. `key`: label_key()'s. `style`: a Style. `art`: the game's speech bubble, `made` its last size. `G`: the
-// presenter (gl_present.hpp); `R`: its rectangle.
+// presenter (gl_present.hpp); `R`: its rectangle. `hd`: the bubble a whole number of times larger, drawn smooth in the
+// same place (the HD pictures setting; empty: `art`). Another `hd`: give `made` as new.
 template <class G, class R>
 void draw_label(G& gl, const R& bottom, int extra, float ui, float x, float y, const std::string& key,
-                const std::string& verb, int style, const RomPicture& art, Bubble& made) {
+                const std::string& verb, int style, const RomPicture& art, Bubble& made, const RomPicture& hd = {}) {
     const float px = bottom.w / (256.0f + 2.0f * float(extra)), py = bottom.h / 192.0f;
     const float X = bottom.x + (x + float(extra)) * px, Y = bottom.y + y * py;
     if (style == kGameBubble && bubble(art, 4 * kCorner, 14, 2 * kCorner).empty()) style = kSmoothBubble;
@@ -131,8 +134,11 @@ void draw_label(G& gl, const R& bottom, int extra, float ui, float x, float y, c
         if (style == kGameBubble) {
             const int at = std::clamp(int((X - bx) / dot), 2 * kCorner - 1, cols - 2 * kCorner);
             if (made.w != cols || made.h != rows || made.tip != at || !gl.has_ui_image(kBubbleSlot)) {
-                const RomPicture p = bubble(art, cols, rows, at);
-                gl.set_ui_image(kBubbleSlot, p.w, p.h, p.argb.data());
+                RomPicture p;
+                if (!hd.empty()) p = bubble(hd, cols, rows, at, hd.w / std::max(1, art.w));
+                const bool smooth = !p.empty();
+                if (!smooth) p = bubble(art, cols, rows, at);
+                gl.set_ui_image(kBubbleSlot, p.w, p.h, p.argb.data(), smooth);
                 made = {cols, rows, at};
             }
             gl.ui_image(kBubbleSlot, {bx, by, w, h + tip});
