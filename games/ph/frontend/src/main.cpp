@@ -1333,9 +1333,9 @@ struct Shared {
     // the game thread uploads them.
     ntr::MenuPictures menu_pictures;
     ph::adventure::Art adventure_art;  // the adventure menu's pieces of the game's menus (ph_adventure_draw.hpp)
+    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
-    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
     std::string rom_name;      // ("USA (AZEE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -5718,8 +5718,8 @@ private:
     ntr::Background<ntr::TrophyIcons> icons_read_;
     int toast_icon_cols_ = 0, toast_icon_rows_ = 0;
     std::vector<int> toast_icon_cell_;
+    bool menu_art_ready_ = false;  // the menu's pictures given to gl_ (the phone's menu takes its own: unused there)
 #ifndef __ANDROID__
-    bool menu_art_ready_ = false;  // the menu's pictures given to gl_
     ntr::MenuArt menu_art_;
     static_assert(kTrophyIconsSlot == ntr::MenuArt::kArtTrophyIcons, "the menu and the banner share one picture");
     int latest_slot_ = 0;          // the slot saved last (with times_)

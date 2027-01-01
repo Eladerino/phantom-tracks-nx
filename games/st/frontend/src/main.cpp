@@ -1296,10 +1296,10 @@ struct Shared {
     // the game thread uploads them.
     ntr::MenuPictures menu_pictures;
     st::showcase::Art adventure_art;  // the adventure menu's pieces of the game's menus (st_showcase_art.hpp)
+    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
     int menu_flute_song = 0;   // (its "Play a song" row: the song chosen)
-    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
     std::string rom_name;      // ("USA (BKIE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -5185,8 +5185,8 @@ private:
     bool dual_3d_ = false;        // and whether the game is drawing its 3D on both screens
     ntr::TwoPictures two_pictures_;
     ntr::AutoSettle auto_settle_;
+    bool menu_art_ready_ = false;  // the menu's pictures given to gl_ (the phone's menu takes its own: unused there)
 #ifndef __ANDROID__
-    bool menu_art_ready_ = false;  // the menu's pictures given to gl_
     ntr::MenuArt menu_art_;
     int latest_slot_ = 0;          // the slot saved last (with times_)
     ntr::MenuMotion menu_motion_;  // what moves in the menu, from frame to frame
