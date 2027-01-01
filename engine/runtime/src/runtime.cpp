@@ -2027,6 +2027,7 @@ void RuntimeImpl::apply_video(VideoSettings s) {
     melonDS::FfccHudEdges = s.hud_edges && s.wide_extra;
     melonDS::FfccHudScale = s.hud_scale;
 #ifndef __SWITCH__  // (FfccHudSides lives in GPU2D_OpenGL.cpp, not built on Switch; the software renderer has no HUD moves)
+    melonDS::FfccHdSprites = s.hd_sprites && s.renderer != Renderer::Software;
     melonDS::FfccHudSides = s.hud_sides && melonDS::FfccHudEdges;
     melonDS::FfccHudProfile = (s.hud_profile.menu_bar_right ? 1 : 0) | (s.hud_profile.hanging_from_top ? 2 : 0) |
                               (s.hud_profile.hearts_top_left ? 4 : 0);

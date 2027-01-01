@@ -319,7 +319,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "void GLRenderer2D::SetScaleFactor(int 
   "void GLRenderer2D::SetScaleFactor(int scale)\n{\n    const int extra = (GPU2D.Num == 0) ? FfccWideExtra : 0; // ffcc patch\n    if (scale == ScaleFactor && ScreenW == (256 + 2 * extra) * scale)\n        return;\n\n    ScaleFactor = scale;\n    ScreenW = (256 + 2 * extra) * scale;\n    LayerConfigDirty = true; // ph patch: its 3D layer's width (uBGConfig[0].Size) is this one's; else only a changed layer writes it again\n")
 # (engine B shares engine A's compositor and sprite programs, so the extra width is set per draw, from this renderer's)
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(SpriteShader);\n\n    glDisable(GL_DEPTH_TEST);\n"
-  "    glUseProgram(SpriteShader);\n    glUniform1i(glGetUniformLocation(SpriteShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n\n    glDisable(GL_DEPTH_TEST);\n")
+  "    glUseProgram(SpriteShader);\n    glUniform1i(glGetUniformLocation(SpriteShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n    glUniform1i(glGetUniformLocation(SpriteShader, \"uHdSprites\"), FfccHdSprites); // ffcc patch\n\n    glDisable(GL_DEPTH_TEST);\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "    glUseProgram(CompositorShader);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n"
   "    glUseProgram(CompositorShader);\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uExtra\"), (ScreenW / ScaleFactor - 256) / 2); // ffcc patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeil\"), GPU2D.Num == 0 && FfccWideExtra && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uVeilEven\"), GPU2D.Num == 0 && FfccVeilEven && ph_veil); // ph patch\n    glUniform1i(glGetUniformLocation(CompositorShader, \"uWideScene\"), GPU2D.Num == 0 && FfccWideExtra && ffcc_seam_k < 0 && ((ffcc_wide_scene > 0 && ffcc_wide_block == 0) || (FfccIris[0] == 0 && FfccIris[1] == 256 && (GPU2D.DispCnt & (1<<3))))); // ph patch (or a closed circle)\n    glUniform2i(glGetUniformLocation(CompositorShader, \"uIris\"), GPU2D.Num == 0 ? FfccIris[0] : 0, GPU2D.Num == 0 ? FfccIris[1] : 0); // ph patch\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextHud\"), 1, ffcc_text_hud);\n    glUniform4fv(glGetUniformLocation(CompositorShader, \"uTextRect\"), 1, GPU2D.Num == 0 ? ffcc_text_rect : ffcc_text_none);\n\n    glBindBufferBase(GL_UNIFORM_BUFFER, 20, LayerConfigUBO);\n")
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int vtxnum = 0;\n"
@@ -327,7 +327,7 @@ ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "u16* vtxbuf = SpriteVtxData;\n    int 
 # The HUD clusters moved out to the wide picture's edges this frame (engine A), so the frontend can map a touch on one
 # back to the DS pixel the game sees: FfccHudMoved = x0, y0, x1, y1 (DS pixels, before the move), x offset.
 ffcc_patch(gpu2d_gl_src GPU2D_OpenGL.cpp "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\n"
-  "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\nextern int FfccIris[2]; // ph patch\nextern \"C\" int ffcc_seam_k, ffcc_wide_scene, ffcc_wide_block; // ph patch\nstatic bool ph_veil = false; // ph patch: engine A covered by one 64x64 sprite twelve times (pause veil)\nint FfccHudMoved[32][5]; int FfccHudMovedCount = 0; // ph patch\nint FfccHudSides = 0; // ph patch\nint FfccHudProfile = 0; // the game's HUD (gx_hook.hpp: 1 menu bar at the right, 2 hanging clusters, 4 hearts at the top left)\nint FfccHudEdgeMid = 0; // a vehicle's controls at a side edge, mid-height (gx_hook.hpp: the ship's lever)\nint FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n")
+  "extern int FfccWideExtra, FfccHudEdges, FfccHudScale; // ffcc patch\nextern int FfccIris[2]; // ph patch\nextern \"C\" int ffcc_seam_k, ffcc_wide_scene, ffcc_wide_block; // ph patch\nstatic bool ph_veil = false; // ph patch: engine A covered by one 64x64 sprite twelve times (pause veil)\nint FfccHudMoved[32][5]; int FfccHudMovedCount = 0; // ph patch\nint FfccHudSides = 0; // ph patch\nint FfccHudProfile = 0; // the game's HUD (gx_hook.hpp: 1 menu bar at the right, 2 hanging clusters, 4 hearts at the top left)\nint FfccHudEdgeMid = 0; // a vehicle's controls at a side edge, mid-height (gx_hook.hpp: the ship's lever)\nint FfccHdSprites = 0; // ffcc patch: HD pictures (gx_hook.hpp)\nint FfccHudSeen = 1000; // frames since the game's HUD was last on engine A's screen\n")
 # FfccHudSides: in the HUD's bands (the top 56 rows, the bottom 42) a cluster goes to the side of the screen it is on
 # even when it does not touch the edge (the rupee count beside its icon), and the menu bar that slides out at the bottom
 # (as wide as the screen) stays with the Menu button. FfccHudProfile says where the game has things (the runtime's
@@ -1712,6 +1712,23 @@ foreach(field "Size|fSprite0.xy" "OBJMode|fSprite0.z" "Type|fSprite0.w" "PalOffs
   list(GET field 1 to)
   ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "uOAM[fSpriteIndex].${from}" "${to}")
 endforeach()
+# HD pictures (FfccHdSprites): the sprites drawn through ffcc_hd_sprite.glsl. Not a window's shape, nor one the game
+# coarsens (mosaic): those stay as the DS has them.
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_hd_sprite.glsl)
+file(READ ${CMAKE_CURRENT_SOURCE_DIR}/ffcc_hd_sprite.glsl ffcc_hd_sprite_body)
+string(REPLACE "\r\n" "\n" ffcc_hd_sprite_body "${ffcc_hd_sprite_body}")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "void main()\n{\n    vec4 col, flags = vec4(0);\n    vec2 coord = fTexcoord;\n"
+  "uniform bool uHdSprites; // ffcc patch\n\n${ffcc_hd_sprite_body}void main()\n{\n    vec4 col, flags = vec4(0);\n    vec2 coord = fTexcoord;\n    vec2 hd_step = fwidth(fTexcoord); // ffcc patch: the DS pixels a drawn one covers\n")
+ffcc_patch(shader_2DSpriteFS 2DSpriteFS.glsl "        col = GetSpritePixel(fSpriteIndex, coord);\n" [=[
+        if (uHdSprites && fSprite0.z != 2 && fSprite2.y == 0) // ffcc patch
+        {
+            // (a turned sprite's matrix also scales it: 256 is its own size)
+            if (fSprite1.w != -1) hd_step *= length(vec4(fRotscale)) / 362.0;
+            col = HdSpritePixel(fSpriteIndex, coord, fSprite0.xy, max(hd_step.x, hd_step.y));
+        }
+        else
+            col = GetSpritePixel(fSpriteIndex, coord);
+]=])
 ffcc_write_patched(shader_2DSpriteFS ${CMAKE_CURRENT_BINARY_DIR}/melonds_patched/OpenGL_shaders/2DSpriteFS.glsl)
 file(READ ${MS}/OpenGL_shaders/FinalPassFS.glsl shader_FinalPassFS)
 string(REPLACE "\r\n" "\n" shader_FinalPassFS "${shader_FinalPassFS}")

@@ -69,6 +69,8 @@ extern int FfccWideFollowScene;
 extern int FfccStableUV;
 // GPU3D_Texcache.h (OpenGL renderer): the texture filter (ntr::TextureFilter: 0 off, 1 smooth, 2-4 xBR, 5-7 HQx).
 extern int FfccTexFilter;
+// GPU2D_OpenGL.cpp (the OpenGL and compute renderers): the game's sprites drawn sharper (VideoSettings::hd_sprites).
+extern int FfccHdSprites;
 // NDSCart.cpp: cartridge transfers without gaps, at 4 cycles a word.
 extern bool FfccFastCart;
 extern bool FfccCartBatch;
