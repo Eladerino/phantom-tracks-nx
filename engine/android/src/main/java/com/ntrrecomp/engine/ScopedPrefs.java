@@ -18,6 +18,8 @@ final class ScopedPrefs {
     static final String[] FRAME_RATE_NAMES = {"Off", "60", "120", "144", "165", "240"};
     static final String[] FRAME_RATE_ARGS = {"off", "60", "120", "144", "165", "240"};
     static final String[] CINEMA_NAMES = {"Off", "Cutscenes", "Always"};
+    /** HD pictures (hd_pictures.hpp): the menus' pictures from the ROM made sharper. */
+    static final String[] HD_PICTURES_NAMES = {"Off", "xBR", "HQx"};
     static final String[] PROMPT_STYLE_NAMES = {"Game bubble", "Smooth bubble", "Dark bubble", "No box"};
     static final String[] SCREEN_FILTER_NAMES = {"None", "Sharp pixels", "Smooth edges", "CRT", "Scanlines",
             "LCD Grid", "Handheld Color", "LCD + Handheld", "CRT Plus", "Edge Smoothing", "DS Colour"};
@@ -74,6 +76,10 @@ final class ScopedPrefs {
 
     static boolean getRtLight(SharedPreferences p) {
         return p.getBoolean("rt_light", false);
+    }
+
+    static int getHdPictures(SharedPreferences p) {
+        return Math.max(0, Math.min(HD_PICTURES_NAMES.length - 1, p.getInt("hd_pictures", 0)));
     }
 
     static int getPromptStyle(SharedPreferences p) {
@@ -198,6 +204,7 @@ final class ScopedPrefs {
                 putBoolean(ctx, registry, 0, "smooth", false);
                 putInt(ctx, registry, 0, "screen_filter", 0);
                 putInt(ctx, registry, 0, "filter_strength", 100);
+                putInt(ctx, registry, 0, "hd_pictures", 0);
                 putInt(ctx, registry, 0, "fixes", 0);
                 putBoolean(ctx, registry, 0, "wide", false);
                 putInt(ctx, registry, 0, "wide_mode", 1);
@@ -213,6 +220,7 @@ final class ScopedPrefs {
                 e.putBoolean("smooth", sh.getBoolean("smooth", false));
                 e.putInt("screen_filter", getScreenFilter(sh));
                 e.putInt("filter_strength", getFilterStrength(sh));
+                e.putInt("hd_pictures", getHdPictures(sh));
                 e.putInt("fixes", sh.getInt("fixes", 0));
                 e.putBoolean("wide", sh.getBoolean("wide", false));
                 e.putInt("wide_mode", sh.getInt("wide_mode", 1));

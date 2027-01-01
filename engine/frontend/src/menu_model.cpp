@@ -755,6 +755,18 @@ void graphics_rows(const MenuState& s, std::vector<MenuRow>& out) {
         }
         out.push_back(std::move(r));
     }
+#if !defined(__SWITCH__)  // (not tried there yet)
+    r = choice(kRowHdPictures, "graphics.hd_pictures", tr("HD pictures", "Imágenes HD"), {tr("Off", "No"), "xBR", "HQx"},
+               std::clamp(s.hd_pictures, 0, 2),
+               tr("The game's own icons (rail map, items, hearts) and our menus' pictures, sharper, made from your ROM. "
+                  "In the game: GPU renderer, Resolution 2x or more. xBR has firm curves; HQx is softer, in our menus only "
+                  "(the game's icons get xBR).",
+                  "Los iconos del juego (mapa de vías, objetos, corazones) y las imágenes de nuestros menús, más nítidos, "
+                  "hechos desde tu ROM. En el juego: renderizador GPU, Resolución 2x o más. xBR: curvas firmes; HQx: más "
+                  "suave, solo en nuestros menús (los iconos del juego usan xBR)."));
+    r.section = tr("PICTURES", "IMÁGENES");
+    out.push_back(std::move(r));
+#endif
 }
 
 // The Audio tab: everything about sound.
@@ -1544,6 +1556,7 @@ MenuResult choose_row(int id, int c, MenuState& s) {
             s.action_prompt = c == 1;
             break;
         case kRowPromptStyle: s.prompt_style = std::clamp(c, 0, 3); break;
+        case kRowHdPictures: s.hd_pictures = std::clamp(c, 0, 2); break;
         case kRowButtonText: s.button_text = c == 1; break;
         case kRowButtonIcons: s.button_icons = c == 1; break;
         case kRowTwoScreen: {  // (on Switch neither choice changes the saved setting)

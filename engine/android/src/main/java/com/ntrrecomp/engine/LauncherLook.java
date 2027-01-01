@@ -96,6 +96,7 @@ final class LauncherLook {
         void onImportTestState();
         void onImportSavePack();
         void onImportTrophyIcons();
+        void onImportHdPictures();
         void onLaunchTestState(File stateFile);
         void onRefresh();
     }
@@ -968,6 +969,14 @@ final class LauncherLook {
                 ScopedPrefs.putInt(a, registry, settingsScope, "filter_strength", ((fsi + 1) % 11) * 10);
                 host.onRefresh();
             });
+            final int hdPics = ScopedPrefs.getHdPictures(sp), hdKinds = ScopedPrefs.HD_PICTURES_NAMES.length;
+            stepperRow(rows, "HD pictures", ScopedPrefs.HD_PICTURES_NAMES[hdPics], accent, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "hd_pictures", (hdPics + hdKinds - 1) % hdKinds);
+                host.onRefresh();
+            }, () -> {
+                ScopedPrefs.putInt(a, registry, settingsScope, "hd_pictures", (hdPics + 1) % hdKinds);
+                host.onRefresh();
+            });
             final int fixes = Math.max(0, Math.min(3, sp.getInt("fixes", 0)));
             final String[] fixNames = {"Off", "Seams", "Warp", "Both"};
             stepperRow(rows, "3D fixes", fixNames[fixes], accent, () -> {
@@ -1166,6 +1175,7 @@ final class LauncherLook {
             if ("ph".equals(cfg.gameId)) {
                 actionRow(rows, "Trophy icons (.zip)", "Your own trophy-icons folder, zipped. Nothing is downloaded or shipped.", "Import", accent, host::onImportTrophyIcons);
             }
+            actionRow(rows, "HD pictures (.zip)", "Your own PNGs for the menus' pictures, zipped. Nothing is downloaded or shipped.", "Import", accent, host::onImportHdPictures);
             if (music != null && LauncherMusic.available() && music.trackCount(cfg.gameId) > 0) {
                 final int count = music.trackCount(cfg.gameId);
                 final int index = music.trackIndex(cfg.gameId, ux.getString(LauncherUx.musicKey(cfg.gameId), ""));

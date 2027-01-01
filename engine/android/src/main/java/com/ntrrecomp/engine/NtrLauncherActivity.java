@@ -34,7 +34,7 @@ import java.util.Locale;
  */
 public class NtrLauncherActivity extends Activity {
     private static final int PICK_ROM = 1, PICK_SAVE = 2, EXPORT_SAVE = 3, PICK_MODULE = 4, PICK_OLD_ROM = 5,
-            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8, PICK_SAVE_PACK = 9, PICK_TROPHY_ICONS = 10;
+            EXPORT_SUITE_BUNDLE = 6, IMPORT_SUITE_BUNDLE = 7, PICK_TEST_STATE = 8, PICK_SAVE_PACK = 9, PICK_TROPHY_ICONS = 10, PICK_HD_PICTURES = 11;
 
     private static final String MODULE_HELP = "The game is compiled from your ROM on this phone once, so nothing from "
             + "the game is downloaded. It takes a few minutes, once.";
@@ -340,6 +340,7 @@ public class NtrLauncherActivity extends Activity {
             @Override public void onImportTestState() { pick(PICK_TEST_STATE); }
             @Override public void onImportSavePack() { pick(PICK_SAVE_PACK); }
             @Override public void onImportTrophyIcons() { pick(PICK_TROPHY_ICONS); }
+            @Override public void onImportHdPictures() { pick(PICK_HD_PICTURES); }
             @Override public void onLaunchTestState(File stateFile) {
                 launchGame(new Intent(NtrLauncherActivity.this, cfg.gameActivityClass)
                         .putExtra("dev", true)
@@ -484,6 +485,8 @@ public class NtrLauncherActivity extends Activity {
                     message = importSavePack(uri);
                 } else if (request == PICK_TROPHY_ICONS) {
                     message = importTrophyIcons(uri);
+                } else if (request == PICK_HD_PICTURES) {
+                    message = importHdPictures(uri);
                 } else message = exportSave(uri);
             } catch (IOException e) {
                 message = "That did not work: " + e.getMessage();
@@ -852,6 +855,45 @@ public class NtrLauncherActivity extends Activity {
             }
         }
         return "Imported " + ok + " trophy icons (" + locked + " locked), skipped " + skipped + ".";
+    }
+
+    /** The player's own HD pictures (.zip of NAME.png, docs/HD-PICTURES.md) into the game's hd-ui folder, used instead of
+     *  the ones made from the ROM. Nothing shipped or downloaded; the same checks as the trophy icons. */
+    private String importHdPictures(Uri uri) throws IOException {
+        final File dir = new File(gameFiles(), "hd-ui");
+        if (!dir.exists() && !dir.mkdirs()) throw new IOException("cannot create hd-ui");
+        int ok = 0, skipped = 0, entries = 0;
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) throw new IOException("cannot open the .zip");
+            final java.util.zip.ZipInputStream zip = new java.util.zip.ZipInputStream(in);
+            java.util.zip.ZipEntry e;
+            final byte[] buf = new byte[16384];
+            while ((e = zip.getNextEntry()) != null) {
+                if (e.isDirectory()) continue;
+                if (++entries > 400) { skipped++; continue; }
+                final String base = e.getName().replace('\\', '/');
+                final String name = base.substring(base.lastIndexOf('/') + 1).toLowerCase(Locale.US);
+                if (!name.matches("[a-z0-9-]{1,40}\\.png")) { skipped++; continue; }
+                final java.io.ByteArrayOutputStream data = new java.io.ByteArrayOutputStream();
+                int r; boolean tooBig = false;
+                while ((r = zip.read(buf)) > 0) {
+                    if (data.size() + r > 4 * 1024 * 1024) { tooBig = true; break; }
+                    data.write(buf, 0, r);
+                }
+                final byte[] bytes = data.toByteArray();
+                final android.graphics.BitmapFactory.Options o = new android.graphics.BitmapFactory.Options();
+                o.inJustDecodeBounds = true;
+                if (!tooBig) android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.length, o);
+                if (tooBig || bytes.length < 8 || (bytes[0] & 0xFF) != 0x89 || bytes[1] != 'P' || bytes[2] != 'N'
+                        || bytes[3] != 'G' || o.outWidth <= 0 || o.outHeight <= 0 || o.outWidth > 2048
+                        || o.outHeight > 2048) { skipped++; continue; }
+                final File out = new File(dir, name), tmp = new File(dir, name + ".part");
+                try (OutputStream os = new FileOutputStream(tmp)) { os.write(bytes); }
+                if ((out.exists() && !out.delete()) || !tmp.renameTo(out)) { tmp.delete(); skipped++; continue; }
+                ok++;
+            }
+        }
+        return "Imported " + ok + " HD pictures, skipped " + skipped + ". They show with HD pictures on.";
     }
 
     private String importTestState(Uri uri) throws IOException {

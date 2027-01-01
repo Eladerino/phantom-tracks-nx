@@ -155,6 +155,15 @@ add_executable(test_texfilter ${NTR_ENGINE_DIR}/tests/test_texfilter.cpp)
 target_link_libraries(test_texfilter PRIVATE ntr_texfilter)
 add_test(NAME texfilter COMMAND test_texfilter)
 
+# HD pictures (frontend/src/hd_pictures.hpp): xBR and HQx with clean edges, off as before, the saved file and damage to it,
+# the player's own PNGs, the thread that makes them. Made-up pictures only.
+add_executable(test_hd_pictures ${NTR_ENGINE_DIR}/tests/test_hd_pictures.cpp ${NTR_ENGINE_DIR}/frontend/src/hd_pictures.cpp
+                                ${NTR_ENGINE_DIR}/frontend/src/rom_art.cpp)
+target_include_directories(test_hd_pictures PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+find_package(Threads REQUIRED)
+target_link_libraries(test_hd_pictures PRIVATE ntr_texfilter Threads::Threads)
+add_test(NAME hd_pictures COMMAND test_hd_pictures)
+
 # The recompiler's hooks (engine/recompiler): hooks.txt's kinds, and the code an "after" hook makes (no game needed).
 add_executable(test_recomp_hooks ${NTR_ENGINE_DIR}/tests/test_recomp_hooks.cpp)
 target_link_libraries(test_recomp_hooks PRIVATE ntr_recomp)

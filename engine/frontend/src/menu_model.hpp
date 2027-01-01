@@ -112,6 +112,7 @@ struct MenuState {
     bool action_prompt = false;  // Speak / Read / Lift / Open over what is in front of Link
     int flip_grip = 0;           // Switch: the picture turned for the console held upright (flip_grip.hpp): 0 Off, 1 Left end up, 2 Right end up
     int prompt_style = 0;        // ... its look (prompt::Style, action_prompt.hpp)
+    int hd_pictures = 0;         // the menus' pictures made sharper (hd::Method, hd_pictures.hpp): 0 off, 1 xBR, 2 HQx
     // Both games: the game's stylus instructions name the player's keys and buttons (ph_dialogue.hpp, st_dialogue.hpp).
     // button_text_rules: the game has rules for it (Spirit Tracks: st::dialogue::has_rules()); without, no row.
     bool button_text = false;
@@ -213,6 +214,7 @@ enum MenuRowId {
     kRowSailingCalls,
     kRowMouseCursor, kRowKeyCursor,
     kRowWheelCycle,
+    kRowHdPictures,
     kRowKeyItem0, kRowKeyItemLast = kRowKeyItem0 + kMaxItemKeys - 1,
     kMenuRowCount
 };

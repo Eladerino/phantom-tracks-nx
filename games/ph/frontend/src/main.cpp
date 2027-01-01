@@ -93,6 +93,7 @@
 #include "single_draw.hpp"
 #include "title_words.hpp"
 #include "single_screen.hpp"
+#include "hd_ui.hpp"
 #include "log_file.hpp"
 #include "last_input.hpp"
 #include "mouse_cursor.hpp"
@@ -558,6 +559,7 @@ struct Settings {
     bool action_prompt = false;   // PH enhancement: action prompt HUD
     int flip_grip = 0;     // Switch: the picture turned, the console upright (flip_grip.hpp): 0 Off, 1 Left end up, 2 Right
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
+    int hd_pictures = 0;   // the menus' pictures from the ROM made sharper (hd::Method, hd_pictures.hpp): 0 off, 1 xBR, 2 HQx
     bool button_text = false;     // the game's text names the bound keys or buttons (ph_dialogue.hpp)
     bool button_icons = true;  // the buttons and keys shown as icons, not their names (button_icons.hpp)
     bool subtitles = false; // mirror top screen dialogue text as a styled balloon on touch screen
@@ -729,6 +731,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "action_prompt") s.action_prompt = v == "1";
         else if (k == "flip_grip") s.flip_grip = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
+        else if (k == "hd_pictures") s.hd_pictures = std::clamp(std::atoi(v.c_str()), 0, ntr::hd::kMethods - 1);
         else if (k == "button_text") s.button_text = v == "1";
         else if (k == "button_icons") s.button_icons = v == "1";
         else if (k == "perf_log") s.perf_log = v == "1";
@@ -817,7 +820,7 @@ bool settings_key_written(const std::string& k) {
         "action_prompt", "aim_mode", "aim_speed", "arm7_hot", "arm7_idle", "arm7_pc", "blow_key", "boat_map",
         "button_icons", "button_text", "cart_batch", "choice_select", "cinema_bars", "cinema_dof", "deko_diag", "dev", "fixes", "fps",
         "fps_corner", "frame_rate", "frame_time", "free_cam", "flip_grip", "fullscreen", "gx_probe", "gx_worker", "gyro",
-        "hd_text", "item_hold", "join_screens", "key_map", "language", "layout", "lid_key", "menu_pause",
+        "hd_pictures", "hd_text", "item_hold", "join_screens", "key_map", "language", "layout", "lid_key", "menu_pause",
         "mic_fast", "minimap", "minimap_place", "one_camera", "pad_map", "pad_mode", "pad_play", "perf_log",
         "pointer_speed", "present_thread", "prompt_style", "renderer", "rtc_batch", "rumble", "sail_speed",
 #ifdef __SWITCH__
@@ -921,6 +924,7 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "action_prompt=" << (s.action_prompt ? 1 : 0) << "\n";
     f << "flip_grip=" << s.flip_grip << "\n";
     f << "prompt_style=" << s.prompt_style << "\n";
+    f << "hd_pictures=" << s.hd_pictures << "\n";
     f << "button_text=" << (s.button_text ? 1 : 0) << "\n";
     f << "button_icons=" << (s.button_icons ? 1 : 0) << "\n";
     f << "perf_log=" << (s.perf_log ? 1 : 0) << "\n";
@@ -1014,6 +1018,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.hud_sides = v.hud_edges;       // (the rupee count with its icon, the menu bar with the Menu button)
     v.hud_profile.hearts_top_left = true;  // (the Menu button at the left)
     v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
+    v.hd_sprites = s.hd_pictures != 0;
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.deko_diag = s.deko_diag;
     v.present_thread = s.present_thread;  // (opt12: deko3d's fence wait moves to the presenter thread)
@@ -1330,6 +1335,7 @@ struct Shared {
     ph::adventure::Art adventure_art;  // the adventure menu's pieces of the game's menus (ph_adventure_draw.hpp)
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
+    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
     std::string rom_name;      // ("USA (AZEE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -4564,7 +4570,7 @@ private:
             const bool box = shop_box_seen_.on(6) && shop_box_w_ > 0;
             ntr::draw_shop(*gl_, frame, single_, shop_state_, hint_keys, box ? shop_box_.data() : nullptr, shop_box_w_,
                            shop_box_h_, shop_box_new_ || !shop_box_drawn_, view.smooth, layer_held(0), layer_held(1),
-                           s_.menu_pictures.rupee, board_moved);
+                           s_.menu_pictures.rupee, hd_ui_.rupee(), board_moved);
             shop_box_drawn_ = box;
         } else {
             shop_box_drawn_ = false;
@@ -4672,7 +4678,7 @@ private:
                                         ntr::prompt::label_key(s_.pad_play.load(), hint_keys.act),
                                         ph::prompt::verb_name(prep.prompt.verb),
 
-                                        s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
+                                        s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_, hd_ui_.bubble());
             }
             // A page drawn on in a scene (the number sign, a symbol door, the postman's slip) with the controller's pointer up:
             // what its buttons do, along the top of the touch screen.
@@ -4925,6 +4931,8 @@ private:
             gl_->fill({x - 8 * ui, float(h) - size - 28 * ui, tw + 16 * ui, size + 16 * ui}, 0xC0000000);
             gl_->text(x, float(h) - size - 20 * ui, size, note, 0xFFFFFFFF);
         }
+        hd_ui_.update(*gl_, view.hd_pictures, s_.menu_pictures, s_.adventure_art, s_.state_dir.parent_path(), s_.rom_sha1,
+                      menu_art_ready_, prompt_bubble_, adv_uploaded_);
         // The player's trophy icons, if they put some in the data folder (trophy_icons.hpp; on Android the launcher's
         // import puts them there): at first, and again after a download. Read whether or not the menu is open, since
         // the unlock banner below shows them too.
@@ -5018,7 +5026,10 @@ private:
                 for (int i = 0; i < ntr::kArtSlots; i++) {
                     const ntr::RomPicture& pic = s_.menu_pictures.slot[size_t(i)];
                     if (pic.empty()) continue;
-                    gl_->set_ui_image(i, pic.w, pic.h, pic.argb.data());
+                    // (the HD pictures setting's in its place, the size still the DS's own: hd_ui.hpp)
+                    const ntr::RomPicture& hd = hd_ui_.slot(i);
+                    const ntr::RomPicture& shown = hd.empty() ? pic : hd;
+                    gl_->set_ui_image(i, shown.w, shown.h, shown.argb.data(), !hd.empty());
                     menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
                 }
                 menu_art_.section = s_.menu_pictures.section;
@@ -5061,6 +5072,7 @@ private:
             ms.rumble = view.rumble;
             ms.action_prompt = view.action_prompt;
             ms.prompt_style = view.prompt_style;
+            ms.hd_pictures = view.hd_pictures;
             ms.flip_grip = view.flip_grip;
             ms.button_text = view.button_text;
             ms.button_icons = view.button_icons;
@@ -5468,6 +5480,7 @@ private:
     bool lock_lt_ = false, lock_lt_was_ = false;  // LT is held for it; ... is down
     ph::prompt::Shown prompt_;      // ... shown this frame
     ntr::prompt::Bubble prompt_bubble_;
+    ntr::hd::Ui<ph::adventure::Art> hd_ui_;  // the HD pictures setting
     bool ship_hints_ = false, ship_lever_ = false, ship_left_ = false;  // the ship's controls are up, for their buttons' names
     ph::boat::Bottom ship_bottom_ = ph::boat::Bottom::Bar;
     int draw_panel_ = 0;            // a page drawn on is up, its guide shown: 1, 2 with a way back; 3 to 5 a Phantom Sphere, 6 the torch map, 7 the first sea chart
@@ -7077,6 +7090,7 @@ int main(int argc, char** argv) {
     // rom_art.hpp).
     shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::PhantomHourglass);
     shared.adventure_art.build(rom);  // (the same files in both releases)
+    shared.rom_sha1 = ntr::to_hex(rom_digest);
 #ifndef __ANDROID__
     shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
 #endif
@@ -7391,6 +7405,7 @@ int main(int argc, char** argv) {
         ms.rumble = settings.rumble;
         ms.action_prompt = settings.action_prompt;
         ms.prompt_style = settings.prompt_style;
+        ms.hd_pictures = settings.hd_pictures;
         ms.flip_grip = settings.flip_grip;
         ms.button_text = settings.button_text;
         ms.button_icons = settings.button_icons;
@@ -7471,7 +7486,7 @@ int main(int argc, char** argv) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
                            ((ms.layout == Layout::Both) != (settings.layout == Layout::Both) && (settings.wide || ms.wide)) ||
-                           ms.textures != settings.tex_filter || ms.fixes != settings.fixes ||
+                           ms.textures != settings.tex_filter || ms.hd_pictures != settings.hd_pictures || ms.fixes != settings.fixes ||
                            ms.frame_rate != settings.frame_rate || ms.interp != settings.interp ||
                            ms.smooth_cuts != settings.smooth_cuts
 #ifdef __SWITCH__
@@ -7535,6 +7550,7 @@ int main(int argc, char** argv) {
         settings.rumble = ms.rumble;
         settings.action_prompt = ms.action_prompt;
         settings.prompt_style = ms.prompt_style;
+        settings.hd_pictures = ms.hd_pictures;
         settings.flip_grip = ms.flip_grip;
         settings.button_text = ms.button_text;
         settings.button_icons = ms.button_icons;
@@ -9082,6 +9098,8 @@ int main(int argc, char** argv) {
             settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::prompt_style.exchange(-1); want >= 0 && want != settings.prompt_style)
             settings.prompt_style = want, changed = true;
+        if (const int want = ntr::pad::hd_pictures.exchange(-1); want >= 0 && want != settings.hd_pictures)
+            settings.hd_pictures = want, changed = video = true;
         if (const int want = ntr::pad::button_text.exchange(-1); want >= 0 && (want != 0) != settings.button_text)
             settings.button_text = want != 0, changed = true;
         if (const int want = ntr::pad::button_icons.exchange(-1); want >= 0 && (want != 0) != settings.button_icons)

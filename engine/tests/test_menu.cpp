@@ -251,6 +251,7 @@ void old_rows_kept() {
             if (!found) std::fprintf(stderr, "dev row %d missing in %s\n", d, g), failures++;
         }
     }
+    for (const char* g : {"ph", "st"}) CHECK(has_key(m, g, "graphics.hd_pictures"));
     CHECK(has_key(m, "ph", "ship.controls"));  // Ship: controller controls
     CHECK(!has_key(m, "st", "ship.controls"));
     for (const char* k : {"train.controls", "train.detent", "train.queue", "flute.duet", "flute.blow", "flute.song"}) {

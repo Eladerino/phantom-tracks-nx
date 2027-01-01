@@ -35,6 +35,7 @@ ph GRAPHICS main graphics.cinema_dof choice Depth of field
 ph GRAPHICS main graphics.rt_light toggle Real-time lighting
 ph GRAPHICS main graphics.screen_filter choice Screen filter
 ph GRAPHICS main graphics.filter_strength choice Filter strength
+ph GRAPHICS main graphics.hd_pictures choice HD pictures
 ph AUDIO main game.master_volume slider Master volume
 ph AUDIO main game.music_volume slider Music volume
 ph AUDIO main game.sfx_volume slider Sound effects volume
@@ -163,6 +164,7 @@ st GRAPHICS main graphics.cinema_dof choice Depth of field
 st GRAPHICS main graphics.rt_light toggle Real-time lighting
 st GRAPHICS main graphics.screen_filter choice Screen filter
 st GRAPHICS main graphics.filter_strength choice Filter strength
+st GRAPHICS main graphics.hd_pictures choice HD pictures
 st AUDIO main game.master_volume slider Master volume
 st AUDIO main game.music_volume slider Music volume
 st AUDIO main game.sfx_volume slider Sound effects volume

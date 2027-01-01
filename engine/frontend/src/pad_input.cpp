@@ -81,6 +81,7 @@ std::atomic<bool> overlay_back{false};
 std::atomic<int> rumble{-1};
 std::atomic<int> action_prompt{-1};
 std::atomic<int> prompt_style{-1};
+std::atomic<int> hd_pictures{-1};
 std::atomic<int> zelda_move{-1};
 std::atomic<bool> zelda_key{false};
 std::atomic<int> zelda_hud{0};

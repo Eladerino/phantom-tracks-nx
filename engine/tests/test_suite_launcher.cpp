@@ -118,7 +118,7 @@ static void test_suite_settings() {
 
     // Phase 0 shared graphics & PH enhancement keys: default "0", scoped override, and restore defaults
     const std::vector<std::pair<std::string, std::string>> gfx_defs = {
-        {"tex_filter", "0"}, {"frame_rate", "0"},
+        {"tex_filter", "0"}, {"frame_rate", "0"}, {"hd_pictures", "0"},
     };
     const std::vector<std::pair<std::string, std::string>> ph_enh_defs = {
         {"sail_speed", "0"}, {"sea_cam_invert", "0"}, {"fishing_assist", "0"}, {"auto_hourglass", "0"},

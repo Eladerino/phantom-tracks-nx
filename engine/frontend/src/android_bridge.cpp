@@ -212,6 +212,11 @@ extern "C" JNIEXPORT jintArray JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPictur
     return out;
 }
 
+// Another number when those pictures are others (the HD pictures setting's were made); odd: to be drawn smooth.
+extern "C" JNIEXPORT jint JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeMenuPicturesState)(JNIEnv*, jclass) {
+    return jint(ntr::published_menu_pictures_state());
+}
+
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetItemHold)(JNIEnv*, jclass, jint v) {
     ntr::pad::item_hold.store(v >= 0 && v <= 1 ? v : 0);
 }
@@ -380,6 +385,10 @@ extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetActionPrompt
 }
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetPromptStyle)(JNIEnv*, jclass, jint v) {
     ntr::pad::prompt_style.store(v >= 0 && v <= 3 ? v : 0);
+}
+
+extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetHdPictures)(JNIEnv*, jclass, jint v) {
+    ntr::pad::hd_pictures.store(v >= 0 && v <= 2 ? v : 0);
 }
 
 extern "C" JNIEXPORT void JNICALL NTR_JNI(NTR_INPUT_CLASS, nativeSetZeldaMove)(JNIEnv*, jclass, jint mode) {

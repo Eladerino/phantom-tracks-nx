@@ -210,6 +210,10 @@ final class MenuRows {
                         + "Edge Smoothing, or DS Colour.", false, BOTH_GAMES, "");
         add("graphics.filter_strength", GRAPHICS, MAIN, "", "Filter strength", CHOICE,
                 "How strong the screen filter effect is (0% turns the effect off).", false, BOTH_GAMES, "");
+        add("graphics.hd_pictures", GRAPHICS, MAIN, "PICTURES", "HD pictures", CHOICE,
+                "The game's own icons (rail map, items, hearts) and our menus' pictures, sharper, made from your ROM. "
+                        + "In the game: GPU renderer, Resolution 2x or more. xBR has firm curves; HQx is softer, in our "
+                        + "menus only (the game's icons get xBR).", false, BOTH_GAMES, "");
 
         // ---- AUDIO
         add("game.master_volume", AUDIO, "VOLUME", "Master volume", SLIDER,

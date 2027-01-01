@@ -106,6 +106,8 @@ public final class NativeInput {
     public static native void nativeSetAutosave(int minutes);
     /** The menu's picture in `slot` from the player's ROM (rom_art.hpp): {w, h, argb...}, or null. */
     public static native int[] nativeMenuPicture(int slot);
+    /** Another number when those pictures are others (the HD pictures setting); odd: to be drawn smooth. */
+    public static native int nativeMenuPicturesState();
     /** Item hold: 0 Hold (L / R held), 1 Toggle (a press holds the item ready until the next). */
     public static native void nativeSetItemHold(int v);
     /** D-pad quick-cycle: tap D-pad Left/Right on foot to cycle unlocked items. */
@@ -185,6 +187,7 @@ public final class NativeInput {
     public static native boolean nativeOverlayBack();
     public static native void nativeSetRumble(boolean on);
     public static native void nativeSetActionPrompt(boolean on);
+    public static native void nativeSetHdPictures(int method);  // ScopedPrefs.HD_PICTURES_NAMES
     public static native void nativeSetPromptStyle(int style);  // ScopedPrefs.PROMPT_STYLE_NAMES
     // Spirit Tracks: Phantom Zelda (st_zelda.hpp): the setting (0 Drawn path, 1 Free move, 2 Direct), the ZELDA button
     // held, and what the key does now (0: she is not there; else 1 + the steering, pad_input.hpp).

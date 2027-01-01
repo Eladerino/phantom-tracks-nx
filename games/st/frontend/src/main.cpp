@@ -92,6 +92,7 @@
 #include "single_draw.hpp"
 #include "title_words.hpp"
 #include "single_screen.hpp"
+#include "hd_ui.hpp"
 #include "log_file.hpp"
 #include "last_input.hpp"
 #include "mouse_cursor.hpp"
@@ -519,6 +520,7 @@ struct Settings {
                                // (a flight toggle, not a menu row; arm7_hot_probe.hpp).
     int flip_grip = 0;     // Switch: the picture turned, the console upright (flip_grip.hpp): 0 Off, 1 Left end up, 2 Right
     int prompt_style = 0;  // ... its look (prompt::Style, action_prompt.hpp)
+    int hd_pictures = 0;   // the menus' pictures from the ROM made sharper (hd::Method, hd_pictures.hpp): 0 off, 1 xBR, 2 HQx
     int pad_mode = 0;      // the Controls: 0 Auto, 1 Controller, 2 Touch (menu.hpp)
     int pointer_speed = 1;  // the controller's pointer (pointer.hpp): 0 Slow, 1 Normal, 2 Fast
     int virtual_stylus = 1; // when the controller's pointer comes up (input_mode.hpp): 0 Off, 1 Fallback, 2 Always
@@ -677,6 +679,7 @@ Settings load_settings(const fs::path& p) {
         else if (k == "frame_time") s.frame_time = v == "1";  // (was saved but never loaded)
         else if (k == "flip_grip") s.flip_grip = std::clamp(std::atoi(v.c_str()), 0, 2);
         else if (k == "prompt_style") s.prompt_style = std::clamp(std::atoi(v.c_str()), 0, ntr::prompt::kStyles - 1);
+        else if (k == "hd_pictures") s.hd_pictures = std::clamp(std::atoi(v.c_str()), 0, ntr::hd::kMethods - 1);
         else if (k == "pad_play") s.pad_play = v == "1";
         else if (k == "train_controls") s.train = (s.train & ~1) | (v == "1" ? 1 : 0);
         else if (k == "auto_duet") s.auto_duet = v == "1";
@@ -770,7 +773,7 @@ bool settings_key_written(const std::string& k) {
         "action_prompt", "aim_mode", "aim_speed", "arm7_hot", "arm7_idle", "arm7_pc", "auto_blow", "auto_duet",
         "blow_key",
         "button_icons", "button_text", "cart_batch", "choice_select", "cinema_bars", "cinema_dof", "deko_diag", "dev", "fixes", "fps",
-        "fps_corner", "frame_rate", "frame_time", "flip_grip", "fullscreen", "gx_probe", "gx_worker", "hd_text", "item_hold",
+        "fps_corner", "frame_rate", "frame_time", "flip_grip", "fullscreen", "gx_probe", "gx_worker", "hd_pictures", "hd_text", "item_hold",
         "key_map", "language", "layout", "lid_key", "menu_pause", "mic_fast", "minimap", "minimap_place",
         "one_camera", "pad_map", "pad_mode", "pad_play", "perf_log", "pointer_speed", "present_thread",
         "prompt_style", "queued_switches", "renderer", "reverse_detent", "rtc_batch",
@@ -874,6 +877,7 @@ bool save_settings(const fs::path& p, const Settings& s) {
     f << "sync_after_frame=" << s.sync_after_frame << "\n";
     f << "flip_grip=" << s.flip_grip << "\n";
     f << "prompt_style=" << s.prompt_style << "\n";
+    f << "hd_pictures=" << s.hd_pictures << "\n";
     f << "pad_play=" << (s.pad_play ? 1 : 0) << "\n";
     f << "train_controls=" << (s.train & 1) << "\n";
     f << "auto_duet=" << (s.auto_duet ? 1 : 0) << "\n";
@@ -964,6 +968,7 @@ ntr::VideoSettings video_for(const Settings& s) {
     v.hud_profile.hanging_from_top = true;  // (the train's horn cord)
     v.wide_follow_scene = true;  // (the game sets its full-screen viewport once per scene)
     v.tex_filter = ntr::TextureFilter(std::clamp(s.tex_filter, 0, 7));  // (OpenGL only: apply_video)
+    v.hd_sprites = s.hd_pictures != 0;
     v.better_polygons = (s.fixes & 1) != 0;  // (seams between polygons in upscaled 3D)
     v.deko_diag = s.deko_diag;
     v.present_thread = s.present_thread;
@@ -1294,6 +1299,7 @@ struct Shared {
 #ifndef __ANDROID__
     ntr::Menu menu;            // (a copy of the main thread's, for the game thread to draw)
     int menu_flute_song = 0;   // (its "Play a song" row: the song chosen)
+    std::string rom_sha1;      // (hex: HD pictures are kept for this ROM, hd_pictures.hpp)
     std::string rom_name;      // ("USA (BKIE)": the menu's Info tab)
 #endif
     bool video_dirty = false;
@@ -3413,7 +3419,7 @@ private:
             ntr::unbend_ds(bottom, extra, gl_->screen_bend(), x, y);
             ntr::prompt::draw_label(*gl_, bottom, extra, prep.ui, x, y,
                                     ntr::prompt::label_key(s_.pad_play.load(), keys.act), ntr::prompt::verb_name(p.verb),
-                                    s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_);
+                                    s_.prompt_style.load(), s_.menu_pictures.bubble, prompt_bubble_, hd_ui_.bubble());
         };
         if (!draw_marks(prep, bottom, extra, keys, moves, count)) label();
     }
@@ -4456,6 +4462,8 @@ private:
                 wheel_shot_.clear();
             }
         }
+        hd_ui_.update(*gl_, view.hd_pictures, s_.menu_pictures, s_.adventure_art, s_.state_dir.parent_path(), s_.rom_sha1,
+                      menu_art_ready_, prompt_bubble_, showcase_uploaded_);
         if (s_.adventure_open.load())
             st::showcase::draw(*gl_, s_.adventure_art, showcase_uploaded_, showcase_, showcase_inv_, showcase_scene_, w,
                                h, hint_keys.menu);
@@ -4479,7 +4487,10 @@ private:
                 for (int i = 0; i < ntr::kArtSlots; i++) {
                     const ntr::RomPicture& pic = s_.menu_pictures.slot[size_t(i)];
                     if (pic.empty()) continue;
-                    gl_->set_ui_image(i, pic.w, pic.h, pic.argb.data());
+                    // (the HD pictures setting's in its place, the size still the DS's own: hd_ui.hpp)
+                    const ntr::RomPicture& hd = hd_ui_.slot(i);
+                    const ntr::RomPicture& shown = hd.empty() ? pic : hd;
+                    gl_->set_ui_image(i, shown.w, shown.h, shown.argb.data(), !hd.empty());
                     menu_art_.w[size_t(i)] = pic.w, menu_art_.h[size_t(i)] = pic.h;
                 }
                 menu_art_.section = s_.menu_pictures.section;
@@ -4517,6 +4528,7 @@ private:
             ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
             ms.action_prompt = view.action_prompt;
             ms.prompt_style = view.prompt_style;
+            ms.hd_pictures = view.hd_pictures;
             ms.flip_grip = view.flip_grip;
             ms.zelda_move = view.zelda_move, ms.zelda_ok = s_.zelda_ok.load();
             ms.minimap = view.minimap, ms.minimap_hints = view.minimap_hints, ms.vehicle_hints = view.vehicle_hints;
@@ -4805,6 +4817,7 @@ private:
     st::prompt::Chooser prompt_chooser_;  // the Action prompt's target (st_prompt.hpp)
     st::prompt::Shown prompt_;            // ... shown this frame
     ntr::prompt::Bubble prompt_bubble_;
+    ntr::hd::Ui<st::showcase::Art> hd_ui_;  // the HD pictures setting
     bool last_shop_ = false;
     st::block::Hold block_;    // holding a push block (st_block.hpp)
     bool last_block_ = false;  // ... this frame
@@ -6500,6 +6513,7 @@ int main(int argc, char** argv) {
     // rom_art.hpp).
     shared.menu_pictures = ntr::menu_pictures(rom, ntr::MenuGame::SpiritTracks);
     if (!is_europe) shared.adventure_art.build(rom);  // (the USA release's file names)
+    shared.rom_sha1 = ntr::to_hex(digest);
 #ifndef __ANDROID__
     shared.rom_name = std::string(known->region ? known->region : "") + " (" + known->game_code + ")";
 #endif
@@ -6814,6 +6828,7 @@ int main(int argc, char** argv) {
         ms.button_text_rules = st::dialogue::has_rules();  // (no rules yet: no row; st_dialogue_rules.cpp)
         ms.action_prompt = settings.action_prompt;
         ms.prompt_style = settings.prompt_style;
+        ms.hd_pictures = settings.hd_pictures;
         ms.flip_grip = settings.flip_grip;
         ms.minimap = settings.minimap, ms.minimap_hints = settings.minimap_hints, ms.vehicle_hints = settings.vehicle_hints;
         ms.one_camera = settings.one_camera, ms.single_one_camera = settings.single_one_camera;
@@ -6893,7 +6908,7 @@ int main(int argc, char** argv) {
         const bool video = ms.gpu != settings.gpu || ms.compute != settings.compute || ms.scale != settings.scale ||
                            ms.wide != settings.wide || (ms.wide && ms.wide_mode != settings.wide_mode) ||
                            ((ms.layout == Layout::Both) != (settings.layout == Layout::Both) && (settings.wide || ms.wide)) ||
-                           ms.textures != settings.tex_filter || ms.fixes != settings.fixes ||
+                           ms.textures != settings.tex_filter || ms.hd_pictures != settings.hd_pictures || ms.fixes != settings.fixes ||
                            ms.frame_rate != settings.frame_rate || ms.interp != settings.interp ||
                            ms.smooth_cuts != settings.smooth_cuts
 #ifdef __SWITCH__
@@ -6995,6 +7010,7 @@ int main(int argc, char** argv) {
         settings.button_icons = ms.button_icons;
         settings.action_prompt = ms.action_prompt;
         settings.prompt_style = ms.prompt_style;
+        settings.hd_pictures = ms.hd_pictures;
         settings.flip_grip = ms.flip_grip;
         if (r == ntr::MenuResult::Retro) {
             if (const std::string note = ntr::retro_row(shared.retro); !note.empty()) shared.say(note);
@@ -8296,6 +8312,8 @@ int main(int argc, char** argv) {
             settings.action_prompt = want != 0, changed = true;
         if (const int want = ntr::pad::prompt_style.exchange(-1); want >= 0 && want != settings.prompt_style)
             settings.prompt_style = want, changed = true;
+        if (const int want = ntr::pad::hd_pictures.exchange(-1); want >= 0 && want != settings.hd_pictures)
+            settings.hd_pictures = want, changed = video = true;
         if (const int want = ntr::pad::train_opts.exchange(-1); want >= 0) settings.train = want & 7, changed = true;
         if (const int want = ntr::pad::pad_mode.exchange(-1); want >= 0) settings.pad_mode = want, changed = true;
         if (const int want = ntr::pad::aim_mode.exchange(-1); want >= 0 && want <= 1) settings.aim_mode = want, changed = true;

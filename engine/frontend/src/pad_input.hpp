@@ -88,6 +88,7 @@ extern std::atomic<bool> button_text_rules;  // the game has rules for it (set b
 extern std::atomic<int> button_icons;    // both games: buttons shown as icons (0 off, 1 on); -1: no change
 extern std::atomic<int> action_prompt;   // 0 off, 1 on
 extern std::atomic<int> prompt_style;    // its look (prompt::Style, action_prompt.hpp); -1: no change
+extern std::atomic<int> hd_pictures;     // the menus' pictures made sharper (hd::Method, hd_pictures.hpp); -1: no change
 extern std::atomic<int> pointer_speed;  // Pointer speed (0 Slow, 1 Normal, 2 Fast); -1: no change
 extern std::atomic<int> virtual_stylus; // Virtual stylus (0 Off, 1 Fallback, 2 Always); -1: no change
 extern std::atomic<int> choice_select;  // Choices with D-pad (0 off, 1 on); -1: no change

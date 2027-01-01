@@ -343,9 +343,16 @@ final class GameMenu {
     // ---- the pictures from the player's ROM (rom_art.hpp); drawn ones when there are none -------------------------
 
     private static Bitmap[] pictures;  // the emblem's frames 0-2 (the hourglass's sand), the pointer 3
+    private static int picturesState;  // which ones they are (nativeMenuPicturesState)
 
     private static Bitmap picture(int slot) {
-        if (pictures == null) {
+        int state = 0;
+        try {
+            state = NativeInput.nativeMenuPicturesState();
+        } catch (UnsatisfiedLinkError e) {
+            // (an older game library: the DS's own, once)
+        }
+        if (pictures == null || state != picturesState) {
             final Bitmap[] got = new Bitmap[4];
             boolean any = false;
             for (int i = 0; i < got.length; i++) {
@@ -357,11 +364,13 @@ final class GameMenu {
                 }
                 if (p != null && p.length > 2 && p[0] > 0 && p[1] > 0 && p.length == 2 + p[0] * p[1]) {
                     got[i] = Bitmap.createBitmap(p, 2, p[0], p[0], p[1], Bitmap.Config.ARGB_8888);
+                    if ((state & 1) != 0) got[i].setHasMipMap(true);  // (an HD one, drawn smaller than it is)
                     any = true;
                 }
             }
             if (!any) return null;  // (not read yet: asked again next time)
             pictures = got;
+            picturesState = state;
         }
         return pictures[slot];
     }
@@ -381,7 +390,7 @@ final class GameMenu {
 
     private Drawable pixels(Bitmap b) {
         final BitmapDrawable d = new BitmapDrawable(activity.getResources(), b);
-        d.setFilterBitmap(false);  // (the DS's pixels, square)
+        d.setFilterBitmap((picturesState & 1) != 0);  // (the DS's pixels, square; an HD picture's, blended)
         return d;
     }
 
@@ -460,9 +469,11 @@ final class GameMenu {
         @Override public void run() {
             if (root == null) return;
             fpsText.setText(fps());
-            final int frames = emblemFrames();
+            final int before = picturesState, frames = emblemFrames();
             if (frames > 1) {
                 emblemFrame = (emblemFrame + 1) % frames;
+                showEmblem();
+            } else if (picturesState != before) {  // (the HD pictures setting's are made now)
                 showEmblem();
             }
             handler.postDelayed(this, TICK_MS);
@@ -1374,6 +1385,11 @@ final class GameMenu {
                                     : "Sharp pixels has no strength adjustment. ")
                     + MenuRows.get("graphics.filter_strength").help);
         }
+        choiceRow(list, "graphics.hd_pictures", null, ScopedPrefs.HD_PICTURES_NAMES, ScopedPrefs.getHdPictures(prefs), null,
+                i -> {
+                    prefs.edit().putInt("hd_pictures", i).apply();
+                    NativeInput.nativeSetHdPictures(i);
+                });
     }
 
     // ---- CONTROLS ---------------------------------------------------------------------------------------------------

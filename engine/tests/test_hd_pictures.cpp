@@ -11,6 +11,7 @@
 #include <functional>
 #include <future>
 #include <iterator>
+#include <random>
 #include <string>
 #include <thread>
 #include <vector>
@@ -216,8 +217,10 @@ void test_off() {
 
 // ---- kept, and made again ----
 
+// (two builds' tests may run at once)
+const unsigned kRun = std::random_device{}();
 fs::path fresh(const char* name) {
-    const fs::path p = fs::temp_directory_path() / (std::string("ntr-hd-pictures-") + name);
+    const fs::path p = fs::temp_directory_path() / (std::string("ntr-hd-pictures-") + name + "-" + std::to_string(kRun));
     std::error_code ec;
     fs::remove_all(p, ec);
     return p;

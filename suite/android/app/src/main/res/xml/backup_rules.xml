@@ -6,8 +6,10 @@
     <exclude domain="file" path="games/ph/game/" />
     <exclude domain="file" path="games/ph/opt/" />
     <exclude domain="file" path="games/ph/migrate/" />
+    <exclude domain="file" path="games/ph/hd-ui/made/" />
     <exclude domain="file" path="games/st/rom/" />
     <exclude domain="file" path="games/st/game/" />
     <exclude domain="file" path="games/st/opt/" />
     <exclude domain="file" path="games/st/migrate/" />
+    <exclude domain="file" path="games/st/hd-ui/made/" />
 </full-backup-content>

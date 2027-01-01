@@ -113,6 +113,15 @@ target_include_directories(test_button_icons PRIVATE ${NTR_ENGINE_DIR}/frontend/
                            ${NTR_ENGINE_DIR}/third_party/stb)
 add_test(NAME button_icons COMMAND test_button_icons)
 
+# HD pictures (frontend/src/hd_pictures.hpp): xBR and HQx with clean edges, off as before, the saved file and damage to it,
+# the player's own PNGs, the thread that makes them. Made-up pictures only.
+add_executable(test_hd_pictures ${NTR_ENGINE_DIR}/tests/test_hd_pictures.cpp ${NTR_ENGINE_DIR}/frontend/src/hd_pictures.cpp
+                                ${NTR_ENGINE_DIR}/frontend/src/rom_art.cpp)
+target_include_directories(test_hd_pictures PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include)
+find_package(Threads REQUIRED)
+target_link_libraries(test_hd_pictures PRIVATE ntr_texfilter Threads::Threads)
+add_test(NAME hd_pictures COMMAND test_hd_pictures)
+
 # The action prompt's box (frontend/src/action_prompt.hpp): the game's speech bubble made as wide as the label.
 add_executable(test_action_prompt ${NTR_ENGINE_DIR}/tests/test_action_prompt.cpp
                ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${ICONS_TEST_SRC})
@@ -215,6 +224,7 @@ target_link_libraries(test_menu PRIVATE SDL3::Headers)
 add_test(NAME menu COMMAND test_menu)
 # Its Flip Grip row, which only the Switch has: the same sources with __SWITCH__ defined.
 add_executable(test_menu_switch ${NTR_ENGINE_DIR}/tests/test_menu_switch.cpp ${NTR_ENGINE_DIR}/frontend/src/menu_model.cpp
+               ${NTR_ENGINE_DIR}/frontend/src/screen_filter.cpp
                ${NTR_ENGINE_DIR}/frontend/src/dev_menu.cpp ${NTR_ENGINE_DIR}/frontend/src/button_map.cpp ${MENU_ICONS_SRC})
 target_include_directories(test_menu_switch PRIVATE ${NTR_ENGINE_DIR}/frontend/src ${NTR_ENGINE_DIR}/runtime/include
                            ${NTR_ENGINE_DIR}/third_party/stb)
