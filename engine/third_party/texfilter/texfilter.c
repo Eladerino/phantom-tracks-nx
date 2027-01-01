@@ -2,7 +2,8 @@
  *
  * From LinkFarore's PH-PC-Recomp (https://github.com/LinkFarore/PH-PC-Recomp, runtime/src/texfilter.c,
  * GPL-2.0-or-later), changed for Phantom Tracks: texels come and go as melonDS's RGB6A5 (red, green, blue 0..63,
- * alpha 0..31) instead of 5 bits each. The rest is as written there:
+ * alpha 0..31) instead of 5 bits each, and texfilter_argb() does the same at 8 bits a channel for pictures that are
+ * not textures, on any thread. The rest is as written there:
  *
  * The game's textures are small pictures (8 to 1024 texels a side, mostly 32-128) that the DS
  * draws without any smoothing. Here a texture is enlarged once, when it is first decoded, and
@@ -77,17 +78,11 @@ static inline float eq(float a, float b) { return df(a, b) <= EQ_T ? 1.0f : 0.0f
 static inline float neq(float a, float b) { return 1.0f - eq(a, b); }
 static inline float dif(float a, float b) { return a != b ? 1.0f : 0.0f; }
 
-static void xbr_scale(const uint32_t *src, int w, int h, int k, uint32_t *dst) {
+/* (cc, ll: room for w x h texels' colours and brightnesses, the caller's) */
+static void xbr_scale(const uint32_t *src, int w, int h, int k, uint32_t *dst, C4 *cc, float *ll) {
     /* (the edges are carried outwards, as hqx does: a texture often holds several parts, and its
      * opposite edge is then something else) */
-    static C4 *cc; static float *ll; static size_t cap;
     size_t n = (size_t)w * h;
-    if (n > cap) {
-        free(cc); free(ll);
-        cc = malloc(n * sizeof *cc); ll = malloc(n * sizeof *ll);
-        cap = cc && ll ? n : 0;
-        if (!cap) { free(cc); free(ll); cc = NULL; ll = NULL; return; }
-    }
     for (size_t i = 0; i < n; i++) { cc[i] = c4(src[i]); ll[i] = luma(cc[i]); }   /* (each texel's colour and brightness once) */
     #define CL(v, n) ((v) < 0 ? 0 : (v) >= (n) ? (n) - 1 : (v))
     #define IX(dx, dy) (CL(y + (dy), h) * w + CL(x + (dx), w))
@@ -248,7 +243,17 @@ int texfilter_run(int mode, const uint8_t *in5, int w, int h, int hard_alpha, ui
     case TF_HQ2: hq2x_32(src, dst, w, h); break;
     case TF_HQ3: hq3x_32(src, dst, w, h); break;
     case TF_HQ4: hq4x_32(src, dst, w, h); break;
-    default: xbr_scale(src, w, h, k, dst); break;
+    default: {
+        static C4 *cc; static float *ll; static size_t cap;
+        if (n > cap) {
+            free(cc); free(ll);
+            cc = malloc(n * sizeof *cc); ll = malloc(n * sizeof *ll);
+            cap = cc && ll ? n : 0;
+            if (!cap) { free(cc); free(ll); cc = NULL; ll = NULL; return 0; }
+        }
+        xbr_scale(src, w, h, k, dst, cc, ll);
+        break;
+    }
     }
     static uint8_t *res; static size_t rescap;
     if (m * 4 > rescap) { free(res); res = malloc(m * 4); rescap = res ? m * 4 : 0; if (!res) return 0; }
@@ -264,6 +269,34 @@ int texfilter_run(int mode, const uint8_t *in5, int w, int h, int hard_alpha, ui
     }
     *out5 = res; *ow = w * k; *oh = h * k;
     return 1;
+}
+
+/* (texfilter.h) The same enlargement at 8 bits a channel, nothing kept between calls. */
+int texfilter_argb(int mode, const uint32_t *in, int w, int h, uint32_t *out) {
+    const int k = texfilter_scale(mode);
+    if (k < 2 || w <= 0 || h <= 0 || !in || !out) return 0;
+    const size_t n = (size_t)w * h;
+    uint32_t *src = malloc(n * 4);
+    if (!src) return 0;
+    memcpy(src, in, n * 4);
+    for (size_t i = 0; i < n; i++)
+        if (!(src[i] >> 24)) { bleed(src, w, h); break; }
+    int ok = 1;
+    switch (mode) {
+    case TF_HQ2: hq2x_32(src, out, w, h); break;
+    case TF_HQ3: hq3x_32(src, out, w, h); break;
+    case TF_HQ4: hq4x_32(src, out, w, h); break;
+    default: {
+        C4 *cc = malloc(n * sizeof *cc);
+        float *ll = malloc(n * sizeof *ll);
+        ok = cc && ll;
+        if (ok) xbr_scale(src, w, h, k, out, cc, ll);
+        free(cc); free(ll);
+        break;
+    }
+    }
+    free(src);
+    return ok;
 }
 
 /* (texfilter.h) From PH-PC-Recomp's gl3d.c, changing(): there one global table; here the caller's, and a slot that

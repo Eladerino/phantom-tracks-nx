@@ -15,6 +15,12 @@ int texfilter_scale(int mode);   /* how many times larger the texture is made (1
  * picture, or out of memory): the caller draws the texture as it is (smoothed, if it likes). */
 int texfilter_run(int mode, const uint8_t *in, int w, int h, int hard_alpha, uint8_t **out, int *ow, int *oh);
 
+/* The same filters for a picture with 8 bits a channel (0xAARRGGBB, not premultiplied): out has room for
+ * (w x scale) x (h x scale). Edges against see-through parts come out blended (alpha 0..255), and a see-through pixel
+ * near them keeps its visible neighbours' colour, so smooth sampling darkens nothing. Nothing is kept between calls:
+ * any thread may call it, also while texfilter_run() is at work. 0: nothing made (no enlarging mode, no memory). */
+int texfilter_argb(int mode, const uint32_t *in, int w, int h, uint32_t *out);
+
 /* Textures that keep changing (animated ones: water, fire, flashing; the game rewrites the same place in VRAM): an
  * enlarging filter would redo each new picture on the CPU many times a second, which stutters. texfilter_changing()
  * is told each picture a place gets (key: the texture parameters without the repeat and coordinate bits, pltt: the
