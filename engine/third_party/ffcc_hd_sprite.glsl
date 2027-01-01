@@ -109,4 +109,3 @@ vec4 HdSpritePixel(int sprite, vec2 coord, ivec2 size, float px)
     vec4 r = dot(abs(e - r2), one) >= dot(abs(e - r1), one) ? r2 : r1;
     return r.a < 0.5 ? vec4(0.0) : vec4(r.rgb / r.a, 1.0);
 }
-
